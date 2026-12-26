@@ -90,10 +90,15 @@ describe("SettingsDialog", () => {
       />,
     );
 
+    const modelInput = screen.getByLabelText(/模型 ID/);
+    modelInput.focus();
+    await new Promise((resolve) => setTimeout(resolve, 35));
+    expect(modelInput).toHaveFocus();
+
     const checkbox = screen.getByRole("checkbox", { name: /记住密钥到 Windows 凭据管理器/ });
     expect(checkbox).not.toBeChecked();
     expect(screen.getByText(/只有勾选并保存后，密钥才会交给系统凭据库/)).toBeInTheDocument();
-    await user.type(screen.getByLabelText(/模型 ID/), "gpt-test");
+    await user.type(modelInput, "gpt-test");
     await user.type(screen.getByLabelText(/API Key/), "sk-ui-secret-5678");
     await user.click(checkbox);
     await user.click(screen.getByRole("button", { name: /保存配置/ }));

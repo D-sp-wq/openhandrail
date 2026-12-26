@@ -111,6 +111,7 @@ export function SettingsDialog({
   const [busy, setBusy] = useState<Busy>(null);
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -143,7 +144,9 @@ export function SettingsDialog({
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const timer = window.setTimeout(() => closeRef.current?.focus(), 20);
+    const timer = window.setTimeout(() => {
+      if (!dialogRef.current?.contains(document.activeElement)) closeRef.current?.focus();
+    }, 20);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
@@ -263,6 +266,7 @@ export function SettingsDialog({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
