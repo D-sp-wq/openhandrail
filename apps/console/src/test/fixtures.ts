@@ -2,7 +2,7 @@ import type { PlanStep, ProviderInfo, SystemInfo, Task, TaskEvent } from "../typ
 
 export const systemFixture: SystemInfo = {
   name: "OpenHandrail",
-  version: "0.1.0",
+  version: "0.2.0a1",
   runtime: "python",
   python: "3.12.6",
   platform: "windows",
@@ -42,9 +42,11 @@ export const systemFixture: SystemInfo = {
   },
   credential_vault: {
     backend: "session-memory",
+    label: "当前服务进程内存",
     default: "session-memory",
     persistent_keyring_enabled: false,
-    note: "v0.1 仅支持当前服务进程内存；重启后需重新输入密钥，系统钥匙串集成在路线图中。",
+    remember_key_supported: false,
+    note: "当前凭据后端仅支持服务进程内存，重启后需重新输入密钥；Windows 上运行 handrail serve 时会自动检测 Windows 凭据管理器，macOS/Linux 持久化仍在路线图中。",
   },
   limits: {
     max_goal_length: 2000,

@@ -232,6 +232,7 @@ class ServerApiTests(unittest.TestCase):
             {"base_url": 42},
             {"remember_key": "yes"},
             {"clear_api_key": 1},
+            {"remember_key": True, "clear_api_key": True},
         ):
             status, _, payload = self.req("PUT", "/api/v1/providers/openai/config", body=bad)
             self.assertEqual(status, 422, (bad, payload))
@@ -258,6 +259,11 @@ class ServerApiTests(unittest.TestCase):
         self.assertFalse(info["driver"]["real_input"])
         self.assertEqual(info["driver"]["id"], "sandbox")
         self.assertFalse(info["storage"]["keys_persisted_in_db"])
+        self.assertEqual(info["credential_vault"]["backend"], "session-memory")
+        self.assertFalse(info["credential_vault"]["persistent_keyring_enabled"])
+        self.assertFalse(info["credential_vault"]["remember_key_supported"])
+        self.assertIn("label", info["credential_vault"])
+        self.assertIn("note", info["credential_vault"])
         self.assertIn("hard_block_rules", info["safety"])
         self.assertNotIn("api_key", json.dumps(info))
 

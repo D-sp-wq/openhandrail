@@ -2,6 +2,52 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，并使用 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.0-alpha.1] - 2026-12-26
+
+预发布版本（Python 包版本 `0.2.0a1`）。**仍只运行确定性沙盒驱动，不读取也不控制真实桌面**；新增 Windows 系统凭据库的显式可选持久化。
+
+### 新增
+
+- `WindowsCredentialVault`（`src/handrail/vault.py`）：用 Python 标准库 `ctypes` 调用 Windows Credential Manager（`CredWriteW` / `CredReadW` / `CredDeleteW` / `CredFree`），不增加运行时依赖。
+  - 条目类型为通用凭据，保存在当前 Windows 用户的本地凭据库；TargetName 固定为 `OpenHandrail/provider/v1/<provider_id>`，Provider ID 经白名单校验。
+  - 密钥以 UTF-16LE 保存，拒绝空值、NUL 与超过 2560 字节上限的条目（超过约 1280 个 ASCII 字符时给出可操作错误）；错误消息只包含稳定错误码/Windows 错误码，不回显密钥。
+- 显式持久化流程：`remember_key=true` 时校验 Provider 配置后写入系统凭据库；支持把已有会话密钥提升为持久密钥、修改模型/Base URL 时保留持久密钥、用新会话密钥替换时删除旧持久条目、`clear_api_key` 同时删除系统凭据条目；`remember_key` 与 `clear_api_key` 同时为 true 返回 422。
+- 非敏感 Provider 配置持久化：启用持久化后端时，`model` 与 `base_url` 保存到 SQLite `meta` 表的 `provider_settings.v1`；`Repository.save_provider_settings` 只接受这两个字段，误传的 `api_key` 会被丢弃。重启时恢复配置，从系统凭据库读取并校验密钥格式；读取/格式异常只记录 Provider ID 与错误码，不阻止启动。
+- CLI：Windows 上 `handrail serve` / `handrail doctor` 通过 `default_credential_vault()` 自动检测 Windows 凭据管理器；`doctor --json` 报告 `backend`、`label`、`persistent_keyring_enabled`、`remember_key_supported`。其他平台或加载失败时回退 `SessionVault`。
+- 控制台：设置页仅在 `/api/v1/system.credential_vault.remember_key_supported` 为 true 时显示“记住密钥到 Windows 凭据管理器”复选框；密钥来源徽标与成功提示区分“当前会话”/“系统凭据库”；环境页显示真实凭据后端与是否支持跨重启保存。
+- 文档：新增 [ADR 0006](docs/adr/0006-windows-credential-manager.md)，并更新架构、安全模型、路线图、README、SECURITY、CONTRIBUTING。
+
+### 更改
+
+- 版本号更新为 `0.2.0a1`（npm 控制台为 `0.2.0-alpha.1`）；`handrail doctor` 的 `release_channel` 为 `v0.2-alpha`。
+- `ControlPlane(repo)` 的默认凭据后端仍是 `SessionVault`（测试隔离与最小权限）；只有 CLI 服务端默认选择 `default_credential_vault()`。
+- `system_info.credential_vault` 新增 `label`、`remember_key_supported`，`persistent_keyring_enabled` 反映实际后端；`key_source` 在持久化时返回 `keyring`。
+- 测试：Python 测试增至 71 项（另 1 项真实 Windows 凭据管理器集成测试默认跳过）；前端测试增至 17 项。
+
+### 安全
+
+- 默认不落盘：不勾选“记住密钥”时 API Key 仍只存在服务进程内存；不写入 SQLite、事件、导出、日志或浏览器存储。
+- 无静默回退：macOS/Linux 或 Windows 凭据管理器不可用时，`remember_key=true` 仍返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`；凭据库写入/删除失败返回明确错误且不改变 Provider 内存状态，不会回退到明文文件或环境变量。
+- 清除与替换：`clear_api_key` 删除系统凭据库持久条目；新会话密钥替换旧持久密钥时会先删除旧条目；删除失败则中止并报错。
+- 测试验证 API 响应、Provider 配置与 SQLite 原始字节中不含密钥明文；仓储层显式丢弃 `api_key` 字段；无效持久化密钥不会在启动时被使用。
+- 在 Windows 上显式启用 `OPENHANDRAIL_TEST_OS_VAULT=1` 通过了真实凭据管理器的写入、覆盖、读取、删除测试，以及 `ControlPlane` + 临时 SQLite 的保存 → 重启恢复 → 清除端到端验证（使用随机临时条目，测试后删除）。
+
+### 已知限制
+
+- 仍只运行确定性沙盒驱动；无截图/OCR/UIA/AX/AT-SPI 感知、真实键鼠注入、Tauri 安装包、语音、移动端、MCP/插件或远程认证配对。
+- 仅 Windows 凭据管理器已实现并实测；macOS Keychain 与 Linux Secret Service 未实现，这些平台重启后仍需重新输入 Key。
+- Windows 凭据库依赖当前 Windows 用户的系统保护；没有主密码派生、硬件密钥、企业 GPO/漫游策略或跨设备同步。能以该用户身份运行的进程可能读取条目。
+- 启用 Windows 持久化时，模型 ID 与 Base URL 会存入未加密的本地 SQLite（不含 Key）；SQLite 依赖系统账户与文件权限保护。
+- 商业 Provider 适配器仍未实网验证；当前仅文本结构化规划，不支持图像输入/流式输出。
+
+### 验证范围
+
+- 本地环境：Windows、Python 3.12.6、Node.js 24.15.0。
+- `PYTHONPATH=src python -m unittest discover -s tests`：71 项通过，1 项默认跳过（真实系统凭据库集成测试）；`OPENHANDRAIL_TEST_OS_VAULT=1` 单独运行该集成测试通过。
+- 真实 Windows Credential Manager + ControlPlane + 临时 SQLite 端到端验证通过：显式保存、重启恢复、清除并确认条目删除、SQLite 不含密钥明文。
+- `npm --prefix apps/console test`：6 个测试文件、17 项通过；`npm --prefix apps/console run build` 通过。
+- 未验证 macOS/Linux 凭据库（未实现）、真实云模型实网连通性（需自备凭据）或真实桌面控制（未实现）。
+
 ## [0.1.0] - 2026-12-26
 
 首个公开基础预览版（foundation preview）。**v0.1 只运行确定性沙盒驱动，不读取也不控制真实桌面。**

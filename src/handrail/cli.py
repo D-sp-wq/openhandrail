@@ -14,6 +14,7 @@ from .drivers.windows_probe import probe_supported
 from .runtime import ControlPlane
 from .server import make_server, serve_forever
 from .storage import Repository
+from .vault import default_credential_vault
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -59,7 +60,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 def _cmd_serve(args: argparse.Namespace) -> int:
     if args.host not in {"127.0.0.1", "localhost"}:
-        print("错误：v0.1 只允许绑定 127.0.0.1；远程配对与认证尚未实现。", file=sys.stderr)
+        print("错误：当前版本只允许绑定 127.0.0.1；远程配对与认证尚未实现。", file=sys.stderr)
         return 2
     if not 1 <= args.port <= 65535:
         print("错误：端口必须在 1–65535 之间。", file=sys.stderr)
@@ -71,7 +72,9 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     web_dir = (args.web_dir or default_web_dir()).expanduser().resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
     repo = Repository(data_dir / "openhandrail.db")
-    plane = ControlPlane(repo, approval_ttl_seconds=args.approval_ttl)
+    plane = ControlPlane(
+        repo, vault=default_credential_vault(), approval_ttl_seconds=args.approval_ttl
+    )
     try:
         server = make_server(plane, host=args.host, port=args.port, web_dir=web_dir)
     except OSError as exc:
@@ -99,6 +102,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
 
 def _doctor_payload(data_dir: Path, web_dir: Path) -> dict[str, object]:
+    vault = default_credential_vault()
     return {
         "name": "OpenHandrail",
         "version": __version__,
@@ -121,11 +125,14 @@ def _doctor_payload(data_dir: Path, web_dir: Path) -> dict[str, object]:
         },
         "data_dir": str(data_dir),
         "credential_vault": {
+            "backend": vault.backend_name(),
+            "label": vault.label,
             "default": "session-memory",
-            "persistent_keyring_enabled": False,
+            "persistent_keyring_enabled": bool(vault.persistent),
+            "remember_key_supported": bool(vault.persistent),
         },
         "network_boundary": "loopback-only",
-        "release_channel": "foundation-preview",
+        "release_channel": "v0.2-alpha",
     }
 
 
@@ -141,7 +148,11 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     print(f"默认驱动：sandbox（真实输入：否，语义校验：是）")
     print(f"控制台：{'已构建' if console['built'] else '未构建'} — {console['web_dir']}")
     print(f"数据目录：{payload['data_dir']}")
-    print("凭据保存：仅当前服务会话内存（系统钥匙串持久化：未实现）")
+    vault = payload["credential_vault"]
+    if vault["persistent_keyring_enabled"]:
+        print(f"凭据保存：{vault['label']}（{vault['backend']}）；保存时可显式启用“记住密钥”")
+    else:
+        print(f"凭据保存：{vault['label']}（{vault['backend']}）；仅当前进程，重启后需重新输入")
     print("网络边界：仅 127.0.0.1；远程配对尚未实现")
     print("Windows 只读探针：", "可用（preview）" if payload["native_probe"]["windows_supported"] else "不可用")
     return 0

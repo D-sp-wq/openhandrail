@@ -107,6 +107,7 @@ export function SettingsDialog({
   const [model, setModel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState<Busy>(null);
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -130,6 +131,7 @@ export function SettingsDialog({
     setModel(selected.config.model || selected.default_model || "");
     setBaseUrl(selected.config.base_url || selected.default_base_url || "");
     setApiKey("");
+    setRemember(false);
     setMessage(null);
     setBusy(null);
     // Deliberately keyed by selection/visibility: saving refreshes providers and
@@ -159,6 +161,8 @@ export function SettingsDialog({
 
   const selected = providers.find((provider) => provider.id === selectedId) ?? null;
   const isDemo = selected?.id === "demo";
+  const keyringAvailable = Boolean(system?.credential_vault.remember_key_supported);
+  const vaultLabel = system?.credential_vault.label ?? "系统凭据库";
 
   const switchTab = (next: Tab) => {
     if (busy) return;
@@ -185,15 +189,19 @@ export function SettingsDialog({
         base_url: baseUrl.trim(),
       };
       if (apiKey.trim()) input.api_key = apiKey.trim();
+      if (remember && keyringAvailable) input.remember_key = true;
       const updated = await api.configureProvider(selected.id, input);
       await onProvidersChanged();
       setModel(updated.config.model);
       setBaseUrl(updated.config.base_url);
       setApiKey("");
+      setRemember(false);
       setMessage({
         tone: "success",
         text: updated.config.has_api_key
-          ? "已保存，密钥仅保留在当前服务会话内存，重启即失效。"
+          ? updated.config.key_source === "keyring"
+            ? `已保存，密钥已交给 ${vaultLabel}，重启服务后仍可用。`
+            : "已保存，密钥仅保留在当前服务会话内存，重启即失效。"
           : "已保存配置（该 Provider 无需密钥或密钥可选）。",
       });
     } catch (error) {
@@ -233,9 +241,12 @@ export function SettingsDialog({
       await api.configureProvider(selected.id, { clear_api_key: true });
       await onProvidersChanged();
       setApiKey("");
+      setRemember(false);
       setMessage({
         tone: "success",
-        text: "已清除该 Provider 保存的密钥；需要时请重新输入。",
+        text: keyringAvailable
+          ? `已清除该 Provider 的会话密钥与 ${vaultLabel}中的持久条目（如有）；需要时请重新输入。`
+          : "已清除该 Provider 保存的密钥；需要时请重新输入。",
       });
     } catch (error) {
       setMessage({ tone: "error", text: errorMessage(error) });
@@ -308,7 +319,7 @@ export function SettingsDialog({
                   连接你的模型，能力如实标注
                 </h2>
                 <p className="mt-1.5 max-w-3xl text-sm leading-6 text-ink-600">
-                  v0.1 只实现文本结构化计划。图像、流式与原生工具调用均未接入；每个适配器都先声明能力，再由运行时统一施加策略。
+                  当前版本只实现文本结构化计划。图像、流式与原生工具调用均未接入；每个适配器都先声明能力，再由运行时统一施加策略。
                 </p>
               </div>
 
@@ -442,7 +453,8 @@ export function SettingsDialog({
                             </label>
                             {selected.config.has_api_key ? (
                               <Badge tone="green" dot>
-                                已有密钥 · 当前会话
+                                已有密钥 ·{" "}
+                                {selected.config.key_source === "keyring" ? "系统凭据库" : "当前会话"}
                               </Badge>
                             ) : null}
                           </div>
@@ -456,7 +468,9 @@ export function SettingsDialog({
                             autoComplete="new-password"
                             placeholder={
                               selected.config.has_api_key
-                                ? "已保存密钥；留空则沿用当前密钥"
+                                ? selected.config.key_source === "keyring"
+                                  ? "已保存在系统凭据库；留空则沿用当前密钥"
+                                  : "已保存密钥；留空则沿用当前密钥"
                                 : selected.requires_api_key
                                   ? "输入 API Key（仅发送到本机服务）"
                                   : "可选：本地服务通常不需要"
@@ -465,10 +479,32 @@ export function SettingsDialog({
                           />
                         </div>
 
-                        <p className="flex items-start gap-2 rounded-xl border border-ink-950/8 bg-white/65 px-3.5 py-3 text-xs leading-5 text-ink-500">
-                          <LockKeyhole className="mt-0.5 size-3.5 shrink-0 text-rail-700" aria-hidden="true" />
-                          密钥只保存在当前服务进程内存，不写入 SQLite、浏览器存储或日志；重启即失效。系统钥匙串持久化尚未实现，已列入 v0.2 路线图。
-                        </p>
+                        {keyringAvailable ? (
+                          <div className="space-y-2.5">
+                            <label className="flex items-start gap-2.5 rounded-xl border border-ink-950/8 bg-white/65 px-3.5 py-3 text-xs leading-5 text-ink-600">
+                              <input
+                                id="settings-remember-key"
+                                type="checkbox"
+                                checked={remember}
+                                onChange={(event) => setRemember(event.target.checked)}
+                                disabled={busy !== null}
+                                className="mt-0.5 size-4 shrink-0 rounded border-ink-950/25 accent-rail-600"
+                              />
+                              <span>
+                                记住密钥到 {vaultLabel}（当前系统用户）。不勾选时，新输入的密钥仅保留在当前服务进程内存，重启即失效。已有会话密钥时，可勾选并留空输入框将其保存。
+                              </span>
+                            </label>
+                            <p className="flex items-start gap-2 rounded-xl border border-ink-950/8 bg-white/65 px-3.5 py-3 text-xs leading-5 text-ink-500">
+                              <LockKeyhole className="mt-0.5 size-3.5 shrink-0 text-rail-700" aria-hidden="true" />
+                              只有勾选并保存后，密钥才会交给系统凭据库；不会写入 SQLite、浏览器存储或日志。“清除密钥”会同时删除系统凭据库中的持久条目。
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="flex items-start gap-2 rounded-xl border border-ink-950/8 bg-white/65 px-3.5 py-3 text-xs leading-5 text-ink-500">
+                            <LockKeyhole className="mt-0.5 size-3.5 shrink-0 text-rail-700" aria-hidden="true" />
+                            密钥只保存在当前服务进程内存，不写入 SQLite、浏览器存储或日志；重启即失效。{system?.credential_vault.note ?? "当前平台未检测到已验证的系统凭据库适配器。"}
+                          </p>
+                        )}
 
                         <p className="text-xs leading-5 text-ink-500">
                           非本机 Base URL 必须使用 HTTPS；本机 Ollama / LM Studio 可使用 http://127.0.0.1。
@@ -595,7 +631,10 @@ export function SettingsDialog({
 
                   <SystemCard icon={<Database className="size-4" aria-hidden="true" />} title="凭据与本地数据">
                     <ul className="space-y-1.5 text-xs leading-5">
-                      <li>凭据库：<code>{system.credential_vault.backend}</code>；系统钥匙串持久化：未实现（路线图）</li>
+                      <li>
+                        凭据库：<code>{system.credential_vault.backend}</code>（{system.credential_vault.label}）；跨重启保存：
+                        {system.credential_vault.persistent_keyring_enabled ? "可用（显式“记住密钥”才写入）" : "不可用（仅进程内存）"}
+                      </li>
                       <li>存储后端：SQLite；API Key 写入数据库：{system.storage.keys_persisted_in_db ? "是" : "否"}</li>
                       <li>保存截图：{system.storage.screenshots_persisted ? "是" : "否"}；连续音视频：否</li>
                       <li>历史导出包含任务文本与审计事件，可查看、导出与清除。</li>
@@ -654,7 +693,7 @@ export function SettingsDialog({
                     </div>
                   </SystemCard>
 
-                  <SystemCard icon={<FlaskConical className="size-4" aria-hidden="true" />} title="已知缺口（0.1 基础预览）">
+                  <SystemCard icon={<FlaskConical className="size-4" aria-hidden="true" />} title="已知缺口（基础预览）">
                     <ul className="list-disc space-y-1.5 pl-4 text-xs leading-5">
                       <li>尚无真实桌面截图、UIA / AX / AT-SPI 感知与键鼠输入。</li>
                       <li>尚无移动端原生 App、扫码配对、推送或远程中继。</li>
@@ -667,7 +706,7 @@ export function SettingsDialog({
             </div>
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-950/8 bg-paper-100/60 px-5 py-4 sm:px-7">
               <p className="text-[11px] leading-5 text-ink-500">
-                当前版本号 {system?.version ?? "0.1.0"} · 状态：Foundation Preview
+                当前版本号 {system?.version ?? "0.2.0a1"} · 状态：v0.2 Alpha Preview
               </p>
               <a
                 href="https://github.com/D-sp-wq/openhandrail/blob/main/docs/security-model.md"

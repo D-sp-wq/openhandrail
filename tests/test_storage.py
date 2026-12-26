@@ -7,6 +7,8 @@ from pathlib import Path
 from handrail.domain import AppError
 from handrail.storage import Repository
 
+SECRET = "sk-storage-secret-should-never-persist"
+
 
 def task_record(task_id: str, *, updated_at: str = "2026-12-26T10:00:00.000Z") -> dict:
     return {
@@ -63,6 +65,70 @@ class RepositoryTests(unittest.TestCase):
             self.assertEqual(ctx.exception.code, "TASK_NOT_FOUND")
             with self.assertRaises(AppError):
                 repo.append_event("task_0000000000000001", "task.created", {})
+        finally:
+            repo.close()
+
+
+    def test_provider_settings_persist_only_non_secret_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "handrail.db"
+            repo = Repository(path)
+            try:
+                self.assertEqual(repo.load_provider_settings(), {})
+                repo.save_provider_settings(
+                    {
+                        "openai": {
+                            "model": "gpt-test",
+                            "base_url": "https://api.openai.com/v1",
+                            "api_key": SECRET,
+                            "unknown": "ignored",
+                        },
+                        "demo": "not-a-dict",  # type: ignore[dict-item]
+                        "bad": {"api_key": SECRET},
+                    }
+                )
+                self.assertEqual(
+                    repo.load_provider_settings(),
+                    {
+                        "openai": {
+                            "model": "gpt-test",
+                            "base_url": "https://api.openai.com/v1",
+                        }
+                    },
+                )
+                repo.save_provider_settings(
+                    {"openai": {"model": "gpt-next", "base_url": "https://api.openai.com/v1"}}
+                )
+                self.assertEqual(repo.load_provider_settings()["openai"]["model"], "gpt-next")
+            finally:
+                repo.close()
+            raw_files = b"".join(p.read_bytes() for p in Path(tmp).glob("handrail.db*"))
+            self.assertNotIn(SECRET.encode("utf-8"), raw_files)
+
+            reopened = Repository(path)
+            try:
+                self.assertEqual(reopened.load_provider_settings()["openai"]["model"], "gpt-next")
+            finally:
+                reopened.close()
+
+    def test_corrupt_provider_settings_are_ignored(self) -> None:
+        repo = Repository(":memory:")
+        try:
+            with repo._conn:
+                repo._conn.execute(
+                    "INSERT OR REPLACE INTO meta(key, value) VALUES('provider_settings.v1', ?)",
+                    ("not-json",),
+                )
+            self.assertEqual(repo.load_provider_settings(), {})
+            with repo._conn:
+                repo._conn.execute(
+                    "INSERT OR REPLACE INTO meta(key, value) VALUES('provider_settings.v1', ?)",
+                    ('{"openai":"bad","other":{"model":5,"base_url":"https://example.test"}}',),
+                )
+            self.assertEqual(
+                repo.load_provider_settings(),
+                {"other": {"base_url": "https://example.test"}},
+            )
         finally:
             repo.close()
 

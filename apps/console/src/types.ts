@@ -169,8 +169,10 @@ export interface SystemInfo {
   };
   credential_vault: {
     backend: string;
+    label: string;
     default: string;
     persistent_keyring_enabled: boolean;
+    remember_key_supported: boolean;
     note: string;
   };
   limits: {
@@ -204,7 +206,7 @@ export interface ProviderInfo extends ProviderCapabilities {
     model: string;
     base_url: string;
     has_api_key: boolean;
-    key_source: "none" | "session";
+    key_source: "none" | "session" | "keyring";
     configured: boolean;
   };
 }

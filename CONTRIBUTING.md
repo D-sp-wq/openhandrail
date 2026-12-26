@@ -1,6 +1,6 @@
 # 贡献指南
 
-感谢你愿意参与 OpenHandrail。v0.1 是早期基础预览，我们尤其重视**安全边界、可验证性、诚实的能力声明**，不追求用宣传替代证据。
+感谢你愿意参与 OpenHandrail。当前是早期预发布版本，我们尤其重视**安全边界、可验证性、诚实的能力声明**，不追求用宣传替代证据。
 
 ## 开始之前
 
@@ -11,7 +11,7 @@
 
 ## 开发环境
 
-要求：Python 3.11+；Node.js 24+ 与 npm（前端锁定 `apps/console/package-lock.json`）。v0.1 在 Windows / Python 3.12.6 / Node 24.15.0 上实测。
+要求：Python 3.11+；Node.js 24+ 与 npm（前端锁定 `apps/console/package-lock.json`）。当前版本在 Windows / Python 3.12.6 / Node 24.15.0 上实测。
 
 ```bash
 git clone https://github.com/YOUR_NAME/openhandrail.git
@@ -38,6 +38,10 @@ python -m unittest discover -s tests -v
 npm --prefix apps/console test
 npm --prefix apps/console run build
 
+# 可选：Windows 真实凭据管理器集成测试（写入随机临时条目并删除；默认不运行）
+# 仅建议在本机 Personal 测试环境显式启用
+OPENHANDRAIL_TEST_OS_VAULT=1 python -m unittest tests.test_vault -v
+
 # 可选：本地启动（仅回环）
 handrail serve --port 8787
 ```
@@ -63,12 +67,12 @@ CI 会在 Ubuntu / Windows 上运行 Python 3.11 / 3.12 / 3.13 矩阵测试，�
 
 ### Python 控制面
 
-- v0.1 运行时仅使用 Python 标准库；新增运行时依赖需要先在 Issue/ADR 中说明必要性、许可证与安全影响。测试使用 `unittest`。
+- 当前 Python 运行时仅使用标准库（Windows 凭据管理器适配器通过 `ctypes` 调用系统 API）；新增运行时依赖需要先在 Issue/ADR 中说明必要性、许可证与安全影响。测试使用 `unittest`。
 - 面向用户的失败使用 `AppError` / `ProviderError` / `ApiError`，稳定错误码与安全消息；不把堆栈、密钥或上游原始响应体返回给客户端。
 - 风险分类、审批、禁止规则一律在服务端 `SafetyPolicy` / `ControlPlane` 强制；不要把安全判断下放给模型或前端，不新增自动批准或绕过开关。
 - 修改 `Action`、策略或审批必须补：字段类型/边界、硬性禁止与审批命中、审批哈希/一次性/TTL、审批后重新校验、停止/重启竞态、不泄露密钥相关测试。
 - Provider 适配器必须声明真实能力，使用共享加固 HTTP 传输；只通过本地模拟服务测试的适配器不得标为 `live_validated`。
-- 密钥只允许存在于进程内存；禁止写入 SQLite、日志、事件、导出或错误信息。`remember_key` 当前必须继续明确拒绝，除非同时交付经过验证的持久化适配器与文档。
+- 密钥默认只允许存在于进程内存；只有在用户显式 `remember_key=true` 且使用经过验证的 `CredentialVault` 实现（当前仅 `WindowsCredentialVault`）时才可交给系统凭据库；禁止写入 SQLite、日志、事件、导出或错误信息。无持久化后端时必须继续明确拒绝 `remember_key`，不得静默降级为明文文件或环境变量。新增平台适配器前先走 ADR 与对应系统实测。
 
 ### 前端控制台
 
@@ -79,7 +83,7 @@ CI 会在 Ubuntu / Windows 上运行 Python 3.11 / 3.12 / 3.13 矩阵测试，�
 
 ### 真实桌面驱动（后续）
 
-v0.1 **不接受**直接开放真实桌面输入的 PR。请先提交设计 Issue/ADR，至少覆盖：目标平台与权限模型、观察与截图隐私、动作校验与验证、紧急停止延迟、Prompt Injection 风险、失败恢复、测试矩阵与支持边界。平台只读探针可以作为独立贡献方向。
+当前阶段**不接受**直接开放真实桌面输入的 PR。请先提交设计 Issue/ADR，至少覆盖：目标平台与权限模型、观察与截图隐私、动作校验与验证、紧急停止延迟、Prompt Injection 风险、失败恢复、测试矩阵与支持边界。平台只读探针可以作为独立贡献方向。
 
 ## Issue 与 PR 流程
 
@@ -95,4 +99,4 @@ v0.1 **不接受**直接开放真实桌面输入的 PR。请先提交设计 Issu
 
 ## 发布与版本
 
-版本号在 `pyproject.toml`、`src/handrail/__init__.py` 与 `apps/console/package.json` 保持一致。每次发布在 `CHANGELOG.md` 记录新增、变更、安全、已知限制与验证范围。发布前需要维护者确认测试与构建证据；不得发布未经核验的能力声明。
+版本号在 `pyproject.toml`、`src/handrail/__init__.py` 与 `apps/console/package.json` 保持语义一致（例如 Python PEP 440 `0.2.0a1` 对应 npm/GitHub `v0.2.0-alpha.1`）。每次发布在 `CHANGELOG.md` 记录新增、变更、安全、已知限制与验证范围。发布前需要维护者确认测试与构建证据；不得发布未经核验的能力声明。

@@ -182,7 +182,7 @@ export function HistorySidebar({
       </div>
 
       <div className="mt-3 flex items-center justify-between px-1 text-[10px] text-paper-200/40">
-        <span>v{system?.version ?? "0.1.0"} · Apache-2.0</span>
+        <span>v{system?.version ?? "0.2.0a1"} · Apache-2.0</span>
         <a
           href="https://github.com/D-sp-wq/openhandrail"
           target="_blank"

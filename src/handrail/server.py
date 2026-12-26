@@ -332,6 +332,8 @@ class HandrailHandler(BaseHTTPRequestHandler):
             clear_key = body.get("clear_api_key", False)
             if not isinstance(remember, bool) or not isinstance(clear_key, bool):
                 raise ApiError(422, "INVALID_REQUEST", "remember_key 与 clear_api_key 必须是布尔值。")
+            if remember and clear_key:
+                raise ApiError(422, "INVALID_REQUEST", "remember_key 与 clear_api_key 不能同时为 true。")
             if (model is not None and not isinstance(model, str)) or (base_url is not None and not isinstance(base_url, str)) or (api_key is not None and not isinstance(api_key, str)):
                 raise ApiError(422, "INVALID_REQUEST", "model、base_url、api_key 必须是字符串。")
             provider = plane.configure_provider(
@@ -550,7 +552,7 @@ def make_server(
     quiet: bool = False,
 ) -> HandrailHTTPServer:
     if host not in {"127.0.0.1", "localhost"}:
-        raise AppError("UNSAFE_BIND_HOST", "v0.1 只允许绑定 127.0.0.1；远程访问需等待配对与认证协议。", status=400)
+        raise AppError("UNSAFE_BIND_HOST", "当前版本只允许绑定 127.0.0.1；远程访问需等待配对与认证协议。", status=400)
     bind_host = "127.0.0.1"
     server_class = HandrailHTTPServer
     web_path = Path(web_dir) if web_dir else None

@@ -15,6 +15,9 @@ from typing import Any
 
 from .domain import AppError, isoformat
 
+_PROVIDER_SETTINGS_META_KEY = "provider_settings.v1"
+_PROVIDER_SETTING_FIELDS = ("model", "base_url")
+
 
 class Repository:
     def __init__(self, path: str | Path) -> None:
@@ -165,6 +168,58 @@ class Repository:
             "task": task,
             "events": self.list_events(task_id, after_seq=0, limit=1000),
         }
+
+    def load_provider_settings(self) -> dict[str, dict[str, str]]:
+        """Load non-secret provider settings (model and Base URL only)."""
+
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM meta WHERE key = ?", (_PROVIDER_SETTINGS_META_KEY,)
+            ).fetchone()
+        if not row:
+            return {}
+        try:
+            raw = json.loads(row["value"])
+        except (TypeError, json.JSONDecodeError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        settings: dict[str, dict[str, str]] = {}
+        for provider_id, item in raw.items():
+            if not isinstance(provider_id, str) or not isinstance(item, dict):
+                continue
+            clean = {
+                field: item[field]
+                for field in _PROVIDER_SETTING_FIELDS
+                if isinstance(item.get(field), str)
+            }
+            if clean:
+                settings[provider_id] = clean
+        return settings
+
+    def save_provider_settings(self, settings: dict[str, dict[str, str]]) -> None:
+        """Persist only non-secret provider settings; keys are always dropped."""
+
+        safe: dict[str, dict[str, str]] = {}
+        for provider_id, item in settings.items():
+            if not isinstance(provider_id, str) or not isinstance(item, dict):
+                continue
+            clean = {
+                field: item[field]
+                for field in _PROVIDER_SETTING_FIELDS
+                if isinstance(item.get(field), str)
+            }
+            if clean:
+                safe[provider_id] = clean
+        serialized = json.dumps(safe, ensure_ascii=False, separators=(",", ":"))
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO meta(key, value) VALUES(?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (_PROVIDER_SETTINGS_META_KEY, serialized),
+            )
 
     def clear_all(self) -> int:
         with self._lock, self._conn:

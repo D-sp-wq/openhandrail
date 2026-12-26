@@ -10,6 +10,7 @@ from handrail.domain import Action, AppError, isoformat
 from handrail.drivers.sandbox import SandboxDriver
 from handrail.runtime import ControlPlane
 from handrail.storage import Repository
+from handrail.vault import CredentialVault, CredentialVaultError
 from tests.helpers import (
     EmptyPlanProvider,
     GateDemoProvider,
@@ -22,6 +23,32 @@ from tests.helpers import (
 )
 
 SECRET = "sk-runtime-secret-abcdef1234567890"
+
+
+class FakePersistentVault(CredentialVault):
+    persistent = True
+    label = "测试系统凭据库"
+
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+        self.fail_set = False
+        self.fail_delete = False
+
+    def get(self, provider_id: str) -> str | None:
+        return self.values.get(provider_id)
+
+    def set(self, provider_id: str, secret: str) -> None:
+        if self.fail_set:
+            raise CredentialVaultError("测试凭据库拒绝写入。")
+        self.values[provider_id] = secret
+
+    def delete(self, provider_id: str) -> None:
+        if self.fail_delete:
+            raise CredentialVaultError("测试凭据库拒绝删除。")
+        self.values.pop(provider_id, None)
+
+    def backend_name(self) -> str:
+        return "test-persistent"
 
 
 class SandboxDriverTests(unittest.TestCase):
@@ -304,6 +331,171 @@ class TaskFlowTests(unittest.TestCase):
 
 
 class ProviderConfigurationTests(unittest.TestCase):
+    def test_remember_key_persists_across_restart_and_clear_deletes_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "openhandrail.db"
+            vault = FakePersistentVault()
+            repo = Repository(db_path)
+            plane = ControlPlane(repo, vault=vault)
+            try:
+                public = plane.configure_provider(
+                    "openai",
+                    model="gpt-test",
+                    base_url="https://api.openai.com/v1",
+                    api_key=SECRET,
+                    remember_key=True,
+                )
+                self.assertTrue(public["config"]["has_api_key"])
+                self.assertEqual(public["config"]["key_source"], "keyring")
+                self.assertEqual(vault.values, {"openai": SECRET})
+                self.assertNotIn(SECRET, json.dumps(public, ensure_ascii=False))
+                self.assertNotIn('"api_key"', json.dumps(public, ensure_ascii=False))
+                info = plane.system_info()["credential_vault"]
+                self.assertTrue(info["persistent_keyring_enabled"])
+                self.assertTrue(info["remember_key_supported"])
+                self.assertEqual(info["backend"], "test-persistent")
+                self.assertEqual(info["label"], "测试系统凭据库")
+                self.assertNotIn(SECRET, json.dumps(info, ensure_ascii=False))
+            finally:
+                plane.shutdown()
+                repo.close()
+
+            raw_files = b"".join(path.read_bytes() for path in Path(tmp).glob("openhandrail.db*"))
+            self.assertNotIn(SECRET.encode("utf-8"), raw_files)
+            self.assertNotIn(SECRET.encode("utf-16-le"), raw_files)
+            self.assertIn(b"gpt-test", raw_files)
+
+            repo = Repository(db_path)
+            plane = ControlPlane(repo, vault=vault)
+            try:
+                restored = next(p for p in plane.list_providers() if p["id"] == "openai")
+                self.assertEqual(restored["config"]["model"], "gpt-test")
+                self.assertEqual(restored["config"]["base_url"], "https://api.openai.com/v1")
+                self.assertTrue(restored["config"]["has_api_key"])
+                self.assertTrue(restored["config"]["configured"])
+                self.assertEqual(restored["config"]["key_source"], "keyring")
+                self.assertNotIn(SECRET, json.dumps(restored, ensure_ascii=False))
+
+                cleared = plane.configure_provider("openai", clear_api_key=True)
+                self.assertFalse(cleared["config"]["has_api_key"])
+                self.assertFalse(cleared["config"]["configured"])
+                self.assertEqual(cleared["config"]["key_source"], "none")
+                self.assertEqual(vault.values, {})
+            finally:
+                plane.shutdown()
+                repo.close()
+
+            repo = Repository(db_path)
+            plane = ControlPlane(repo, vault=vault)
+            try:
+                after_restart = next(p for p in plane.list_providers() if p["id"] == "openai")
+                self.assertFalse(after_restart["config"]["has_api_key"])
+                self.assertFalse(after_restart["config"]["configured"])
+                self.assertEqual(after_restart["config"]["key_source"], "none")
+            finally:
+                plane.shutdown()
+                repo.close()
+
+    def test_remember_key_can_promote_session_key_and_replacing_it_removes_persisted_copy(self) -> None:
+        vault = FakePersistentVault()
+        plane = ControlPlane(Repository(":memory:"), vault=vault)
+        try:
+            initial = plane.configure_provider("openai", model="gpt-test", api_key=SECRET)
+            self.assertEqual(initial["config"]["key_source"], "session")
+            self.assertEqual(vault.values, {})
+
+            promoted = plane.configure_provider("openai", remember_key=True)
+            self.assertEqual(promoted["config"]["key_source"], "keyring")
+            self.assertEqual(vault.values, {"openai": SECRET})
+
+            kept = plane.configure_provider("openai", model="gpt-next")
+            self.assertEqual(kept["config"]["key_source"], "keyring")
+            self.assertEqual(kept["config"]["model"], "gpt-next")
+            self.assertEqual(vault.values, {"openai": SECRET})
+
+            new_session_secret = "sk-new-session-secret-999999"
+            replaced = plane.configure_provider("openai", api_key=new_session_secret)
+            self.assertEqual(replaced["config"]["key_source"], "session")
+            self.assertEqual(vault.values, {})
+            self.assertEqual(plane._provider_state["openai"]["api_key"], new_session_secret)
+
+            promoted_again = plane.configure_provider("openai", remember_key=True)
+            self.assertEqual(promoted_again["config"]["key_source"], "keyring")
+            self.assertEqual(vault.values, {"openai": new_session_secret})
+
+            with self.assertRaises(AppError) as ctx:
+                plane.configure_provider(
+                    "openai", remember_key=True, clear_api_key=True
+                )
+            self.assertEqual(ctx.exception.code, "INVALID_REQUEST")
+            self.assertEqual(ctx.exception.status, 422)
+            self.assertEqual(plane._provider_state["openai"]["api_key"], new_session_secret)
+            self.assertEqual(vault.values, {"openai": new_session_secret})
+        finally:
+            plane.shutdown()
+
+    def test_remember_key_requires_key_and_vault_write_failure_does_not_mutate_state(self) -> None:
+        no_key_plane = new_plane()
+        try:
+            with self.assertRaises(AppError) as ctx:
+                no_key_plane.configure_provider("openai", model="gpt-test", remember_key=True)
+            self.assertEqual(ctx.exception.code, "CREDENTIAL_VAULT_UNAVAILABLE")
+            self.assertEqual(ctx.exception.status, 503)
+        finally:
+            no_key_plane.shutdown()
+
+        vault = FakePersistentVault()
+        plane = ControlPlane(Repository(":memory:"), vault=vault)
+        try:
+            with self.assertRaises(AppError) as ctx:
+                plane.configure_provider("openai", model="gpt-test", remember_key=True)
+            self.assertEqual(ctx.exception.code, "NO_API_KEY_TO_REMEMBER")
+            self.assertEqual(ctx.exception.status, 422)
+
+            plane.configure_provider("openai", model="gpt-test", api_key="sk-first-session-secret")
+            vault.fail_set = True
+            with self.assertRaises(CredentialVaultError) as ctx:
+                plane.configure_provider(
+                    "openai",
+                    model="gpt-other",
+                    api_key="sk-second-session-secret",
+                    remember_key=True,
+                )
+            self.assertEqual(ctx.exception.code, "CREDENTIAL_VAULT_UNAVAILABLE")
+            self.assertEqual(plane._provider_state["openai"]["api_key"], "sk-first-session-secret")
+            self.assertEqual(plane._provider_state["openai"]["model"], "gpt-test")
+            self.assertEqual(plane._provider_state["openai"]["key_source"], "session")
+            self.assertEqual(vault.values, {})
+
+            vault.fail_set = False
+            vault.fail_delete = True
+            with self.assertRaises(CredentialVaultError):
+                plane.configure_provider("openai", clear_api_key=True)
+            self.assertEqual(plane._provider_state["openai"]["api_key"], "sk-first-session-secret")
+            self.assertEqual(plane._provider_state["openai"]["key_source"], "session")
+        finally:
+            plane.shutdown()
+
+    def test_invalid_persisted_secret_is_ignored_without_crashing_startup(self) -> None:
+        vault = FakePersistentVault()
+        repo = Repository(":memory:")
+        repo.save_provider_settings(
+            {"openai": {"model": "gpt-test", "base_url": "https://api.openai.com/v1"}}
+        )
+        vault.values["openai"] = "invalid secret with spaces"
+        with self.assertLogs("handrail.runtime", level="WARNING") as captured:
+            plane = ControlPlane(repo, vault=vault)
+        self.assertTrue(any("Ignoring invalid persisted credential" in line for line in captured.output))
+        try:
+            provider = next(p for p in plane.list_providers() if p["id"] == "openai")
+            self.assertEqual(provider["config"]["model"], "gpt-test")
+            self.assertFalse(provider["config"]["has_api_key"])
+            self.assertFalse(provider["config"]["configured"])
+            self.assertEqual(provider["config"]["key_source"], "none")
+        finally:
+            plane.shutdown()
+            repo.close()
+
     def test_clearing_a_required_key_disables_the_provider_without_stale_credentials(self) -> None:
         plane = new_plane()
         try:

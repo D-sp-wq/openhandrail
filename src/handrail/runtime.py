@@ -48,11 +48,12 @@ from .providers import (
     build_provider,
     make_config,
     normalize_base_url,
+    validate_api_key,
     validate_model_id,
 )
 from .safety import PolicyDecision, SafetyPolicy, scan_untrusted_text
 from .storage import Repository
-from .vault import CredentialVault, SessionVault
+from .vault import CredentialVault, CredentialVaultError, SessionVault
 
 logger = logging.getLogger("handrail.runtime")
 
@@ -114,9 +115,108 @@ class ControlPlane:
                 "key_source": "none",
                 "configured": provider_id == "demo",
             }
+        self._load_persisted_providers()
         self._recover_interrupted_tasks()
 
     # ------------------------------------------------------------- lifecycle
+    def _load_persisted_providers(self) -> None:
+        """Restore non-secret settings and opt-in credentials for a persistent vault."""
+
+        if not self.vault.persistent:
+            return
+        settings = self.repo.load_provider_settings()
+        with self._lock:
+            for provider_id, entry in settings.items():
+                caps = CATALOG.get(provider_id)
+                if caps is None or provider_id == "demo":
+                    continue
+                try:
+                    model = validate_model_id(entry["model"]) if entry.get("model") else ""
+                    base_url = (
+                        normalize_base_url(entry.get("base_url"), caps.default_base_url)
+                        if entry.get("base_url")
+                        else caps.default_base_url
+                    )
+                except AppError as exc:
+                    logger.warning(
+                        "Ignoring invalid persisted provider config for %s: %s",
+                        provider_id,
+                        exc.code,
+                    )
+                    continue
+                state = self._provider_state[provider_id]
+                state["model"] = model
+                state["base_url"] = base_url
+                if not caps.requires_api_key and model:
+                    state["configured"] = True
+            for provider_id, caps in CATALOG.items():
+                if provider_id == "demo":
+                    continue
+                try:
+                    secret = self.vault.get(provider_id)
+                except AppError as exc:
+                    logger.warning(
+                        "Could not read persisted credential for %s: %s",
+                        provider_id,
+                        exc.code,
+                    )
+                    continue
+                except Exception:
+                    logger.warning("Could not read persisted credential for %s", provider_id)
+                    continue
+                if not secret:
+                    continue
+                try:
+                    validated = validate_api_key(secret)
+                except AppError as exc:
+                    logger.warning(
+                        "Ignoring invalid persisted credential for %s: %s",
+                        provider_id,
+                        exc.code,
+                    )
+                    continue
+                if not validated:
+                    continue
+                state = self._provider_state[provider_id]
+                state["api_key"] = validated
+                state["key_source"] = "keyring"
+                if state["model"] and state["base_url"] and (validated or not caps.requires_api_key):
+                    state["configured"] = True
+
+    def _persist_provider_settings_locked(self) -> None:
+        if not self.vault.persistent:
+            return
+        settings: dict[str, dict[str, str]] = {}
+        for provider_id, state in self._provider_state.items():
+            if provider_id == "demo":
+                continue
+            if not (state["model"] or state["api_key"] or state["configured"]):
+                continue
+            entry: dict[str, str] = {}
+            if state["model"]:
+                entry["model"] = state["model"]
+            if state["base_url"]:
+                entry["base_url"] = state["base_url"]
+            if entry:
+                settings[provider_id] = entry
+        self.repo.save_provider_settings(settings)
+
+    def _apply_vault_action_locked(self, provider_id: str, action: tuple[str, str] | None) -> None:
+        if action is None:
+            return
+        kind, value = action
+        try:
+            if kind == "set":
+                self.vault.set(provider_id, value)
+            elif kind == "delete":
+                self.vault.delete(provider_id)
+            else:  # pragma: no cover - internal programming error
+                raise RuntimeError(f"unknown vault action: {kind}")
+        except AppError:
+            raise
+        except Exception as exc:
+            raise CredentialVaultError("系统凭据库操作失败；Provider 配置未修改。") from exc
+
     def _recover_interrupted_tasks(self) -> None:
         now = isoformat()
         with self._lock:
@@ -190,31 +290,57 @@ class ControlPlane:
             caps = CATALOG[provider_id]
             if provider_id == "demo":
                 return self._public_provider("demo")
-
-            state = self._provider_state[provider_id]
-            if remember_key:
+            if remember_key and clear_api_key:
+                raise AppError(
+                    "INVALID_REQUEST",
+                    "remember_key 与 clear_api_key 不能同时为 true。",
+                    status=422,
+                )
+            if remember_key and not self.vault.persistent:
                 raise AppError(
                     "CREDENTIAL_VAULT_UNAVAILABLE",
-                    "v0.1 的 Provider Key 仅保留在当前服务进程内存；系统钥匙串持久化在路线图中。",
+                    "当前凭据后端仅支持进程内存（未检测到可用的系统凭据库适配器）；API Key 不会被持久化。",
                     status=503,
                 )
 
+            state = self._provider_state[provider_id]
             existing_key = state["api_key"]
+            existing_source = state["key_source"] if existing_key else "none"
+            vault_action: tuple[str, str] | None = None
             if clear_api_key:
                 new_key: str | None = None
                 key_source = "none"
+                if self.vault.persistent:
+                    vault_action = ("delete", "")
             elif api_key:
                 new_key = api_key
-                key_source = "session"
+                key_source = "keyring" if remember_key else "session"
+                if remember_key:
+                    vault_action = ("set", api_key)
+                elif existing_source == "keyring":
+                    vault_action = ("delete", "")
             else:
                 new_key = existing_key
-                key_source = state["key_source"] if existing_key else "none"
+                key_source = existing_source
+                if remember_key:
+                    if not existing_key:
+                        raise AppError(
+                            "NO_API_KEY_TO_REMEMBER",
+                            "没有可保存的 API Key；请先输入密钥，或取消“记住密钥”。",
+                            status=422,
+                        )
+                    if existing_source != "keyring":
+                        key_source = "keyring"
+                        vault_action = ("set", existing_key)
 
             resolved_model = (model if model is not None and model.strip() else state["model"] or caps.default_model).strip()
             resolved_base = (base_url or state["base_url"] or caps.default_base_url).strip()
             if clear_api_key and caps.requires_api_key:
                 normalized_model = validate_model_id(resolved_model) if resolved_model else ""
                 normalized_base = normalize_base_url(resolved_base, caps.default_base_url)
+                if vault_action is not None and not self.vault.persistent:
+                    vault_action = None
+                self._apply_vault_action_locked(provider_id, vault_action)
                 state.update(
                     {
                         "model": normalized_model,
@@ -224,6 +350,7 @@ class ControlPlane:
                         "configured": False,
                     }
                 )
+                self._persist_provider_settings_locked()
                 return self._public_provider(provider_id)
             config = make_config(
                 provider_id,
@@ -231,6 +358,13 @@ class ControlPlane:
                 base_url=resolved_base,
                 api_key=new_key,
             )
+            if vault_action is not None and vault_action[0] == "set":
+                if not config.api_key:  # defensive: set is only requested with a validated key
+                    raise AppError("INVALID_API_KEY", "API Key 格式无效。", status=400)
+                vault_action = ("set", config.api_key)
+            if vault_action is not None and vault_action[0] == "delete" and not self.vault.persistent:
+                vault_action = None
+            self._apply_vault_action_locked(provider_id, vault_action)
 
             state.update(
                 {
@@ -241,6 +375,7 @@ class ControlPlane:
                     "configured": True,
                 }
             )
+            self._persist_provider_settings_locked()
             return self._public_provider(provider_id)
 
     def test_provider(
@@ -307,12 +442,7 @@ class ControlPlane:
             },
             "safety": self.policy.describe(),
             "storage": {"backend": "sqlite", "screenshots_persisted": False, "keys_persisted_in_db": False},
-            "credential_vault": {
-                "backend": self.vault.backend_name(),
-                "default": "session-memory",
-                "persistent_keyring_enabled": False,
-                "note": "v0.1 仅支持当前服务进程内存；重启后需重新输入密钥，系统钥匙串集成在路线图中。",
-            },
+            "credential_vault": self._credential_vault_info(),
             "limits": {
                 "max_goal_length": MAX_GOAL_LENGTH,
                 "max_plan_steps": 8,
@@ -321,6 +451,27 @@ class ControlPlane:
             },
             "boundary": "local-loopback-only",
             "remote_pairing": "planned",
+        }
+
+    def _credential_vault_info(self) -> dict[str, Any]:
+        persistent = bool(self.vault.persistent)
+        if persistent:
+            note = (
+                f"已检测到 {self.vault.label}：保存时显式启用“记住密钥”才会把 API Key 交给系统凭据库；"
+                "不启用时仅保留在服务进程内存。清除密钥会同时删除系统凭据库中的条目。"
+            )
+        else:
+            note = (
+                "当前凭据后端仅支持服务进程内存，重启后需重新输入密钥；"
+                "Windows 上运行 handrail serve 时会自动检测 Windows 凭据管理器，macOS/Linux 持久化仍在路线图中。"
+            )
+        return {
+            "backend": self.vault.backend_name(),
+            "label": self.vault.label,
+            "default": "session-memory",
+            "persistent_keyring_enabled": persistent,
+            "remember_key_supported": persistent,
+            "note": note,
         }
 
     # ------------------------------------------------------------------ tasks

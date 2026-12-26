@@ -1,6 +1,6 @@
 # ADR 0004：v0.1 凭据只保留在服务进程内存
 
-- 状态：Accepted
+- 状态：Accepted（Windows 持久化部分已由 [ADR 0006](0006-windows-credential-manager.md) 修订；SessionVault 仍为默认回退）
 - 日期：2026-12-26
 
 ## 背景

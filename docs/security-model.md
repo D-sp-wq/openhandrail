@@ -1,14 +1,14 @@
-# 安全模型（v0.1.0）
+# 安全模型（v0.2.0-alpha.1）
 
-本文说明 v0.1.0 的信任边界、已实施控制与残余风险。它不是“完整桌面 Agent 安全认证”；当前版本不控制真实桌面，许多桌面场景的风险要在接入真实驱动前重新评审。
+本文说明 v0.2.0-alpha.1 的信任边界、已实施控制与残余风险。它不是“完整桌面 Agent 安全认证”；当前版本不控制真实桌面，许多桌面场景的风险要在接入真实驱动前重新评审。
 
 ## 资产与信任边界
 
 | 资产 | 说明 |
 | --- | --- |
 | 用户控制权 | 用户必须能停止、暂停、拒绝审批并夺回控制权 |
-| 桌面与数据 | v0.1 沙盒只含模拟数据；真实桌面尚未接入 |
-| Provider 凭据 | API Key 仅在服务进程内存，不落盘、不进日志/导出/浏览器存储 |
+| 桌面与数据 | 当前沙盒只含模拟数据；真实桌面尚未接入 |
+| Provider 凭据 | 默认仅在服务进程内存；Windows 上显式“记住密钥”才存入当前用户的 Windows 凭据管理器；不写入日志/导出/浏览器存储 |
 | 任务审计数据 | 本地 SQLite 中的目标、计划、步骤与事件 |
 | 本地控制面 | 仅回环 HTTP 服务，可创建任务、配置 Provider、批准动作 |
 
@@ -18,7 +18,7 @@
 | 模型 → 运行时 | 计划 JSON | 视为不可信：只接受允许的动作/字段，最多 8 步；服务端重新分级，模型不能自带风险等级或绕过审批 |
 | 应用/界面 → 提示词 | 观察文本与元素 | 作为不可信数据放入转义 JSON 标签；扫描提示注入模式并记录为审计信号，不作为唯一防线 |
 | 运行时 → 外部模型服务 | 任务目标与观察摘要 | 只在用户选择并配置该 Provider 时发送；非回环必须 HTTPS；无重定向；限制大小/超时 |
-| 浏览器 → 密钥输入框 | API Key | 只发往本机 API；输入框清空；不写入浏览器存储；服务重启失效 |
+| 浏览器 → 密钥输入框 | API Key | 只发往本机 API；输入框清空；不写入浏览器存储；未显式“记住密钥”时服务重启失效 |
 
 ## 已实施控制
 
@@ -63,13 +63,17 @@
 - 写请求若带 `Sec-Fetch-Site` 必须是 `same-origin` 或 `none`；若带 `Origin` 必须是同方案、同回环主机、同端口且无路径/查询/片段。
 - 响应安全头：严格 CSP（`default-src 'self'`、`object-src 'none'`、`frame-ancestors 'none'` 等）、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`X-Frame-Options: DENY`、`Cross-Origin-Resource-Policy: same-origin`、`Permissions-Policy` 禁用摄像头/麦克风/定位。
 - 不发送 CORS 允许头；请求体必须为 JSON 对象、声明 `Content-Length`、不超过 64 KiB、拒绝分块传输；路径与控制台静态文件防目录穿越；错误响应不返回堆栈。
-- **没有用户认证是 v0.1 的回环单用户假设**：本机其他进程仍可访问该回环端口，共享主机、多用户系统或把端口通过反向代理/端口转发暴露到网络不在安全承诺内。不要把 `handrail serve` 暴露到公网或局域网。
+- **没有用户认证是当前版本的回环单用户假设**：本机其他进程仍可访问该回环端口，共享主机、多用户系统或把端口通过反向代理/端口转发暴露到网络不在安全承诺内。不要把 `handrail serve` 暴露到公网或局域网。
 
 ### 7. 凭据保护
 
-- API Key 仅存在服务进程内存；不写入 SQLite、事件、导出、日志或浏览器存储。
-- Provider 配置响应只返回 `has_api_key`、`key_source` 等布尔/枚举信息；测试覆盖 API 响应与 SQLite 原始字节中不含密钥明文。
-- `remember_key=true` 显式返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`，不存在“看似记住、实际明文落盘”的路径。
+- **默认仅进程内存。** 不勾选“记住密钥”时，API Key 只保存在服务进程内存；不写入 SQLite、事件、导出、日志或浏览器存储，服务重启后失效。
+- **Windows 显式 opt-in 持久化。** 仅在 Windows 上由 CLI 自动启用 `WindowsCredentialVault`（标准库 `ctypes` 调用 Windows Credential Manager）。只有保存配置时显式传入 `remember_key=true` 才写入；条目为 `CRED_TYPE_GENERIC`、当前 Windows 用户、target 固定前缀 `OpenHandrail/provider/v1/<provider_id>`、UTF-16LE blob（≤2560 字节）。不勾选时新 Key 仅留内存。
+- **无静默回退。** 在无持久化后端的环境（macOS/Linux 或 Windows 凭据管理器不可用）传入 `remember_key=true` 返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`；凭据库写入/删除失败返回明确错误且不改变内存中的 Provider 状态，绝不回退到明文文件或环境变量。
+- **非敏感配置与密钥分离。** 启用持久化后端时，`model` 与 `base_url` 可保存到 SQLite `meta` 表（仅这两个字段白名单，`api_key` 即使误传也会被丢弃）；API Key 永不进入 SQLite。重启时从系统凭据库读取并校验格式，失败只记录 Provider ID 与错误码，不使用无效 Key。
+- **清除与替换。** `clear_api_key=true` 清除会话 Key 并（若后端支持持久化）删除系统凭据库条目；用新的会话密钥替换已持久化密钥时会先删除旧条目；`remember_key` 与 `clear_api_key` 不能同时为 true（422）。
+- Provider 配置响应只返回 `has_api_key`、`key_source`（`none` / `session` / `keyring`）等布尔/枚举信息；测试覆盖 API 响应与 SQLite 原始字节中不含密钥明文，密钥存储通过可注入后端的单元测试与显式启用的 Windows 真实凭据管理器集成测试验证。
+- 控制台只在 `/system.credential_vault.remember_key_supported` 为 true 时显示“记住密钥”复选框，并在凭据库页显示当前真实 backend、label 与是否支持跨重启保存。
 - Provider HTTP 请求：非回环强制 HTTPS；回环允许 HTTP；拒绝 URL 内用户名/密码、查询串与片段；拒绝重定向（避免凭据被转发）；响应 2 MiB 上限与 45 秒超时；错误映射不包含上游响应体或 Key。
 
 ### 8. 结果验证与诚实失败
@@ -82,20 +86,22 @@
 1. **真实桌面输入与感知不存在**：没有截图、OCR、Accessibility、真实鼠标键盘、剪贴板能力，也就没有相应权限、焦点、多屏、缩放、UAC、Wayland 等安全实现。
 2. **规则启发式**：硬性禁止/审批规则基于中英文关键词与目标元数据，可能漏判改写/其他语言/仅通过视觉坐标表达的高风险意图，也可能误拦无害按钮；真实驱动前需扩充语义与结构化风险信号并做红队测试。
 3. **审批人即本机用户**：回环 API 没有身份认证和权限分级；本机恶意进程可调用 API。多用户、远程或企业场景需要认证、授权与配对机制（尚未实现）。
-4. **系统钥匙串未实现**：重启即丢失 Key；用户需重新输入。没有“记住密钥”的加密持久化。
+4. **系统凭据库覆盖有限**：仅 Windows 凭据管理器已实现并实测；macOS Keychain 与 Linux Secret Service 未实现，这些平台重启后仍丢失 Key。Windows 持久化依赖当前 Windows 用户会话/系统凭据库保护，任何能以该用户身份运行代码的进程或恶意软件都可能读取条目；没有主密码、硬件密钥、企业 GPO/漫游策略或跨设备同步支持。
 5. **Provider 实网未验证**：真实模型输出质量、指令遵循、数据留存与跨境传输政策由所选服务商决定；本项目只验证了本地模拟服务下的请求构造、响应解析、错误处理与不泄露凭据。
 6. **本地模型与自建服务**：`openai-compatible` 可指向任意 HTTPS 地址（或回环 HTTP），这属于用户显式配置的出站连接；项目未实现企业代理、证书固定或内网地址过滤。
 7. **SQLite 审计库未加密**：其中可能包含用户目标和界面观察摘要；依赖操作系统账户与文件权限保护。导出文件同理。
 8. **提示注入没有“完全解决”**：污点标记与审计帮助发现尝试，最终安全来自受限动作、服务端策略、审批和驱动拒绝；用户仍需在点击批准前核对动作摘要。
-9. **无速率限制/资源配额之外的多租户隔离**：活跃任务上限 16、单任务最多 8 步、单步文本/目标长度有限制，但没有操作系统级沙盒、磁盘配额或进程隔离（v0.1 驱动本身不接触真实桌面）。
+9. **无速率限制/资源配额之外的多租户隔离**：活跃任务上限 16、单任务最多 8 步、单步文本/目标长度有限制，但没有操作系统级沙盒、磁盘配额或进程隔离（当前驱动本身不接触真实桌面）。
+10. **非敏感 Provider 配置落盘**：启用 Windows 持久化后端时，模型 ID 与 Base URL 会存入 SQLite，可能暴露内部自建服务地址；API Key 不在其中。SQLite 未加密，依赖操作系统账户与文件权限保护。
 
 ## 安全测试覆盖
 
 - `tests/test_safety.py`：硬性禁止、外部副作用/终端审批、白名单与字段类型、提示注入标记。
-- `tests/test_runtime.py`：审批哈希绑定/一次性/过期、拒绝、停止、暂停恢复、重启不重放、验证失败、密钥不进入响应与 SQLite。
+- `tests/test_runtime.py`：审批哈希绑定/一次性/过期、拒绝、停止、暂停恢复、重启不重放、验证失败、密钥不进入响应与 SQLite；显式持久化密钥跨重启恢复、提升/替换/清除、凭据库失败不改变状态、非敏感配置持久化。
+- `tests/test_vault.py`：Windows 凭据管理器适配器的命名空间、CRUD、参数/长度边界、错误映射与错误消息不泄露密钥；默认跳过的真实 Windows 凭据管理器集成测试（`OPENHANDRAIL_TEST_OS_VAULT=1`）。
 - `tests/test_providers.py`：本地模拟服务下的请求头/负载、非回环 HTTP 拒绝、重定向拒绝、响应上限、错误脱敏与计划解析。
-- `tests/test_server.py`：Host/Origin 拒绝、CSP 等安全头、请求体限制、JSON 错误格式、Provider 字段类型严格校验、`remember_key` 返回 503 且不回显密钥。
-- `tests/test_storage.py`：持久化、导出、清空与事件顺序。
+- `tests/test_server.py`：Host/Origin 拒绝、CSP 等安全头、请求体限制、JSON 错误格式、Provider 字段类型严格校验、`remember_key` 在无持久化后端时返回 503、与 `clear_api_key` 冲突返回 422 且不回显密钥。
+- `tests/test_storage.py`：持久化、导出、清空与事件顺序；Provider 设置仅保存 `model`/`base_url` 白名单且原始数据库不含密钥。
 - `tests/test_windows_probe.py`：探针只读、无动作、长度限制。
 
 发现安全问题请阅读 [../SECURITY.md](../SECURITY.md) 并通过私密渠道报告。

@@ -1,11 +1,11 @@
-# 架构（v0.1.0）
+# 架构（v0.2.0-alpha.1）
 
-本文描述**当前仓库中实际存在**的 v0.1 基础预览架构，而不是最终产品蓝图。真实桌面驱动、Tauri 桌面壳、语音和插件生态属于后续里程碑，见 [roadmap.md](roadmap.md)。
+本文描述**当前仓库中实际存在**的 v0.2 Alpha 预览架构，而不是最终产品蓝图。真实桌面驱动、Tauri 桌面壳、语音和插件生态属于后续里程碑，见 [roadmap.md](roadmap.md)。
 
 ## 设计目标与当前取舍
 
 1. **安全强制点在服务端**：模型输出被视为不可信计划；动作字段校验、风险分级、审批绑定、停止与审计都在 `ControlPlane` / `SafetyPolicy` 内完成。
-2. **先能在无风险环境完整演示闭环**：v0.1 使用确定性沙盒驱动建模 5 个应用，覆盖观察、规划、策略、审批、执行与语义验证。
+2. **先能在无风险环境完整演示闭环**：当前版本仍使用确定性沙盒驱动建模 5 个应用，覆盖观察、规划、策略、审批、执行与语义验证。
 3. **模型可替换但能力显式化**：Provider 目录声明是否支持图像输入、流式输出、结构化计划与本地运行；当前所有适配器都是文本结构化规划，不能据此宣传“视觉桌面 Agent”。
 4. **本地优先与最小暴露面**：本地 HTTP API 只监听回环地址；无遥测；密钥只保留在进程内存。
 5. **诚实报告结果**：没有经过驱动状态验证的动作不会被汇总为 `verified`；服务重启时中断任务标记为失败且不重放。
@@ -17,7 +17,7 @@ src/handrail/
 ├─ domain.py            动作/计划/任务/事件的类型、白名单与规范化动作哈希
 ├─ safety.py            确定性策略引擎、硬性禁止规则、提示词封装与注入扫描
 ├─ providers.py         Provider 目录、能力声明、5 类适配器与演示 Provider、加固 HTTP 传输
-├─ vault.py             CredentialVault 端口与 SessionVault（仅进程内存）
+├─ vault.py             CredentialVault 端口、WindowsCredentialVault、SessionVault（回退）
 ├─ runtime.py           ControlPlane：Provider 配置、任务线程、审批、暂停/继续/停止、验证与恢复
 ├─ storage.py           SQLite Repository：任务、步骤、事件、导出
 ├─ server.py            回环 HTTP API、Host/Origin 校验、安全响应头、静态控制台
@@ -37,7 +37,7 @@ docs/                   架构、安全模型、路线图、ADR 与截图
 flowchart LR
     UI["React 控制台"] -->|"同源 JSON / 仅 127.0.0.1"| API["server.py"]
     API --> CP["ControlPlane"]
-    CP -->|"observe"| DRV["DesktopDriver\n(v0.1: Sandbox / Read-only Probe)"]
+    CP -->|"observe"| DRV["DesktopDriver\n(Sandbox / Read-only Probe)"]
     DRV -->|"Observation（不可信内容）"| CP
     CP -->|"受限提示词"| PRV["ModelProvider"]
     PRV -->|"JSON 计划（最多 8 步）"| CP
@@ -47,7 +47,7 @@ flowchart LR
     UI -->|"decision + step_seq + action_hash"| CP
     CP -->|"execute(action, stop_event)"| DRV
     CP -->|"任务 / 步骤 / 事件"| DB["SQLite Repository"]
-    CP -->|"Provider Key 仅内存"| VAULT["SessionVault"]
+    CP -->|"显式记住密钥（仅持久后端）"| VAULT["CredentialVault\n(Windows Credential Manager / SessionVault)"]
 ```
 
 任务工作线程由 `ControlPlane` 管理，共享驱动同一时间只执行一个任务（`_exec_lock`）；活跃任务上限为 16。线程在步骤边界检查停止/暂停请求与审批状态，驱动 `execute` 也接收 `cancel_event`。
@@ -86,9 +86,12 @@ flowchart LR
 ## 存储与凭据
 
 - 数据目录下 `openhandrail.db`（SQLite）保存任务、步骤计划、待审批与事件时间线；支持按任务导出 JSON 与清空历史（存在活跃任务时拒绝清空）。
-- `system_info` 明确声明 `screenshots_persisted=false`、`keys_persisted_in_db=false`、`persistent_keyring_enabled=false`。
-- API Key 只在 `ControlPlane._provider_state[...]["api_key"]` 中保存；`SessionVault` 也是纯内存端口实现。API 响应只返回 `has_api_key` 与 `key_source`。
-- `remember_key=true` 是保留字段：当前没有任何持久适配器，因此一律返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`，不会静默假装保存成功。
+- `system_info` 明确声明 `screenshots_persisted=false`、`keys_persisted_in_db=false`，并动态报告凭据后端：`backend`、`label`、`persistent_keyring_enabled`、`remember_key_supported` 与 `note`。`Storage.keys_persisted_in_db` 永远为 false。
+- 默认情况下 API Key 只保存在 `ControlPlane._provider_state[...]["api_key"]`（进程内存）。`SessionVault` 也仅是内存实现。
+- Windows 上 CLI `default_credential_vault()` 会选择 `WindowsCredentialVault`（Python 标准库 `ctypes` 调用 Windows Credential Manager，无第三方依赖）；保存配置时显式传入 `remember_key=true` 才写入系统凭据库，`key_source="keyring"`。未勾选时仅内存，`key_source="session"`。
+- 在持久化后端可用时，`model` 与 `base_url` 作为非敏感配置保存在 SQLite `meta` 表的 `provider_settings.v1`；仓储层只接受这两个字段，`api_key` 即使误传也会被丢弃。重启时 `ControlPlane` 恢复配置并从凭据库读取经格式校验的 Key；读取/格式错误只记录 Provider ID 与错误码，不阻止启动。
+- 清除密钥会同时删除系统凭据库条目；用新的会话密钥替换已持久化密钥时会先删除旧条目；系统凭据库写入/删除失败时配置状态不变并返回明确错误。
+- 无持久化后端（macOS/Linux 或加载失败）时 `remember_key=true` 继续返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`，不会静默伪造保存。详见 [ADR 0006](adr/0006-windows-credential-manager.md)。
 
 ## HTTP API
 
@@ -99,7 +102,7 @@ flowchart LR
 | GET | `/health` | 健康检查与 `request_id` |
 | GET | `/system` | 驱动能力、策略摘要、存储/凭据边界、限制与版本 |
 | GET | `/providers` | Provider 能力与公开配置（永不返回 Key 明文） |
-| PUT | `/providers/{id}/config` | 设置 `model`、`base_url`、`api_key`、`clear_api_key`；字段类型严格校验；`remember_key=true` 返回 503 |
+| PUT | `/providers/{id}/config` | 设置 `model`、`base_url`、`api_key`、`remember_key`、`clear_api_key`；字段类型严格校验；后端不支持持久化时 `remember_key=true` 返回 503；与 `clear_api_key=true` 同时使用返回 422 |
 | POST | `/providers/{id}/test` | 发送最小连通性请求；演示 Provider 本地返回 |
 | GET | `/tasks?limit=1..100` | 最近任务摘要 |
 | POST | `/tasks` | 创建任务：`goal`（1–2000 字符）、`mode`、`provider_id` |
@@ -114,7 +117,7 @@ flowchart LR
 
 ## 前端控制台
 
-React 19 + TypeScript + Tailwind CSS 4，使用 Lucide 线性图标。主要区域：任务创建（目标、模式、Provider）、任务时间线（步骤、风险、校验结果、审批卡、停止/暂停/继续）、历史任务侧栏、模型设置（Provider 列表、能力与未实现项声明、连接测试、会话密钥保存/清除）、环境与边界页（安全策略、驱动、存储、已知缺口）。前端不持久化 API Key，不在 `localStorage` 中保存密钥；控制台通过同源 API 通信。
+React 19 + TypeScript + Tailwind CSS 4，使用 Lucide 线性图标。主要区域：任务创建（目标、模式、Provider）、任务时间线（步骤、风险、校验结果、审批卡、停止/暂停/继续）、历史任务侧栏、模型设置（Provider 列表、能力与未实现项声明、连接测试、显式“记住密钥”复选框（仅后端支持时显示）、会话/系统凭据库密钥状态与清除）、环境与边界页（安全策略、驱动、凭据后端、存储、已知缺口）。前端不持久化 API Key，不在 `localStorage` 中保存密钥；控制台通过同源 API 通信。
 
 ## 关键 ADR
 
@@ -123,3 +126,4 @@ React 19 + TypeScript + Tailwind CSS 4，使用 Lucide 线性图标。主要区�
 - [0003 Provider 能力声明与文本规划](adr/0003-provider-capabilities-text-only.md)
 - [0004 凭据仅会话内存](adr/0004-session-memory-credentials.md)
 - [0005 本地 Web 控制台与回环 API](adr/0005-local-web-console.md)
+- [0006 Windows 凭据管理器显式持久化](adr/0006-windows-credential-manager.md)

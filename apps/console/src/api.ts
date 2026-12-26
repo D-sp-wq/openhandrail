@@ -66,6 +66,7 @@ export interface ProviderConfigInput {
   model?: string;
   base_url?: string;
   api_key?: string;
+  remember_key?: boolean;
   clear_api_key?: boolean;
 }
 

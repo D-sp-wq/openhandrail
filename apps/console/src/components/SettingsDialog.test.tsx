@@ -37,7 +37,7 @@ describe("SettingsDialog", () => {
     expect(screen.getByText("图像输入")).toBeInTheDocument();
     expect(screen.getAllByText("未实现").length).toBeGreaterThanOrEqual(3);
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(screen.getByText(/系统钥匙串持久化尚未实现/)).toBeInTheDocument();
+    expect(screen.getByText(/当前凭据后端仅支持服务进程内存/)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/模型 ID/), "gpt-test");
     await user.type(screen.getByLabelText(/API Key/), "sk-ui-secret-1234");
@@ -52,6 +52,62 @@ describe("SettingsDialog", () => {
     expect(await screen.findByText("已保存，密钥仅保留在当前服务会话内存，重启即失效。")).toBeInTheDocument();
     expect(onProvidersChanged).toHaveBeenCalledTimes(1);
     expect(screen.queryByDisplayValue("sk-ui-secret-1234")).not.toBeInTheDocument();
+  });
+
+  it("offers opt-in system credential storage only when the backend supports it", async () => {
+    const user = userEvent.setup();
+    const configure = vi.spyOn(api, "configureProvider").mockResolvedValue({
+      ...providersFixture[1],
+      config: {
+        model: "gpt-test",
+        base_url: "https://api.openai.com/v1",
+        has_api_key: true,
+        key_source: "keyring",
+        configured: true,
+      },
+    });
+    const persistentSystem = {
+      ...systemFixture,
+      credential_vault: {
+        backend: "windows-credential-manager",
+        label: "Windows 凭据管理器",
+        default: "session-memory",
+        persistent_keyring_enabled: true,
+        remember_key_supported: true,
+        note: "已检测到 Windows 凭据管理器：显式启用“记住密钥”才会保存。",
+      },
+    };
+    render(
+      <SettingsDialog
+        open
+        tab="providers"
+        initialProviderId="openai"
+        providers={providersFixture}
+        system={persistentSystem}
+        onClose={vi.fn()}
+        onTabChange={vi.fn()}
+        onProvidersChanged={vi.fn(async () => undefined)}
+      />,
+    );
+
+    const checkbox = screen.getByRole("checkbox", { name: /记住密钥到 Windows 凭据管理器/ });
+    expect(checkbox).not.toBeChecked();
+    expect(screen.getByText(/只有勾选并保存后，密钥才会交给系统凭据库/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/模型 ID/), "gpt-test");
+    await user.type(screen.getByLabelText(/API Key/), "sk-ui-secret-5678");
+    await user.click(checkbox);
+    await user.click(screen.getByRole("button", { name: /保存配置/ }));
+
+    await waitFor(() => expect(configure).toHaveBeenCalledTimes(1));
+    expect(configure).toHaveBeenCalledWith("openai", {
+      model: "gpt-test",
+      base_url: "https://api.openai.com/v1",
+      api_key: "sk-ui-secret-5678",
+      remember_key: true,
+    });
+    expect(await screen.findByText("已保存，密钥已交给 Windows 凭据管理器，重启服务后仍可用。")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("sk-ui-secret-5678")).not.toBeInTheDocument();
+    expect(checkbox).not.toBeChecked();
   });
 
   it("shows real boundaries and known gaps in the environment tab", () => {
@@ -69,7 +125,8 @@ describe("SettingsDialog", () => {
     expect(screen.getByText("边界与运行环境")).toBeInTheDocument();
     expect(screen.getByText("硬性禁止（审批也不可绕过）")).toBeInTheDocument();
     expect(screen.getByText("支付、交易与资金转移")).toBeInTheDocument();
-    expect(screen.getByText("已知缺口（0.1 基础预览）")).toBeInTheDocument();
+    expect(screen.getByText("已知缺口（基础预览）")).toBeInTheDocument();
     expect(screen.getByText(/尚无移动端原生 App/)).toBeInTheDocument();
+    expect(screen.getByText(/跨重启保存：不可用（仅进程内存）/)).toBeInTheDocument();
   });
 });
