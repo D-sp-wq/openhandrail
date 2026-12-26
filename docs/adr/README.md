@@ -1,0 +1,11 @@
+# ADR 目录
+
+记录对 OpenHandrail 架构与安全边界有长期影响的决策。状态为 `Accepted` 的 ADR 描述当前实现；修改这些决策需要新的 ADR 或在 PR 中明确说明并获维护者同意。
+
+| 编号 | 决策 | 状态 |
+| --- | --- | --- |
+| [0001](0001-server-side-safety-boundary.md) | 安全强制点放在服务端控制面，模型输出是不可信计划 | Accepted |
+| [0002](0002-driver-scope-v0.1.md) | v0.1 只提供沙盒驱动与 Windows 只读探针，不注入真实桌面输入 | Accepted |
+| [0003](0003-provider-capabilities-text-only.md) | Provider 能力显式声明；v0.1 仅文本结构化规划 | Accepted |
+| [0004](0004-session-memory-credentials.md) | v0.1 凭据只保留在服务进程内存，不伪造钥匙串持久化 | Accepted |
+| [0005](0005-local-web-console.md) | 以本地 Web 控制台 + 回环 HTTP API 作为 v0.1 界面 | Accepted |

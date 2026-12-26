@@ -1,0 +1,98 @@
+# 贡献指南
+
+感谢你愿意参与 OpenHandrail。v0.1 是早期基础预览，我们尤其重视**安全边界、可验证性、诚实的能力声明**，不追求用宣传替代证据。
+
+## 开始之前
+
+1. 阅读 [README.md](README.md)、[docs/architecture.md](docs/architecture.md)、[docs/security-model.md](docs/security-model.md) 与 [docs/roadmap.md](docs/roadmap.md)。
+2. 对非小型改动（新动作、新驱动、审批/策略变化、新 Provider 协议、新依赖、桌面壳或打包方案）先开 Issue 对齐范围与设计；涉及安全边界的决策应补 ADR（`docs/adr/`）。
+3. 安全漏洞不要开公开 Issue，请按 [SECURITY.md](SECURITY.md) 私密报告。
+4. 参与即表示同意遵守 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)；贡献代码按 [Apache-2.0](LICENSE) 授权。
+
+## 开发环境
+
+要求：Python 3.11+；Node.js 24+ 与 npm（前端锁定 `apps/console/package-lock.json`）。v0.1 在 Windows / Python 3.12.6 / Node 24.15.0 上实测。
+
+```bash
+git clone https://github.com/YOUR_NAME/openhandrail.git
+cd openhandrail
+
+python -m venv .venv
+# Windows: .venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+
+python -m pip install -e .
+npm --prefix apps/console ci
+npm --prefix apps/console run build
+```
+
+不安装可编辑包时，可用 `PYTHONPATH=src` 运行 Python 模块（PowerShell：`$env:PYTHONPATH="src"; python -m handrail ...`）。
+
+### 运行检查
+
+```bash
+# Python：标准库 unittest，不依赖真实密钥或网络
+python -m unittest discover -s tests -v
+
+# 前端单元测试与生产构建
+npm --prefix apps/console test
+npm --prefix apps/console run build
+
+# 可选：本地启动（仅回环）
+handrail serve --port 8787
+```
+
+CI 会在 Ubuntu / Windows / macOS 与 Python 3.11 / 3.12 / 3.13 上运行 Python 测试，并在 Ubuntu 上运行前端测试与构建。提交 PR 前请确保这些检查通过。前端目前没有独立 lint 脚本，`npm run build` 包含 TypeScript 类型检查（`tsc --noEmit`）；Python 目前没有强制 lint 工具，`pyproject.toml` 中提供了 ruff 行宽配置供后续接入。
+
+## 仓库结构
+
+- `src/handrail/`：Python 控制面（`domain.py` 动作/数据模型、`safety.py` 策略、`runtime.py` 任务编排、`providers.py` 模型适配、`drivers/` 驱动、`server.py` 本地 API、`storage.py` SQLite、`vault.py` 凭据端口、`cli.py` 命令行）。
+- `apps/console/`：React 19 + TypeScript + Tailwind CSS 4 控制台与 Vitest 测试；`dist/` 为构建产物，**不提交**。
+- `tests/`：Python 测试。
+- `docs/`：架构、安全模型、路线图、ADR 与截图。
+- `.github/`：CI、Issue 表单与 PR 模板。
+
+## 编码与安全约定
+
+### 通用
+
+- 保持改动小而聚焦，不顺手重排无关代码；不提交 `node_modules/`、`apps/console/dist/`、数据库文件、真实 API Key、`.env` 或用户数据。
+- 文档与 UI 必须区分**已实现 / 仅模拟测试 / 未实现**。不要写“支持视觉”除非适配器、数据流、UI 与测试都支持；不要承诺成功率或速度。
+- 新功能需要相应测试；修复缺陷请先写/指出可复现失败用例。
+- 提交信息建议采用祈使句简述“做了什么与为什么”，一次提交一个主题。
+
+### Python 控制面
+
+- v0.1 运行时仅使用 Python 标准库；新增运行时依赖需要先在 Issue/ADR 中说明必要性、许可证与安全影响。测试使用 `unittest`。
+- 面向用户的失败使用 `AppError` / `ProviderError` / `ApiError`，稳定错误码与安全消息；不把堆栈、密钥或上游原始响应体返回给客户端。
+- 风险分类、审批、禁止规则一律在服务端 `SafetyPolicy` / `ControlPlane` 强制；不要把安全判断下放给模型或前端，不新增自动批准或绕过开关。
+- 修改 `Action`、策略或审批必须补：字段类型/边界、硬性禁止与审批命中、审批哈希/一次性/TTL、审批后重新校验、停止/重启竞态、不泄露密钥相关测试。
+- Provider 适配器必须声明真实能力，使用共享加固 HTTP 传输；只通过本地模拟服务测试的适配器不得标为 `live_validated`。
+- 密钥只允许存在于进程内存；禁止写入 SQLite、日志、事件、导出或错误信息。`remember_key` 当前必须继续明确拒绝，除非同时交付经过验证的持久化适配器与文档。
+
+### 前端控制台
+
+- React 19 + TypeScript + Tailwind CSS 4；图标使用 `lucide-react` 具名导入，装饰图标 `aria-hidden="true"`，仅图标按钮提供 `aria-label`。
+- 不把 API Key 写入 `localStorage` / `sessionStorage` / URL / 日志；保存后清空输入框并只显示 `has_api_key` 状态。
+- 错误显示使用 API 的安全消息；能力与缺口用清晰中文展示，不隐瞒“未实现”。
+- 交互组件测试使用 Testing Library/Vitest，优先按角色/标签查询，不依赖实现细节。
+
+### 真实桌面驱动（后续）
+
+v0.1 **不接受**直接开放真实桌面输入的 PR。请先提交设计 Issue/ADR，至少覆盖：目标平台与权限模型、观察与截图隐私、动作校验与验证、紧急停止延迟、Prompt Injection 风险、失败恢复、测试矩阵与支持边界。平台只读探针可以作为独立贡献方向。
+
+## Issue 与 PR 流程
+
+1. 检查是否已有相同 Issue；使用仓库模板填写，日志/截图中先移除密钥与个人信息。
+2. Fork 仓库并从 `main` 创建分支：`feat/...`、`fix/...`、`docs/...`、`test/...`。
+3. 完成改动、测试与必要文档（架构/安全模型/ADR/路线图状态同步更新）。
+4. 推送分支并开 PR，填写模板中的变更摘要、关联 Issue、执行的验证命令、安全影响与未覆盖项；界面变更请附截图（桌面与窄屏）。
+5. 维护者会关注：正确性、安全边界、测试证据、文档诚实性、可维护性。评审意见可能需要追加提交；请保持讨论就事论事。
+
+## 好的首次贡献
+
+无需先成为安全专家：修正文档与错误提示、补本地模拟服务测试、改善键盘导航/读屏标签、为策略规则补红队样本、完善 Windows/macOS/Linux 只读能力探针都很有价值。方向表见 [docs/roadmap.md](docs/roadmap.md#适合贡献的方向)；在 Issue 中留言说明你想认领的范围即可。
+
+## 发布与版本
+
+版本号在 `pyproject.toml`、`src/handrail/__init__.py` 与 `apps/console/package.json` 保持一致。每次发布在 `CHANGELOG.md` 记录新增、变更、安全、已知限制与验证范围。发布前需要维护者确认测试与构建证据；不得发布未经核验的能力声明。

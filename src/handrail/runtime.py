@@ -1,0 +1,1169 @@
+"""Task orchestration: observe -> plan -> policy -> act -> verify.
+
+Key invariants:
+* Only one task executes against the shared driver at a time.
+* Stop is recorded immediately and blocks every later action or approval.
+* A waiting approval is bound to task_id + step_seq + canonical action hash.
+* After approval the worker re-evaluates policy and the action hash.
+* Unverified actions are never reported as verified completion.
+"""
+
+from __future__ import annotations
+
+import logging
+import platform
+import threading
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any
+
+from . import __version__
+from .domain import (
+    MAX_GOAL_LENGTH,
+    TERMINAL_STATUSES,
+    Action,
+    ActionType,
+    ActionResult,
+    AppError,
+    ExecutionMode,
+    PolicyAction,
+    StepState,
+    TaskStatus,
+    VerificationStatus,
+    action_hash,
+    isoformat,
+    new_id,
+    parse_iso,
+    utc_now,
+)
+from .drivers.base import DesktopDriver
+from .drivers.sandbox import SandboxDriver
+from .drivers.windows_probe import probe_supported
+from .providers import (
+    CATALOG,
+    DemoProvider,
+    ModelProvider,
+    ProviderConfig,
+    ProviderError,
+    build_provider,
+    make_config,
+    normalize_base_url,
+    validate_model_id,
+)
+from .safety import PolicyDecision, SafetyPolicy, scan_untrusted_text
+from .storage import Repository
+from .vault import CredentialVault, SessionVault
+
+logger = logging.getLogger("handrail.runtime")
+
+MAX_ACTIVE_TASKS = 16
+APPROVAL_TTL_SECONDS = 120.0
+
+
+class _Stopped(Exception):
+    pass
+
+
+@dataclass
+class _TaskSession:
+    cond: threading.Condition = field(default_factory=threading.Condition)
+    stop_event: threading.Event = field(default_factory=threading.Event)
+    pause_requested: bool = False
+
+    def request_pause(self) -> None:
+        with self.cond:
+            self.pause_requested = True
+            self.cond.notify_all()
+
+    def clear_pause(self) -> None:
+        with self.cond:
+            self.pause_requested = False
+            self.cond.notify_all()
+
+    def stop(self) -> None:
+        self.stop_event.set()
+        with self.cond:
+            self.pause_requested = False
+            self.cond.notify_all()
+
+
+class ControlPlane:
+    def __init__(
+        self,
+        repository: Repository,
+        driver: DesktopDriver | None = None,
+        vault: CredentialVault | None = None,
+        *,
+        approval_ttl_seconds: float = APPROVAL_TTL_SECONDS,
+    ) -> None:
+        self.repo = repository
+        self.driver: DesktopDriver = driver or SandboxDriver()
+        self.policy = SafetyPolicy()
+        self.vault = vault or SessionVault()
+        self.approval_ttl_seconds = float(approval_ttl_seconds)
+        self._lock = threading.RLock()
+        self._exec_lock = threading.Lock()
+        self._sessions: dict[str, _TaskSession] = {}
+        self._threads: set[threading.Thread] = set()
+        self._provider_state: dict[str, dict[str, Any]] = {}
+        for provider_id, caps in CATALOG.items():
+            self._provider_state[provider_id] = {
+                "model": caps.default_model if provider_id == "demo" else "",
+                "base_url": caps.default_base_url,
+                "api_key": None,
+                "key_source": "none",
+                "configured": provider_id == "demo",
+            }
+        self._recover_interrupted_tasks()
+
+    # ------------------------------------------------------------- lifecycle
+    def _recover_interrupted_tasks(self) -> None:
+        now = isoformat()
+        with self._lock:
+            for task in self.repo.list_tasks(limit=200):
+                if task["status"] in {s.value for s in TERMINAL_STATUSES}:
+                    continue
+                task["status"] = TaskStatus.FAILED.value
+                task["verification"] = VerificationStatus.UNVERIFIED.value
+                task["pending_approval"] = None
+                task["error_code"] = "INTERRUPTED_BY_RESTART"
+                task["error_message"] = "服务重启导致任务中断；未执行的动作不会自动重放。"
+                task["result_summary"] = "任务因服务重启而安全终止，请重新发起。"
+                task["version"] = int(task.get("version", 0)) + 1
+                task["updated_at"] = now
+                self.repo.save_task(task)
+                self.repo.append_event(
+                    task["id"],
+                    "task.failed",
+                    {"error_code": "INTERRUPTED_BY_RESTART", "error_message": task["error_message"]},
+                )
+
+    def shutdown(self, timeout: float = 3.0) -> None:
+        active = [
+            task["id"]
+            for task in self.repo.list_tasks(limit=200)
+            if task["status"] not in {s.value for s in TERMINAL_STATUSES}
+        ]
+        for task_id in active:
+            try:
+                self.stop_task(task_id)
+            except AppError:
+                pass
+        with self._lock:
+            threads = list(self._threads)
+        for thread in threads:
+            if thread is not threading.current_thread():
+                thread.join(timeout=timeout)
+
+    # -------------------------------------------------------------- providers
+    def _public_provider(self, provider_id: str) -> dict[str, Any]:
+        caps = CATALOG[provider_id]
+        state = self._provider_state[provider_id]
+        return {
+            **caps.to_dict(),
+            "config": {
+                "model": state["model"],
+                "base_url": state["base_url"],
+                "has_api_key": bool(state["api_key"]),
+                "key_source": state["key_source"],
+                "configured": bool(state["configured"]),
+            },
+        }
+
+    def list_providers(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [self._public_provider(provider_id) for provider_id in CATALOG]
+
+    def configure_provider(
+        self,
+        provider_id: str,
+        *,
+        model: str | None = None,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        remember_key: bool = False,
+        clear_api_key: bool = False,
+    ) -> dict[str, Any]:
+        with self._lock:
+            if provider_id not in CATALOG:
+                raise ProviderError("INVALID_PROVIDER", f"未知的 Provider：{provider_id}", status=400)
+            caps = CATALOG[provider_id]
+            if provider_id == "demo":
+                return self._public_provider("demo")
+
+            state = self._provider_state[provider_id]
+            if remember_key:
+                raise AppError(
+                    "CREDENTIAL_VAULT_UNAVAILABLE",
+                    "v0.1 的 Provider Key 仅保留在当前服务进程内存；系统钥匙串持久化在路线图中。",
+                    status=503,
+                )
+
+            existing_key = state["api_key"]
+            if clear_api_key:
+                new_key: str | None = None
+                key_source = "none"
+            elif api_key:
+                new_key = api_key
+                key_source = "session"
+            else:
+                new_key = existing_key
+                key_source = state["key_source"] if existing_key else "none"
+
+            resolved_model = (model if model is not None and model.strip() else state["model"] or caps.default_model).strip()
+            resolved_base = (base_url or state["base_url"] or caps.default_base_url).strip()
+            if clear_api_key and caps.requires_api_key:
+                normalized_model = validate_model_id(resolved_model) if resolved_model else ""
+                normalized_base = normalize_base_url(resolved_base, caps.default_base_url)
+                state.update(
+                    {
+                        "model": normalized_model,
+                        "base_url": normalized_base,
+                        "api_key": None,
+                        "key_source": "none",
+                        "configured": False,
+                    }
+                )
+                return self._public_provider(provider_id)
+            config = make_config(
+                provider_id,
+                model=resolved_model,
+                base_url=resolved_base,
+                api_key=new_key,
+            )
+
+            state.update(
+                {
+                    "model": config.model,
+                    "base_url": config.base_url,
+                    "api_key": config.api_key,
+                    "key_source": key_source if config.api_key else "none",
+                    "configured": True,
+                }
+            )
+            return self._public_provider(provider_id)
+
+    def test_provider(
+        self,
+        provider_id: str,
+        *,
+        model: str | None = None,
+        base_url: str | None = None,
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            if provider_id not in CATALOG:
+                raise ProviderError("INVALID_PROVIDER", f"未知的 Provider：{provider_id}", status=400)
+            if provider_id == "demo":
+                provider = DemoProvider()
+            else:
+                state = self._provider_state[provider_id]
+                key = api_key or state["api_key"]
+                config = make_config(
+                    provider_id,
+                    model=model or state["model"] or CATALOG[provider_id].default_model,
+                    base_url=base_url or state["base_url"],
+                    api_key=key,
+                )
+                provider = build_provider(config)
+        message = provider.test_connection()
+        return {"ok": True, "provider_id": provider_id, "message": message}
+
+    def _provider_locked(self, provider_id: str) -> ModelProvider:
+        if provider_id not in CATALOG:
+            raise ProviderError("INVALID_PROVIDER", f"未知的 Provider：{provider_id}", status=400)
+        if provider_id == "demo":
+            return DemoProvider()
+        state = self._provider_state[provider_id]
+        if not state["configured"]:
+            raise ProviderError(
+                "PROVIDER_NOT_CONFIGURED",
+                "该 Provider 尚未配置；请先在模型设置中填写模型与凭据并保存。",
+                status=400,
+            )
+        key = state["api_key"]
+        config = make_config(
+            provider_id,
+            model=state["model"],
+            base_url=state["base_url"],
+            api_key=key,
+        )
+        return build_provider(config)
+
+    # ---------------------------------------------------------------- system
+    def system_info(self) -> dict[str, Any]:
+        return {
+            "name": "OpenHandrail",
+            "version": __version__,
+            "runtime": "python",
+            "python": platform.python_version(),
+            "platform": platform.system().lower(),
+            "platform_detail": platform.platform(),
+            "driver": self.driver.capabilities().to_dict(),
+            "native_probe": {
+                "windows_supported": probe_supported(),
+                "real_desktop_input": False,
+                "status": "preview" if probe_supported() else "unavailable",
+            },
+            "safety": self.policy.describe(),
+            "storage": {"backend": "sqlite", "screenshots_persisted": False, "keys_persisted_in_db": False},
+            "credential_vault": {
+                "backend": self.vault.backend_name(),
+                "default": "session-memory",
+                "persistent_keyring_enabled": False,
+                "note": "v0.1 仅支持当前服务进程内存；重启后需重新输入密钥，系统钥匙串集成在路线图中。",
+            },
+            "limits": {
+                "max_goal_length": MAX_GOAL_LENGTH,
+                "max_plan_steps": 8,
+                "max_active_tasks": MAX_ACTIVE_TASKS,
+                "approval_ttl_seconds": int(self.approval_ttl_seconds),
+            },
+            "boundary": "local-loopback-only",
+            "remote_pairing": "planned",
+        }
+
+    # ------------------------------------------------------------------ tasks
+    def list_tasks(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock:
+            self._sweep_expired_locked()
+            tasks = self.repo.list_tasks(limit=limit)
+        return [self._task_summary(task) for task in tasks]
+
+    def get_task(self, task_id: str) -> dict[str, Any]:
+        with self._lock:
+            self._sweep_expired_locked()
+            task = self.repo.get_task(task_id)
+            if task is None:
+                raise AppError("TASK_NOT_FOUND", "任务不存在。", status=404)
+            return task
+
+    def get_events(self, task_id: str, after_seq: int = 0) -> dict[str, Any]:
+        self.get_task(task_id)
+        events = self.repo.list_events(task_id, after_seq=after_seq)
+        return {"events": events, "next_cursor": events[-1]["seq"] if events else after_seq}
+
+    def export_task(self, task_id: str) -> dict[str, Any]:
+        self.get_task(task_id)
+        return self.repo.export_task(task_id)
+
+    def clear_history(self) -> dict[str, Any]:
+        with self._lock:
+            active = [
+                task
+                for task in self.repo.list_tasks(limit=200)
+                if task["status"] not in {s.value for s in TERMINAL_STATUSES}
+            ]
+            if active:
+                raise AppError(
+                    "ACTIVE_TASKS_EXIST",
+                    "请先停止正在运行或等待审批的任务，再清空历史。",
+                    status=409,
+                )
+            count = self.repo.clear_all()
+            return {"cleared": count}
+
+    def create_task(self, *, goal: str, mode: str = "act", provider_id: str = "demo") -> dict[str, Any]:
+        if not isinstance(goal, str):
+            raise AppError("INVALID_GOAL", "任务目标必须是文本。", status=422)
+        cleaned_goal = goal.strip()
+        if not 1 <= len(cleaned_goal) <= MAX_GOAL_LENGTH:
+            raise AppError("INVALID_GOAL", f"任务目标长度必须在 1–{MAX_GOAL_LENGTH} 字符之间。", status=422)
+        if any(ord(ch) < 32 and ch not in "\n\t" for ch in cleaned_goal):
+            raise AppError("INVALID_GOAL", "任务目标不能包含控制字符。", status=422)
+        try:
+            execution_mode = ExecutionMode(mode)
+        except ValueError as exc:
+            raise AppError("INVALID_MODE", "mode 必须是 act、dry_run 或 guide。", status=422) from exc
+        if not isinstance(provider_id, str) or provider_id not in CATALOG:
+            raise AppError("INVALID_PROVIDER", "未知的模型 Provider。", status=422)
+
+        with self._lock:
+            self._provider_locked(provider_id)  # validates config before creating any task
+            active = [
+                task
+                for task in self.repo.list_tasks(limit=200)
+                if task["status"] not in {s.value for s in TERMINAL_STATUSES}
+            ]
+            if len(active) >= MAX_ACTIVE_TASKS:
+                raise AppError(
+                    "RATE_LIMITED",
+                    "活跃任务已达上限，请等待、停止或清除已有任务。",
+                    status=429,
+                )
+            now = isoformat()
+            caps = CATALOG[provider_id]
+            state = self._provider_state[provider_id]
+            task: dict[str, Any] = {
+                "id": new_id("task"),
+                "goal": cleaned_goal,
+                "mode": execution_mode.value,
+                "provider_id": provider_id,
+                "provider_label": caps.display_name,
+                "provider_model": state["model"] or caps.default_model,
+                "driver_id": self.driver.capabilities().id,
+                "status": TaskStatus.QUEUED.value,
+                "version": 0,
+                "created_at": now,
+                "updated_at": now,
+                "verification": VerificationStatus.UNVERIFIED.value,
+                "summary": "",
+                "plan_summary": "",
+                "current_step": 0,
+                "total_steps": 0,
+                "plan": [],
+                "pending_approval": None,
+                "error_code": None,
+                "error_message": None,
+                "result_summary": "",
+            }
+            self.repo.save_task(task)
+            self.repo.append_event(
+                task["id"],
+                "task.created",
+                {
+                    "mode": execution_mode.value,
+                    "provider_id": provider_id,
+                    "provider_model": task["provider_model"],
+                    "driver_id": task["driver_id"],
+                    "goal_preview": cleaned_goal[:160],
+                },
+            )
+            self._start_worker_locked(task["id"], resume=False)
+            return task
+
+    def pause_task(self, task_id: str, expected_version: int | None = None) -> dict[str, Any]:
+        with self._lock:
+            task = self._require_task_locked(task_id)
+            self._check_version(task, expected_version)
+            if task["status"] == TaskStatus.PAUSED.value:
+                return task
+            if task["status"] not in {
+                TaskStatus.PLANNING.value,
+                TaskStatus.RUNNING.value,
+            }:
+                raise AppError("TASK_NOT_RUNNING", "只有规划中或运行中的任务可以暂停；排队任务请等待或停止。", status=409)
+            session = self._sessions.get(task_id)
+            if session is not None:
+                session.request_pause()
+            task["status"] = TaskStatus.PAUSED.value
+            self._persist_locked(task)
+            self.repo.append_event(task_id, "task.paused", {"step_seq": task["current_step"]})
+            return task
+
+    def resume_task(self, task_id: str, expected_version: int | None = None) -> dict[str, Any]:
+        with self._lock:
+            task = self._require_task_locked(task_id)
+            self._check_version(task, expected_version)
+            if task["status"] != TaskStatus.PAUSED.value:
+                raise AppError("TASK_NOT_PAUSED", "只有已暂停的任务可以继续。", status=409)
+            session = self._sessions.get(task_id)
+            if session is None:
+                raise AppError("TASK_NOT_RESUMABLE", "任务执行线程已不在，无法继续；请停止后重新发起。", status=409)
+            session.clear_pause()
+            task["status"] = (
+                TaskStatus.RUNNING.value if task["plan"] else TaskStatus.PLANNING.value
+            )
+            self._persist_locked(task)
+            self.repo.append_event(task_id, "task.resumed", {"step_seq": task["current_step"]})
+            return task
+
+    def stop_task(self, task_id: str, expected_version: int | None = None) -> dict[str, Any]:
+        with self._lock:
+            task = self._require_task_locked(task_id)
+            self._check_version(task, expected_version)
+            if task["status"] in {s.value for s in TERMINAL_STATUSES}:
+                return task
+            session = self._sessions.get(task_id)
+            if session is not None:
+                session.stop()
+            task["status"] = TaskStatus.STOPPED.value
+            task["pending_approval"] = None
+            task["verification"] = VerificationStatus.UNVERIFIED.value
+            task["result_summary"] = "任务已由用户停止；后续动作不会执行。"
+            task["updated_at"] = isoformat()
+            for step in task.get("plan", []):
+                if step["state"] in {
+                    StepState.WAITING_APPROVAL.value,
+                    StepState.APPROVED_ONCE.value,
+                }:
+                    step["state"] = StepState.PENDING.value
+                    step["approval"] = None
+                    step["result_summary"] = "任务已停止，动作未执行。"
+            self._persist_locked(task)
+            self.repo.append_event(
+                task_id,
+                "task.stopped",
+                {"step_seq": task["current_step"], "by": "user"},
+            )
+            return task
+
+    def resolve_approval(
+        self,
+        task_id: str,
+        *,
+        step_seq: int,
+        action_hash_value: str,
+        decision: str,
+        expected_version: int | None = None,
+    ) -> dict[str, Any]:
+        if decision not in {"approve_once", "reject"}:
+            raise AppError("INVALID_DECISION", "decision 必须是 approve_once 或 reject。", status=422)
+        if isinstance(step_seq, bool) or not isinstance(step_seq, int):
+            raise AppError("INVALID_APPROVAL", "step_seq 必须是整数。", status=422)
+        if not isinstance(action_hash_value, str) or len(action_hash_value) != 64:
+            raise AppError("INVALID_APPROVAL", "action_hash 必须是 64 位十六进制摘要。", status=422)
+        with self._lock:
+            task = self._require_task_locked(task_id)
+            self._check_version(task, expected_version)
+            if task["status"] != TaskStatus.WAITING_APPROVAL.value or not task.get("pending_approval"):
+                raise AppError("NO_PENDING_APPROVAL", "该任务当前没有等待中的审批。", status=409)
+            pending = task["pending_approval"]
+            plan = task.get("plan", [])
+            if step_seq < 0 or step_seq >= len(plan):
+                raise AppError("ACTION_HASH_MISMATCH", "审批步骤不存在或已变化。", status=409)
+            step = plan[step_seq]
+            if pending.get("step_seq") != step_seq:
+                raise AppError("ACTION_HASH_MISMATCH", "审批步骤与当前等待动作不一致。", status=409)
+            try:
+                action = Action.from_dict(step["action"])
+            except AppError as exc:
+                raise AppError("ACTION_HASH_MISMATCH", "待审批动作已无法通过校验。", status=409) from exc
+            recomputed_hash = action_hash(task_id, step_seq, action)
+            if pending.get("action_hash") != action_hash_value or recomputed_hash != action_hash_value:
+                raise AppError("ACTION_HASH_MISMATCH", "审批绑定的动作哈希不匹配，已拒绝执行。", status=409)
+
+            if parse_iso(pending["expires_at"]) <= utc_now():
+                self.repo.append_event(
+                    task_id,
+                    "approval.resolved",
+                    {"step_seq": step_seq, "decision": "expired", "action_hash": action_hash_value},
+                )
+                self._fail_task_locked(
+                    task,
+                    "APPROVAL_EXPIRED",
+                    "审批已过期，任务已安全失败；未执行该动作。",
+                    step_seq=step_seq,
+                )
+                raise AppError("APPROVAL_EXPIRED", "审批已过期，任务已安全失败。", status=409)
+
+            if decision == "reject":
+                step["state"] = StepState.REJECTED.value
+                step["error_code"] = "APPROVAL_REJECTED"
+                step["result_summary"] = "用户拒绝执行该动作。"
+                step["approval"] = None
+                task["pending_approval"] = None
+                self.repo.append_event(
+                    task_id,
+                    "approval.resolved",
+                    {"step_seq": step_seq, "decision": "reject", "action_hash": action_hash_value},
+                )
+                self._fail_task_locked(
+                    task,
+                    "APPROVAL_REJECTED",
+                    "用户拒绝执行需要审批的动作，任务已停止进一步执行。",
+                    step_seq=step_seq,
+                )
+                return task
+
+            step["state"] = StepState.APPROVED_ONCE.value
+            step["approval"] = {
+                "action_hash": action_hash_value,
+                "approved_at": isoformat(),
+                "consumed": False,
+            }
+            task["pending_approval"] = None
+            task["status"] = TaskStatus.RUNNING.value
+            self._persist_locked(task)
+            self.repo.append_event(
+                task_id,
+                "approval.resolved",
+                {"step_seq": step_seq, "decision": "approve_once", "action_hash": action_hash_value},
+            )
+            self._start_worker_locked(task_id, resume=True)
+            return task
+
+    # -------------------------------------------------------------- internals
+    def _require_task_locked(self, task_id: str) -> dict[str, Any]:
+        task = self.repo.get_task(task_id)
+        if task is None:
+            raise AppError("TASK_NOT_FOUND", "任务不存在。", status=404)
+        return task
+
+    def _check_version(self, task: dict[str, Any], expected_version: int | None) -> None:
+        if expected_version is None:
+            return
+        if isinstance(expected_version, bool) or not isinstance(expected_version, int):
+            raise AppError("TASK_VERSION_CONFLICT", "expected_version 必须是整数。", status=409)
+        if expected_version != task["version"]:
+            raise AppError(
+                "TASK_VERSION_CONFLICT",
+                "任务状态已变化，请刷新后再试。",
+                status=409,
+                details={"current_version": task["version"]},
+            )
+
+    def _persist_locked(self, task: dict[str, Any], *, bump: bool = True) -> None:
+        if bump:
+            task["version"] = int(task.get("version", 0)) + 1
+        task["updated_at"] = isoformat()
+        self.repo.save_task(task)
+
+    def _task_summary(self, task: dict[str, Any]) -> dict[str, Any]:
+        return {
+            key: task[key]
+            for key in (
+                "id",
+                "goal",
+                "mode",
+                "provider_id",
+                "provider_label",
+                "status",
+                "version",
+                "verification",
+                "created_at",
+                "updated_at",
+                "current_step",
+                "total_steps",
+                "error_code",
+                "result_summary",
+            )
+        }
+
+    def _sweep_expired_locked(self) -> None:
+        now = utc_now()
+        for task in self.repo.list_tasks(limit=200):
+            if task["status"] != TaskStatus.WAITING_APPROVAL.value:
+                continue
+            pending = task.get("pending_approval") or {}
+            expires_at = pending.get("expires_at")
+            if not expires_at:
+                continue
+            try:
+                expired = parse_iso(expires_at) <= now
+            except ValueError:
+                expired = True
+            if not expired:
+                continue
+            step_seq = int(pending.get("step_seq", -1))
+            self.repo.append_event(
+                task["id"],
+                "approval.resolved",
+                {
+                    "step_seq": step_seq,
+                    "decision": "expired",
+                    "action_hash": pending.get("action_hash"),
+                },
+            )
+            self._fail_task_locked(
+                task,
+                "APPROVAL_EXPIRED",
+                "审批已过期，任务已安全失败；未执行该动作。",
+                step_seq=step_seq,
+            )
+
+    def _fail_task_locked(
+        self,
+        task: dict[str, Any],
+        code: str,
+        message: str,
+        *,
+        step_seq: int | None = None,
+    ) -> dict[str, Any]:
+        if task["status"] in {s.value for s in TERMINAL_STATUSES}:
+            return task
+        task["status"] = TaskStatus.FAILED.value
+        task["verification"] = VerificationStatus.UNVERIFIED.value
+        task["pending_approval"] = None
+        task["error_code"] = code
+        task["error_message"] = message
+        task["result_summary"] = message
+        if step_seq is not None and 0 <= step_seq < len(task.get("plan", [])):
+            step = task["plan"][step_seq]
+            if step["state"] not in {StepState.DONE.value, StepState.REJECTED.value}:
+                step["state"] = StepState.FAILED.value
+                step["error_code"] = code
+                step["result_summary"] = message
+        self._persist_locked(task)
+        self.repo.append_event(
+            task["id"],
+            "task.failed",
+            {"error_code": code, "error_message": message, "step_seq": step_seq},
+        )
+        return task
+
+    def _start_worker_locked(self, task_id: str, *, resume: bool) -> None:
+        session = _TaskSession()
+        self._sessions[task_id] = session
+        thread = threading.Thread(
+            target=self._worker_entry,
+            args=(task_id, session, resume),
+            name=f"handrail-{task_id[-6:]}",
+            daemon=True,
+        )
+        self._threads.add(thread)
+        thread.start()
+
+    def _worker_entry(self, task_id: str, session: _TaskSession, resume: bool) -> None:
+        try:
+            with self._exec_lock:
+                self._run(task_id, session, resume)
+        except _Stopped:
+            pass
+        except AppError as exc:
+            self._fail_if_active(task_id, exc.code, exc.message)
+        except Exception:  # pragma: no cover - defensive containment
+            logger.exception("Unexpected task worker failure for %s", task_id)
+            self._fail_if_active(task_id, "INTERNAL_ERROR", "内部错误，任务已安全失败。")
+        finally:
+            with self._lock:
+                if self._sessions.get(task_id) is session:
+                    self._sessions.pop(task_id, None)
+            with self._lock:
+                self._threads.discard(threading.current_thread())
+
+    def _fail_if_active(self, task_id: str, code: str, message: str) -> None:
+        with self._lock:
+            task = self.repo.get_task(task_id)
+            if task is None or task["status"] in {s.value for s in TERMINAL_STATUSES}:
+                return
+            self._fail_task_locked(task, code, message)
+
+    def _checkpoint(self, task_id: str, session: _TaskSession) -> None:
+        while True:
+            if session.stop_event.is_set():
+                raise _Stopped
+            with self._lock:
+                task = self.repo.get_task(task_id)
+                if task is None:
+                    raise _Stopped
+                if task["status"] in {
+                    TaskStatus.STOPPED.value,
+                    TaskStatus.FAILED.value,
+                    TaskStatus.COMPLETED.value,
+                }:
+                    raise _Stopped
+                is_paused = session.pause_requested or task["status"] == TaskStatus.PAUSED.value
+            if not is_paused:
+                return
+            with session.cond:
+                if session.stop_event.is_set():
+                    raise _Stopped
+                session.cond.wait(timeout=0.2)
+
+    def _run(self, task_id: str, session: _TaskSession, resume: bool) -> None:
+        with self._lock:
+            task = self.repo.get_task(task_id)
+            if task is None or task["status"] in {s.value for s in TERMINAL_STATUSES}:
+                return
+            if session.stop_event.is_set():
+                return
+            if not resume:
+                if task["status"] != TaskStatus.QUEUED.value:
+                    return
+                task["status"] = TaskStatus.PLANNING.value
+                self._persist_locked(task)
+                self.repo.append_event(
+                    task_id,
+                    "task.planning",
+                    {"provider_id": task["provider_id"], "driver_id": task["driver_id"]},
+                )
+            elif task["status"] != TaskStatus.RUNNING.value:
+                return
+            provider = self._provider_locked(task["provider_id"])
+
+        if not resume:
+            ready = self._plan(task_id, session, provider)
+            if not ready:
+                return
+        self._execute(task_id, session)
+
+    def _plan(self, task_id: str, session: _TaskSession, provider: ModelProvider) -> bool:
+        self._checkpoint(task_id, session)
+        with self._lock:
+            task = self.repo.get_task(task_id)
+            if task is None or task["status"] in {s.value for s in TERMINAL_STATUSES}:
+                raise _Stopped
+            goal = task["goal"]
+            mode = ExecutionMode(task["mode"])
+
+        observation = self.driver.observe(goal)
+        injection_flags = scan_untrusted_text(observation.untrusted_content)
+        with self._lock:
+            self.repo.append_event(
+                task_id,
+                "observation.captured",
+                {
+                    "driver_id": observation.driver_id,
+                    "app": observation.app,
+                    "summary": observation.summary,
+                    "element_count": len(observation.elements),
+                    "injection_flags": injection_flags,
+                },
+            )
+
+        self._checkpoint(task_id, session)
+        plan = provider.plan(goal, observation)
+        self._checkpoint(task_id, session)
+
+        with self._lock:
+            task = self.repo.get_task(task_id)
+            if task is None or task["status"] in {s.value for s in TERMINAL_STATUSES}:
+                raise _Stopped
+            plan_steps: list[dict[str, Any]] = []
+            decisions: list[PolicyDecision] = []
+            for index, item in enumerate(plan.steps):
+                action = item.action.normalized()
+                decision = self.policy.evaluate(action, mode)
+                decisions.append(decision)
+                plan_steps.append(
+                    {
+                        "index": index,
+                        "title": item.title,
+                        "action": action.to_dict(),
+                        "action_summary": action.describe(),
+                        "risk": decision.risk.value,
+                        "decision": decision.decision.value,
+                        "rule_id": decision.rule_id,
+                        "reasons": list(decision.reasons),
+                        "state": StepState.PENDING.value,
+                        "verification": VerificationStatus.UNVERIFIED.value,
+                        "result_summary": "",
+                        "error_code": None,
+                        "executed_at": None,
+                        "approval": None,
+                    }
+                )
+            task["summary"] = plan.summary
+            task["plan_summary"] = plan.summary
+            task["plan"] = plan_steps
+            task["total_steps"] = len(plan_steps)
+            task["current_step"] = 0
+            self._persist_locked(task)
+            self.repo.append_event(
+                task_id,
+                "plan.created",
+                {
+                    "summary": plan.summary,
+                    "step_count": len(plan_steps),
+                    "steps": [
+                        {
+                            "index": step["index"],
+                            "title": step["title"],
+                            "action_summary": step["action_summary"],
+                            "risk": step["risk"],
+                            "decision": step["decision"],
+                            "rule_id": step["rule_id"],
+                        }
+                        for step in plan_steps
+                    ],
+                },
+            )
+            blocked = [
+                (decision, step)
+                for decision, step in zip(decisions, plan_steps)
+                if decision.prohibited
+            ]
+            for decision, step in blocked:
+                self.repo.append_event(
+                    task_id,
+                    "policy.blocked",
+                    {
+                        "step_seq": step["index"],
+                        "title": step["title"],
+                        "action_summary": step["action_summary"],
+                        "risk": decision.risk.value,
+                        "rule_id": decision.rule_id,
+                        "reasons": list(decision.reasons),
+                    },
+                )
+
+            if mode != ExecutionMode.ACT:
+                for step, decision in zip(plan_steps, decisions):
+                    step["state"] = (
+                        StepState.PLANNED.value
+                        if mode == ExecutionMode.DRY_RUN
+                        else StepState.GUIDE.value
+                    )
+                    step["result_summary"] = (
+                        "演练模式：仅预览，未执行。"
+                        if mode == ExecutionMode.DRY_RUN
+                        else "指导模式：请用户自行按此步骤操作。"
+                    )
+                    if decision.prohibited:
+                        step["result_summary"] += " 该动作在“执行”模式下会被硬性拦截。"
+                    elif decision.requires_approval:
+                        step["result_summary"] += " 该动作在“执行”模式下需要逐次审批。"
+                verification = (
+                    VerificationStatus.DRY_RUN.value
+                    if mode == ExecutionMode.DRY_RUN
+                    else VerificationStatus.GUIDE_ONLY.value
+                )
+                blocked_note = (
+                    f" 其中 {len(blocked)} 个动作在执行模式下会被硬性拦截。"
+                    if blocked
+                    else ""
+                )
+                task["status"] = TaskStatus.COMPLETED.value
+                task["verification"] = verification
+                task["result_summary"] = (
+                    ("演练完成：已生成 " if mode == ExecutionMode.DRY_RUN else "指导已生成：共 ")
+                    + f"{len(plan_steps)} 个步骤，未执行任何桌面动作。"
+                    + blocked_note
+                )
+                self._persist_locked(task)
+                self.repo.append_event(
+                    task_id,
+                    "task.completed",
+                    {"verification": verification, "result_summary": task["result_summary"]},
+                )
+                return False
+
+            if blocked:
+                first_decision, first_step = blocked[0]
+                message = (
+                    f"第 {first_step['index'] + 1} 步「{first_step['title']}」命中硬性禁止策略："
+                    f"{first_decision.reasons[0]}"
+                )
+                self._fail_task_locked(task, "POLICY_PROHIBITED", message, step_seq=first_step["index"])
+                return False
+
+            if not plan_steps:
+                self._fail_task_locked(
+                    task,
+                    "NO_ACTIONABLE_PLAN",
+                    plan.summary or "模型没有给出可执行步骤，未执行任何动作。",
+                )
+                return False
+        return True
+
+    def _execute(self, task_id: str, session: _TaskSession) -> None:
+        self._checkpoint(task_id, session)
+        with self._lock:
+            task = self.repo.get_task(task_id)
+            if task is None or task["status"] in {s.value for s in TERMINAL_STATUSES}:
+                raise _Stopped
+            if task["status"] != TaskStatus.RUNNING.value:
+                task["status"] = TaskStatus.RUNNING.value
+                self._persist_locked(task)
+                self.repo.append_event(
+                    task_id,
+                    "task.started",
+                    {"step_count": task["total_steps"], "mode": task["mode"]},
+                )
+
+        while True:
+            self._checkpoint(task_id, session)
+            with self._lock:
+                task = self.repo.get_task(task_id)
+                if task is None or task["status"] in {s.value for s in TERMINAL_STATUSES}:
+                    raise _Stopped
+                plan = task.get("plan", [])
+                index = int(task.get("current_step", 0))
+                if index >= len(plan):
+                    self._complete_success_locked(task)
+                    return
+                step = plan[index]
+                try:
+                    action = Action.from_dict(step["action"])
+                except AppError as exc:
+                    self._fail_task_locked(task, "ACTION_INTEGRITY_ERROR", "计划中的动作无法通过重新校验。", step_seq=index)
+                    return
+                mode = ExecutionMode(task["mode"])
+                decision = self.policy.evaluate(action, mode)
+                expected_hash = action_hash(task_id, index, action)
+                step["risk"] = decision.risk.value
+                step["decision"] = decision.decision.value
+                step["rule_id"] = decision.rule_id
+                step["reasons"] = list(decision.reasons)
+
+                if decision.prohibited:
+                    self.repo.append_event(
+                        task_id,
+                        "policy.blocked",
+                        {
+                            "step_seq": index,
+                            "title": step["title"],
+                            "action_summary": step["action_summary"],
+                            "risk": decision.risk.value,
+                            "rule_id": decision.rule_id,
+                            "reasons": list(decision.reasons),
+                        },
+                    )
+                    self._fail_task_locked(
+                        task,
+                        "POLICY_PROHIBITED",
+                        f"第 {index + 1} 步「{step['title']}」命中硬性禁止策略：{decision.reasons[0]}",
+                        step_seq=index,
+                    )
+                    return
+
+                approved_once = step.get("state") == StepState.APPROVED_ONCE.value
+                if approved_once:
+                    approval = step.get("approval") or {}
+                    if approval.get("action_hash") != expected_hash:
+                        self._fail_task_locked(
+                            task,
+                            "ACTION_HASH_MISMATCH",
+                            "审批后动作哈希不一致，已拒绝执行。",
+                            step_seq=index,
+                        )
+                        return
+                    if decision.requires_approval:
+                        step["state"] = StepState.RUNNING.value
+                        step["approval"] = {**approval, "consumed": True, "consumed_at": isoformat()}
+                    else:
+                        step["state"] = StepState.PENDING.value
+                        step["approval"] = None
+
+                if decision.requires_approval and not approved_once:
+                    self._request_approval_locked(task, step, action, expected_hash, decision)
+                    return
+
+                approval_used = bool(approved_once and decision.requires_approval)
+                step["state"] = StepState.RUNNING.value
+                self._persist_locked(task)
+                self.repo.append_event(
+                    task_id,
+                    "action.started",
+                    {
+                        "step_seq": index,
+                        "title": step["title"],
+                        "action_summary": step["action_summary"],
+                        "risk": decision.risk.value,
+                        "decision": decision.decision.value,
+                        "rule_id": decision.rule_id,
+                    },
+                )
+
+            result = self.driver.execute(action, session.stop_event)
+
+            with self._lock:
+                task = self.repo.get_task(task_id)
+                if task is None:
+                    raise _Stopped
+                plan = task.get("plan", [])
+                step = plan[index]
+                semantic = self.driver.capabilities().verification == "semantic"
+                step["executed_at"] = isoformat()
+                step["verification"] = (
+                    VerificationStatus.VERIFIED.value if result.verified else VerificationStatus.UNVERIFIED.value
+                )
+                if result.executed:
+                    step["state"] = StepState.DONE.value
+                    step["result_summary"] = result.summary
+                else:
+                    step["state"] = StepState.FAILED.value
+                    step["error_code"] = result.error_code or "ACTION_NOT_EXECUTED"
+                    step["result_summary"] = result.summary
+                self.repo.append_event(
+                    task_id,
+                    "action.completed",
+                    {
+                        "step_seq": index,
+                        "executed": result.executed,
+                        "verified": result.verified,
+                        "summary": result.summary,
+                        "error_code": result.error_code,
+                        "approval_used": approval_used,
+                    },
+                )
+                if task["status"] == TaskStatus.STOPPED.value:
+                    # Stop won the race. Preserve the stop status; only record
+                    # what already happened so the audit trail stays accurate.
+                    self._persist_locked(task)
+                    return
+                if not result.executed:
+                    self._fail_task_locked(
+                        task,
+                        result.error_code or "ACTION_NOT_EXECUTED",
+                        f"第 {index + 1} 步未执行：{result.summary}",
+                        step_seq=index,
+                    )
+                    return
+                if semantic and not result.verified:
+                    self._fail_task_locked(
+                        task,
+                        "STEP_VERIFICATION_FAILED",
+                        f"第 {index + 1} 步执行后未通过状态校验，任务已安全失败。",
+                        step_seq=index,
+                    )
+                    return
+                task["current_step"] = index + 1
+                self._persist_locked(task)
+
+            if session.stop_event.is_set():
+                raise _Stopped
+
+    def _request_approval_locked(
+        self,
+        task: dict[str, Any],
+        step: dict[str, Any],
+        action: Action,
+        expected_hash: str,
+        decision: PolicyDecision,
+    ) -> None:
+        requested = utc_now()
+        expires = requested + timedelta(seconds=self.approval_ttl_seconds)
+        pending = {
+            "step_seq": step["index"],
+            "title": step["title"],
+            "action": action.to_dict(),
+            "action_summary": action.describe(),
+            "action_hash": expected_hash,
+            "risk": decision.risk.value,
+            "rule_id": decision.rule_id,
+            "reasons": list(decision.reasons),
+            "requested_at": isoformat(requested),
+            "expires_at": isoformat(expires),
+        }
+        step["state"] = StepState.WAITING_APPROVAL.value
+        step["approval"] = {
+            "action_hash": expected_hash,
+            "requested_at": isoformat(requested),
+            "expires_at": isoformat(expires),
+            "consumed": False,
+        }
+        task["pending_approval"] = pending
+        task["status"] = TaskStatus.WAITING_APPROVAL.value
+        self._persist_locked(task)
+        self.repo.append_event(
+            task["id"],
+            "approval.required",
+            {
+                "step_seq": step["index"],
+                "title": step["title"],
+                "action_summary": pending["action_summary"],
+                "risk": pending["risk"],
+                "rule_id": pending["rule_id"],
+                "reasons": pending["reasons"],
+                "action_hash": expected_hash,
+                "expires_at": pending["expires_at"],
+            },
+        )
+
+    def _complete_success_locked(self, task: dict[str, Any]) -> None:
+        steps = task.get("plan", [])
+        done_steps = [step for step in steps if step["state"] == StepState.DONE.value]
+        semantic = self.driver.capabilities().verification == "semantic"
+        all_verified = bool(done_steps) and all(
+            step["verification"] == VerificationStatus.VERIFIED.value for step in done_steps
+        )
+        if semantic and all_verified:
+            task["verification"] = VerificationStatus.VERIFIED.value
+            task["result_summary"] = task.get("summary") or f"已完成并验证 {len(done_steps)} 个动作。"
+        else:
+            task["verification"] = VerificationStatus.UNVERIFIED.value
+            task["result_summary"] = (
+                (task.get("summary") or f"已执行 {len(done_steps)} 个动作。")
+                + " 注意：存在未经状态验证的动作，不视为已验证完成。"
+            )
+        task["status"] = TaskStatus.COMPLETED.value
+        task["error_code"] = None
+        task["error_message"] = None
+        self._persist_locked(task)
+        self.repo.append_event(
+            task["id"],
+            "task.completed",
+            {"verification": task["verification"], "result_summary": task["result_summary"]},
+        )

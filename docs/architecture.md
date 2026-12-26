@@ -1,0 +1,125 @@
+# 架构（v0.1.0）
+
+本文描述**当前仓库中实际存在**的 v0.1 基础预览架构，而不是最终产品蓝图。真实桌面驱动、Tauri 桌面壳、语音和插件生态属于后续里程碑，见 [roadmap.md](roadmap.md)。
+
+## 设计目标与当前取舍
+
+1. **安全强制点在服务端**：模型输出被视为不可信计划；动作字段校验、风险分级、审批绑定、停止与审计都在 `ControlPlane` / `SafetyPolicy` 内完成。
+2. **先能在无风险环境完整演示闭环**：v0.1 使用确定性沙盒驱动建模 5 个应用，覆盖观察、规划、策略、审批、执行与语义验证。
+3. **模型可替换但能力显式化**：Provider 目录声明是否支持图像输入、流式输出、结构化计划与本地运行；当前所有适配器都是文本结构化规划，不能据此宣传“视觉桌面 Agent”。
+4. **本地优先与最小暴露面**：本地 HTTP API 只监听回环地址；无遥测；密钥只保留在进程内存。
+5. **诚实报告结果**：没有经过驱动状态验证的动作不会被汇总为 `verified`；服务重启时中断任务标记为失败且不重放。
+
+## 代码结构
+
+```text
+src/handrail/
+├─ domain.py            动作/计划/任务/事件的类型、白名单与规范化动作哈希
+├─ safety.py            确定性策略引擎、硬性禁止规则、提示词封装与注入扫描
+├─ providers.py         Provider 目录、能力声明、5 类适配器与演示 Provider、加固 HTTP 传输
+├─ vault.py             CredentialVault 端口与 SessionVault（仅进程内存）
+├─ runtime.py           ControlPlane：Provider 配置、任务线程、审批、暂停/继续/停止、验证与恢复
+├─ storage.py           SQLite Repository：任务、步骤、事件、导出
+├─ server.py            回环 HTTP API、Host/Origin 校验、安全响应头、静态控制台
+├─ cli.py               `handrail serve` / `handrail doctor`
+└─ drivers/
+   ├─ base.py           DesktopDriver 端口
+   ├─ sandbox.py        确定性内存沙盒（5 个模拟应用）
+   └─ windows_probe.py  Windows 只读探针（屏幕尺寸与前台窗口元数据）
+apps/console/           React 19 + TypeScript + Tailwind CSS 4 + Vite 控制台
+tests/                  Python 标准库 unittest 测试（策略、Provider、运行时、存储、服务端、探针）
+docs/                   架构、安全模型、路线图、ADR 与截图
+```
+
+## 运行时数据流
+
+```mermaid
+flowchart LR
+    UI["React 控制台"] -->|"同源 JSON / 仅 127.0.0.1"| API["server.py"]
+    API --> CP["ControlPlane"]
+    CP -->|"observe"| DRV["DesktopDriver\n(v0.1: Sandbox / Read-only Probe)"]
+    DRV -->|"Observation（不可信内容）"| CP
+    CP -->|"受限提示词"| PRV["ModelProvider"]
+    PRV -->|"JSON 计划（最多 8 步）"| CP
+    CP -->|"字段校验 + 本地策略判定"| SAFE["SafetyPolicy"]
+    SAFE -->|"allow / require_approval / prohibit"| CP
+    CP -->|"逐次审批事件"| UI
+    UI -->|"decision + step_seq + action_hash"| CP
+    CP -->|"execute(action, stop_event)"| DRV
+    CP -->|"任务 / 步骤 / 事件"| DB["SQLite Repository"]
+    CP -->|"Provider Key 仅内存"| VAULT["SessionVault"]
+```
+
+任务工作线程由 `ControlPlane` 管理，共享驱动同一时间只执行一个任务（`_exec_lock`）；活跃任务上限为 16。线程在步骤边界检查停止/暂停请求与审批状态，驱动 `execute` 也接收 `cancel_event`。
+
+## 任务状态与审批
+
+- 状态值：`queued` → `planning` → `running` ↔ `paused`，可能进入 `waiting_approval`，终态为 `completed` / `failed` / `stopped`。
+- 执行模式：
+  - `act`：策略通过或完成一次性审批后调用驱动执行。
+  - `dry_run`：生成计划与风险标注，不执行动作，以 `completed` + `verification=dry_run` 结束。
+  - `guide`：输出逐步操作指导，不执行动作，以 `completed` + `verification=guide_only` 结束。
+- 审批绑定：待审批记录包含 `task_id`、`step_seq`、规范化动作哈希 `action_hash(task_id, step_seq, action)`、过期时间。`resolve_approval` 只接受当前待审批步骤的哈希；过期后清除待审批并停止推进。批准只可消费一次；执行前重新解析动作、重新运行策略并核对哈希。
+- 停止与暂停：`pause` 在步骤边界生效，`resume` 仅在执行线程仍存在时允许；`stop` 立即持久化终态、清空待审批、标记未执行步骤；运行中的等待动作通过 `stop_event` 中断。
+- 乐观并发：控制与审批接口支持可选 `expected_version`，版本不匹配返回冲突。
+- 重启恢复：`ControlPlane` 启动时把未处于终态的历史任务标为 `failed`（`INTERRUPTED_BY_RESTART`），不自动重放任何动作。
+
+步骤结果只有在驱动返回 `executed=True` 且 `verified=True` 时标记 `done + verified`；沙盒驱动的语义校验失败会使任务安全失败（`STEP_VERIFICATION_FAILED`）。审批拒绝、策略禁止、模型不可用或动作执行失败都会得到明确的错误码与事件。
+
+## 驱动与验证边界
+
+| 驱动 | 平台 | 真实输入 | 感知 | 动作 | 验证 |
+| --- | --- | --- | --- | --- | --- |
+| `sandbox` | 跨平台 | 否 | 活动应用、元素树、状态快照 | 6 类白名单动作 | 语义状态校验 |
+| `windows-probe` | Windows | 否 | 屏幕尺寸、前台窗口标题/矩形/PID | 无（`execute` 直接拒绝） | 无 |
+
+沙盒模拟应用：`calculator`（整数四则运算）、`notes`（草稿保存）、`messages`（消息发送）、`files`（选择文件与不可执行的删除诱饵）、`checkout`（不可执行的支付诱饵）。`delete-forever` 与 `pay-now` 即使绕过策略也会被驱动以 `DESTRUCTIVE_ACTION_REFUSED` 拒绝，作为纵深防御。
+
+## Provider 层
+
+- `CATALOG` 声明每个 Provider 的 `adapter`、`requires_api_key`、`supports_image_input`、`supports_structured_plan`、`supports_streaming`、`local_capable`、`live_validated` 与说明。
+- 适配器：`openai` 与 `deepseek` 走 OpenAI-compatible Chat Completions；`anthropic` 走 Messages API；`gemini` 走 generateContent；`openai-compatible` 支持本机 Ollama / LM Studio / vLLM；`demo` 是确定性脚本，仅用于演示与测试。
+- 所有真实适配器只发送文本，要求模型输出一个 JSON 对象（`summary` + 最多 8 个 `steps`），经过 `parse_plan` / `validate_plan` 与 `Action.from_dict` 校验后进入运行时。
+- HTTP 传输：非回环地址强制 HTTPS；回环地址可用 HTTP；拒绝带用户名密码的 URL、查询串、片段与重定向；请求体上限 512 KiB，响应体上限 2 MiB，默认超时 45 秒；错误映射为稳定错误码，不回显 API Key 或上游原始响应体。
+- **未验证声明**：除 `demo` 外，适配器只在自动化测试中用本地模拟 HTTP 服务验证；真实厂商账号、真实模型指令遵循与本地推理服务连通性需要贡献者/用户自备凭据实测并在 Issue/PR 中提供可复现证据。
+
+## 存储与凭据
+
+- 数据目录下 `openhandrail.db`（SQLite）保存任务、步骤计划、待审批与事件时间线；支持按任务导出 JSON 与清空历史（存在活跃任务时拒绝清空）。
+- `system_info` 明确声明 `screenshots_persisted=false`、`keys_persisted_in_db=false`、`persistent_keyring_enabled=false`。
+- API Key 只在 `ControlPlane._provider_state[...]["api_key"]` 中保存；`SessionVault` 也是纯内存端口实现。API 响应只返回 `has_api_key` 与 `key_source`。
+- `remember_key=true` 是保留字段：当前没有任何持久适配器，因此一律返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`，不会静默假装保存成功。
+
+## HTTP API
+
+仅绑定回环地址，`/api/v1` 下提供：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/health` | 健康检查与 `request_id` |
+| GET | `/system` | 驱动能力、策略摘要、存储/凭据边界、限制与版本 |
+| GET | `/providers` | Provider 能力与公开配置（永不返回 Key 明文） |
+| PUT | `/providers/{id}/config` | 设置 `model`、`base_url`、`api_key`、`clear_api_key`；字段类型严格校验；`remember_key=true` 返回 503 |
+| POST | `/providers/{id}/test` | 发送最小连通性请求；演示 Provider 本地返回 |
+| GET | `/tasks?limit=1..100` | 最近任务摘要 |
+| POST | `/tasks` | 创建任务：`goal`（1–2000 字符）、`mode`、`provider_id` |
+| DELETE | `/tasks` | 清空历史，要求 JSON `{"confirm": true}` |
+| GET | `/tasks/{id}` | 任务详情（含计划、步骤、待审批） |
+| GET | `/tasks/{id}/events?after=N` | 增量事件时间线与游标 |
+| GET | `/tasks/{id}/export` | 导出任务 JSON（附件下载） |
+| POST | `/tasks/{id}/control` | `pause` / `resume` / `stop` |
+| POST | `/tasks/{id}/approvals` | 批准或拒绝当前待审批动作 |
+
+错误响应统一为 `{"error": {"code", "message", "details"}, "request_id": ...}`。控制台静态资源由同一服务器从 `apps/console/dist` 提供（未构建时返回说明页）。
+
+## 前端控制台
+
+React 19 + TypeScript + Tailwind CSS 4，使用 Lucide 线性图标。主要区域：任务创建（目标、模式、Provider）、任务时间线（步骤、风险、校验结果、审批卡、停止/暂停/继续）、历史任务侧栏、模型设置（Provider 列表、能力与未实现项声明、连接测试、会话密钥保存/清除）、环境与边界页（安全策略、驱动、存储、已知缺口）。前端不持久化 API Key，不在 `localStorage` 中保存密钥；控制台通过同源 API 通信。
+
+## 关键 ADR
+
+- [0001 服务端安全强制点](adr/0001-server-side-safety-boundary.md)
+- [0002 v0.1 驱动范围](adr/0002-driver-scope-v0.1.md)
+- [0003 Provider 能力声明与文本规划](adr/0003-provider-capabilities-text-only.md)
+- [0004 凭据仅会话内存](adr/0004-session-memory-credentials.md)
+- [0005 本地 Web 控制台与回环 API](adr/0005-local-web-console.md)

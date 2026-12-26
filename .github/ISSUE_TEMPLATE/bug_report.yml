@@ -1,0 +1,72 @@
+name: 缺陷报告
+description: 报告可复现的缺陷（安全问题请勿使用本表单）
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。提交前请移除 API Key、个人路径、任务内容中的敏感信息，并确认问题仍存在于最新 `main`。
+        **安全漏洞不要在这里提交**，请使用仓库 Security 页的私密报告入口。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 发生了什么
+      description: 实际行为与期望行为；如果是界面问题，请附截图。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最小复现步骤
+      placeholder: |
+        1. 启动 `handrail serve`
+        2. 使用演示 Provider，选择 act 模式
+        3. 输入目标……
+        4. 观察到……
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响范围
+      multiple: true
+      options:
+        - 安全策略 / 审批 / 停止
+        - 任务运行时 / 沙盒驱动
+        - 模型 Provider 配置或请求
+        - 本地 HTTP API
+        - 控制台界面 / 无障碍
+        - Windows 只读探针
+        - 文档 / 开发体验
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本或提交
+      placeholder: v0.1.0 或完整 commit SHA
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 环境
+      placeholder: 操作系统与版本、Python 版本、Node 版本、浏览器与版本；是否使用演示 Provider
+    validations:
+      required: true
+  - type: textarea
+    id: checks
+    attributes:
+      label: 已运行的检查 / 日志
+      description: 可粘贴脱敏后的错误码、事件或命令输出（不要包含 API Key 或敏感任务内容）。
+      render: text
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: 安全确认
+      options:
+        - label: 我已确认这不是安全漏洞，且日志/截图中不含 API Key 或他人隐私数据。
+          required: true
+        - label: 我已在最新 `main` 上复现（或说明无法复现的原因）。
+          required: false

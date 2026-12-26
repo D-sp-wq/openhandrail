@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞（请私密报告）
+    url: https://github.com/D-sp-wq/openhandrail/security/advisories/new
+    about: 请勿在公开 Issue 中披露漏洞细节或利用代码。
+  - name: 路线图与适合贡献的方向
+    url: https://github.com/D-sp-wq/openhandrail/blob/main/docs/roadmap.md
+    about: 先查看当前版本边界、后续里程碑与贡献方向。

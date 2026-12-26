@@ -1,0 +1,57 @@
+name: 功能建议
+description: 提出功能、文档或生态建议（新驱动或安全策略变更请先讨论设计）
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先阅读 [路线图](https://github.com/D-sp-wq/openhandrail/blob/main/docs/roadmap.md) 与 [安全模型](https://github.com/D-sp-wq/openhandrail/blob/main/docs/security-model.md)。
+        涉及真实桌面输入、审批豁免、凭据持久化或新动作类型的设计，需要说明安全影响并配合 ADR/安全评审。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决的问题
+      description: 谁在什么场景遇到什么问题？为什么现有能力不够？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案
+      description: 期望行为、范围边界、可能的实现路径或接口变化。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 考虑过的替代方案
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 所属方向
+      options:
+        - v0.2 凭据持久化 / Windows 只读感知
+        - v0.3 受控真实输入预览
+        - v0.4 跨平台 Alpha 与打包
+        - 语音 / 实时 / 生态（v0.5+）
+        - Provider 适配与测试
+        - 安全策略 / 审批 / 审计
+        - 控制台体验 / 无障碍 / 文档
+        - 不确定，希望维护者评估
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: 安全与隐私影响
+      description: 是否扩大权限、数据外发、动作范围或常驻进程？如何保持服务端强制点、用户审批与停止能力？
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: 参与意愿
+      options:
+        - label: 我愿意提交实现 PR（会先读 CONTRIBUTING.md 并通过测试）。
+        - label: 我可以提供目标系统实测结果或复现材料。
+        - label: 我可以帮助评审设计或文档。

@@ -1,0 +1,156 @@
+import type {
+  ErrorEnvelope,
+  ExecutionMode,
+  ProviderInfo,
+  SystemInfo,
+  Task,
+  TaskEventsResponse,
+  TaskSummary,
+} from "./types";
+
+export class ApiError extends Error {
+  code: string;
+  status: number;
+  details: Record<string, unknown>;
+
+  constructor(code: string, message: string, status: number, details: Record<string, unknown> = {}) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.status = status;
+    this.details = details;
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body !== undefined && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError(
+      "NETWORK_ERROR",
+      "无法连接本地 OpenHandrail 服务，请确认服务仍在运行。",
+      0,
+    );
+  }
+  const text = await response.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new ApiError("INVALID_RESPONSE", "服务返回了无法解析的响应。", response.status);
+    }
+  }
+  if (!response.ok) {
+    const envelope = (data ?? {}) as ErrorEnvelope;
+    throw new ApiError(
+      envelope.error?.code ?? `HTTP_${response.status}`,
+      envelope.error?.message ?? "请求失败，请稍后重试。",
+      response.status,
+      envelope.error?.details ?? {},
+    );
+  }
+  return data as T;
+}
+
+function jsonBody(value: unknown): string {
+  return JSON.stringify(value);
+}
+
+export interface ProviderConfigInput {
+  model?: string;
+  base_url?: string;
+  api_key?: string;
+  clear_api_key?: boolean;
+}
+
+export const api = {
+  getSystem: () => request<SystemInfo>("/system"),
+
+  listProviders: async (): Promise<ProviderInfo[]> => {
+    const data = await request<{ providers: ProviderInfo[] }>("/providers");
+    return data.providers;
+  },
+
+  configureProvider: async (providerId: string, input: ProviderConfigInput): Promise<ProviderInfo> => {
+    const data = await request<{ provider: ProviderInfo }>(
+      `/providers/${encodeURIComponent(providerId)}/config`,
+      { method: "PUT", body: jsonBody(input) },
+    );
+    return data.provider;
+  },
+
+  testProvider: (
+    providerId: string,
+    input: { model?: string; base_url?: string; api_key?: string },
+  ): Promise<{ ok: boolean; provider_id: string; message: string }> =>
+    request(`/providers/${encodeURIComponent(providerId)}/test`, {
+      method: "POST",
+      body: jsonBody(input),
+    }),
+
+  listTasks: async (): Promise<TaskSummary[]> => {
+    const data = await request<{ tasks: TaskSummary[] }>("/tasks?limit=60");
+    return data.tasks;
+  },
+
+  getTask: async (taskId: string): Promise<Task> => {
+    const data = await request<{ task: Task }>(`/tasks/${encodeURIComponent(taskId)}`);
+    return data.task;
+  },
+
+  getEvents: (taskId: string, after = 0): Promise<TaskEventsResponse> =>
+    request(`/tasks/${encodeURIComponent(taskId)}/events?after=${encodeURIComponent(after)}`),
+
+  createTask: async (input: {
+    goal: string;
+    mode: ExecutionMode;
+    provider_id: string;
+  }): Promise<Task> => {
+    const data = await request<{ task: Task }>("/tasks", {
+      method: "POST",
+      body: jsonBody(input),
+    });
+    return data.task;
+  },
+
+  controlTask: async (
+    taskId: string,
+    command: "pause" | "resume" | "stop",
+  ): Promise<Task> => {
+    const data = await request<{ task: Task }>(`/tasks/${encodeURIComponent(taskId)}/control`, {
+      method: "POST",
+      body: jsonBody({ command }),
+    });
+    return data.task;
+  },
+
+  resolveApproval: async (
+    taskId: string,
+    input: {
+      decision: "approve_once" | "reject";
+      step_seq: number;
+      action_hash: string;
+      expected_version?: number;
+    },
+  ): Promise<Task> => {
+    const data = await request<{ task: Task }>(`/tasks/${encodeURIComponent(taskId)}/approvals`, {
+      method: "POST",
+      body: jsonBody(input),
+    });
+    return data.task;
+  },
+
+  clearTasks: (): Promise<{ cleared: number }> =>
+    request("/tasks", {
+      method: "DELETE",
+      body: jsonBody({ confirm: true }),
+    }),
+
+  exportUrl: (taskId: string): string => `/api/v1/tasks/${encodeURIComponent(taskId)}/export`,
+};
