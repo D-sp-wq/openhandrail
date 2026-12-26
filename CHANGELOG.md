@@ -24,6 +24,10 @@
 - `system_info.credential_vault` 新增 `label`、`remember_key_supported`，`persistent_keyring_enabled` 反映实际后端；`key_source` 在持久化时返回 `keyring`。
 - 测试：Python 测试增至 71 项（另 1 项真实 Windows 凭据管理器集成测试默认跳过）；前端测试增至 17 项。
 
+### 修复
+
+- 设置弹窗的延迟初始聚焦只在焦点仍在弹窗外时执行，避免用户已进入输入框后被夺走焦点；补充对应回归测试。
+
 ### 安全
 
 - 默认不落盘：不勾选“记住密钥”时 API Key 仍只存在服务进程内存；不写入 SQLite、事件、导出、日志或浏览器存储。
