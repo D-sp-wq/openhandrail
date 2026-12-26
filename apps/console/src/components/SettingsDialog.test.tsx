@@ -133,5 +133,70 @@ describe("SettingsDialog", () => {
     expect(screen.getByText("已知缺口（基础预览）")).toBeInTheDocument();
     expect(screen.getByText(/尚无移动端原生 App/)).toBeInTheDocument();
     expect(screen.getByText(/跨重启保存：不可用（仅进程内存）/)).toBeInTheDocument();
+    expect(screen.getByText("可用（preview，仅读取前台窗口控件树）")).toBeInTheDocument();
+    expect(screen.getByText(/当前驱动未启用（handrail serve --driver windows-uia 显式选择）/)).toBeInTheDocument();
+    expect(screen.getByText("可用（preview，仅当前前台窗口）")).toBeInTheDocument();
+    expect(
+      screen.getByText(/当前驱动未启用（handrail serve --driver windows-input 显式选择，默认关闭）/),
+    ).toBeInTheDocument();
+  });
+
+  it("marks the read-only UIA observer as enabled when it is the active driver", () => {
+    const uiaSystem = {
+      ...systemFixture,
+      uia_observer: { ...systemFixture.uia_observer, enabled: true },
+    };
+    render(
+      <SettingsDialog
+        open
+        tab="system"
+        providers={providersFixture}
+        system={uiaSystem}
+        onClose={vi.fn()}
+        onTabChange={vi.fn()}
+        onProvidersChanged={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.getByText(/当前驱动已启用/)).toBeInTheDocument();
+  });
+
+  it("marks the controlled input preview as enabled only when windows-input is the active driver", () => {
+    const inputSystem = {
+      ...systemFixture,
+      input_control: { ...systemFixture.input_control, enabled: true, real_desktop_input: true },
+      uia_observer: { ...systemFixture.uia_observer, enabled: true },
+    };
+    render(
+      <SettingsDialog
+        open
+        tab="system"
+        providers={providersFixture}
+        system={inputSystem}
+        onClose={vi.fn()}
+        onTabChange={vi.fn()}
+        onProvidersChanged={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.getByText(/已启用（真实键鼠输入开启，每步前复核窗口与控件，type_text 的文本读回校验可用）/)).toBeInTheDocument();
+  });
+
+  it("labels the value-pattern readback verification of the input driver", () => {
+    const inputSystem = {
+      ...systemFixture,
+      driver: { ...systemFixture.driver, id: "windows-input", verification: "value_pattern" },
+      input_control: { ...systemFixture.input_control, enabled: true, real_desktop_input: true },
+    };
+    render(
+      <SettingsDialog
+        open
+        tab="system"
+        providers={providersFixture}
+        system={inputSystem}
+        onClose={vi.fn()}
+        onTabChange={vi.fn()}
+        onProvidersChanged={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.getByText("校验：ValuePattern 文本读回（仅 type_text）")).toBeInTheDocument();
   });
 });

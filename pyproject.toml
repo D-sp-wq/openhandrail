@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openhandrail"
-version = "0.2.0a1"
+version = "0.3.0a4"
 description = "Safety-first, model-neutral desktop agent foundation with a deterministic sandbox driver"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,7 +25,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["build>=1.2", "twine>=5"]
+dev = ["pytest>=8", "build>=1.2", "twine>=5"]
 
 [project.urls]
 Homepage = "https://github.com/D-sp-wq/openhandrail"
@@ -40,3 +40,7 @@ where = ["src"]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

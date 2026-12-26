@@ -39,6 +39,8 @@ from .domain import (
 from .drivers.base import DesktopDriver
 from .drivers.sandbox import SandboxDriver
 from .drivers.windows_probe import probe_supported
+from .drivers.windows_input_driver import ACTION_RESULT_CONTRACT, input_supported
+from .drivers.windows_uia_driver import uia_supported
 from .providers import (
     CATALOG,
     DemoProvider,
@@ -439,6 +441,26 @@ class ControlPlane:
                 "windows_supported": probe_supported(),
                 "real_desktop_input": False,
                 "status": "preview" if probe_supported() else "unavailable",
+            },
+            "uia_observer": {
+                "supported": uia_supported(),
+                "enabled": self.driver.capabilities().id in {"windows-uia", "windows-input"},
+                "real_desktop_input": False,
+                "status": "preview" if uia_supported() else "unavailable",
+            },
+            "input_control": {
+                "supported": input_supported(),
+                "enabled": self.driver.capabilities().id == "windows-input",
+                "real_desktop_input": bool(self.driver.capabilities().real_input),
+                "status": "preview" if input_supported() else "unavailable",
+                "actions": list(self.driver.capabilities().actions)
+                if self.driver.capabilities().id == "windows-input"
+                else [],
+                "result_contract": {
+                    action: sorted(codes) for action, codes in ACTION_RESULT_CONTRACT.items()
+                }
+                if self.driver.capabilities().id == "windows-input"
+                else {},
             },
             "safety": self.policy.describe(),
             "storage": {"backend": "sqlite", "screenshots_persisted": False, "keys_persisted_in_db": False},
@@ -878,7 +900,15 @@ class ControlPlane:
             task = self.repo.get_task(task_id)
             if task is None or task["status"] in {s.value for s in TERMINAL_STATUSES}:
                 return
-            self._fail_task_locked(task, code, message)
+            # A driver/provider exception can escape while a step is running;
+            # record that step as failed too so the audit trail never shows a
+            # running step inside a failed task.
+            step_seq = None
+            for step in task.get("plan", []):
+                if step.get("state") == StepState.RUNNING.value:
+                    step_seq = int(step.get("index", 0))
+                    break
+            self._fail_task_locked(task, code, message, step_seq=step_seq)
 
     def _checkpoint(self, task_id: str, session: _TaskSession) -> None:
         while True:
@@ -1296,11 +1326,14 @@ class ControlPlane:
     def _complete_success_locked(self, task: dict[str, Any]) -> None:
         steps = task.get("plan", [])
         done_steps = [step for step in steps if step["state"] == StepState.DONE.value]
-        semantic = self.driver.capabilities().verification == "semantic"
+        # "semantic" drivers verify every action (an unverified step fails the
+        # task); "value_pattern" drivers verify only the actions they can read
+        # back, so a task counts as verified only when every done step is.
+        verifiable = self.driver.capabilities().verification in {"semantic", "value_pattern"}
         all_verified = bool(done_steps) and all(
             step["verification"] == VerificationStatus.VERIFIED.value for step in done_steps
         )
-        if semantic and all_verified:
+        if verifiable and all_verified:
             task["verification"] = VerificationStatus.VERIFIED.value
             task["result_summary"] = task.get("summary") or f"已完成并验证 {len(done_steps)} 个动作。"
         else:

@@ -1,11 +1,11 @@
-# 架构（v0.2.0-alpha.1）
+# 架构（v0.3.0-alpha.4）
 
-本文描述**当前仓库中实际存在**的 v0.2 Alpha 预览架构，而不是最终产品蓝图。真实桌面驱动、Tauri 桌面壳、语音和插件生态属于后续里程碑，见 [roadmap.md](roadmap.md)。
+本文描述**当前仓库中实际存在**的 v0.3 Alpha 预览架构，而不是最终产品蓝图。默认驱动仍是确定性沙盒；Windows 受控输入为默认关闭的预览。Tauri 桌面壳、截图感知、语音和插件生态属于后续里程碑，见 [roadmap.md](roadmap.md)。
 
 ## 设计目标与当前取舍
 
 1. **安全强制点在服务端**：模型输出被视为不可信计划；动作字段校验、风险分级、审批绑定、停止与审计都在 `ControlPlane` / `SafetyPolicy` 内完成。
-2. **先能在无风险环境完整演示闭环**：当前版本仍使用确定性沙盒驱动建模 5 个应用，覆盖观察、规划、策略、审批、执行与语义验证。
+2. **先能在无风险环境完整演示闭环**：默认驱动仍是确定性沙盒（5 个模拟应用），覆盖观察、规划、策略、审批、执行与语义验证；Windows 另有只读探针、UIA 只读观察预览，以及需显式启用的受控输入预览（默认关闭）。
 3. **模型可替换但能力显式化**：Provider 目录声明是否支持图像输入、流式输出、结构化计划与本地运行；当前所有适配器都是文本结构化规划，不能据此宣传“视觉桌面 Agent”。
 4. **本地优先与最小暴露面**：本地 HTTP API 只监听回环地址；无遥测；密钥只保留在进程内存。
 5. **诚实报告结果**：没有经过驱动状态验证的动作不会被汇总为 `verified`；服务重启时中断任务标记为失败且不重放。
@@ -25,9 +25,13 @@ src/handrail/
 └─ drivers/
    ├─ base.py           DesktopDriver 端口
    ├─ sandbox.py        确定性内存沙盒（5 个模拟应用）
-   └─ windows_probe.py  Windows 只读探针（屏幕尺寸与前台窗口元数据）
+   ├─ windows_probe.py  Windows 只读探针（屏幕尺寸与前台窗口元数据）
+   ├─ windows_uia.py    Windows UIA 只读观察器（ctypes 直调 UIAutomationCore，仅读控件树；单次观察 3 秒超时）
+   ├─ windows_uia_driver.py  `windows-uia` 只读驱动适配器（actions=()，execute 拒绝）
+   ├─ windows_input.py  Windows SendInput 原语与纯函数（元素指纹解析、边界/前台/编码/可用性校验）
+   └─ windows_input_driver.py  `windows-input` 受控输入预览驱动（显式启用；type_text 只读 ValuePattern 读回校验，其余无状态验证）
 apps/console/           React 19 + TypeScript + Tailwind CSS 4 + Vite 控制台
-tests/                  Python 标准库 unittest 测试（策略、Provider、运行时、存储、服务端、探针）
+tests/                  Python 标准库 unittest 测试（策略、Provider、运行时、存储、服务端、探针、UIA 观察、受控输入）；可用 pytest 运行
 docs/                   架构、安全模型、路线图、ADR 与截图
 ```
 
@@ -37,7 +41,7 @@ docs/                   架构、安全模型、路线图、ADR 与截图
 flowchart LR
     UI["React 控制台"] -->|"同源 JSON / 仅 127.0.0.1"| API["server.py"]
     API --> CP["ControlPlane"]
-    CP -->|"observe"| DRV["DesktopDriver\n(Sandbox / Read-only Probe)"]
+    CP -->|"observe"| DRV["DesktopDriver\n(Sandbox / 只读探针 / UIA 观察 / 受控输入 Preview)"]
     DRV -->|"Observation（不可信内容）"| CP
     CP -->|"受限提示词"| PRV["ModelProvider"]
     PRV -->|"JSON 计划（最多 8 步）"| CP
@@ -64,7 +68,9 @@ flowchart LR
 - 乐观并发：控制与审批接口支持可选 `expected_version`，版本不匹配返回冲突。
 - 重启恢复：`ControlPlane` 启动时把未处于终态的历史任务标为 `failed`（`INTERRUPTED_BY_RESTART`），不自动重放任何动作。
 
-步骤结果只有在驱动返回 `executed=True` 且 `verified=True` 时标记 `done + verified`；沙盒驱动的语义校验失败会使任务安全失败（`STEP_VERIFICATION_FAILED`）。审批拒绝、策略禁止、模型不可用或动作执行失败都会得到明确的错误码与事件。
+步骤结果只有在驱动返回 `executed=True` 且 `verified=True` 时标记 `done + verified`；沙盒驱动的语义校验失败会使任务安全失败（`STEP_VERIFICATION_FAILED`）。任务级 `verified` 的规则随驱动能力声明：`semantic`（沙盒）要求全部步骤验证通过且未验证步骤直接失败；`value_pattern`（`windows-input`）仅当所有已完成步骤都是 `verified` 时把任务记为 `verified`，否则保持 `unverified` 并附加“不视为已验证完成”；`none` 恒为 `unverified`。审批拒绝、策略禁止、模型不可用或动作执行失败都会得到明确的错误码与事件。
+
+当驱动 `execute` 或 Provider 抛出 `AppError`（例如只读驱动的 `DRIVER_READ_ONLY`）时，`_fail_if_active` 会把正在运行的步骤一并标记为 `failed` 并记录错误码，避免出现“任务已失败但步骤仍是 `running`”的审计不一致。
 
 ## 驱动与验证边界
 
@@ -72,6 +78,12 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- |
 | `sandbox` | 跨平台 | 否 | 活动应用、元素树、状态快照 | 6 类白名单动作 | 语义状态校验 |
 | `windows-probe` | Windows | 否 | 屏幕尺寸、前台窗口标题/矩形/PID | 无（`execute` 直接拒绝） | 无 |
+| `windows-uia`（preview） | Windows | 否 | 前台窗口 UIA 控件树：角色、名称、AutomationId、边界、密码标记、`enabled`/`offscreen`（默认深度 10 / 最多 80 控件；密码名称脱敏；单次观察 3 秒超时 → `UIA_TIMEOUT`/503） | 无（`actions=()`，`execute` 抛 `DRIVER_READ_ONLY`） | 无（`verification="none"`） |
+| `windows-input`（preview，默认关闭） | Windows | 是（显式 `--driver windows-input`） | 同 `windows-uia` 的只读 UIA 观察（含 `enabled`/`offscreen` 与 3 秒超时） | `click_element`、`type_text`、`press_key`、`scroll`、`wait`（无 `open_app`；拒绝 `enabled=false`/`offscreen=true` 的控件） | `type_text`：只读 `ValuePattern` 文本读回一致时 `verified=True`（`verification="value_pattern"`）；其余动作恒 `unverified` |
+
+驱动由 `handrail serve --driver sandbox|windows-probe|windows-uia|windows-input` 显式选择（默认 `sandbox`）。`windows-uia` 通过标准库 `ctypes` 直调 `UIAutomationCore` 的 Control View TreeWalker，只读取属性（`ControlType`/`Name`/`AutomationId`/`BoundingRectangle`/`IsPassword`/`IsEnabled`/`IsOffscreen`），不调用任何 UIA 控制模式、不截图、不注入输入；单次观察在守护线程执行并默认 3 秒超时（`run_with_timeout`，超时抛 `UIA_TIMEOUT`，驱动映射为 HTTP 503），不可用（非 Windows）时 CLI 直接报错退出。`/api/v1/system` 的 `uia_observer` 字段报告 `supported` / `enabled` / `real_desktop_input` / `status`（当前驱动为 `windows-uia` 或 `windows-input` 时 `enabled=true`）。详见 [ADR 0007](adr/0007-windows-uia-read-only-observer.md)。
+
+`windows-input`（[ADR 0008](adr/0008-windows-controlled-input-preview.md)）在 `windows-uia` 的只读观察之上，用标准库 `ctypes` 调 `SendInput` 注入白名单动作。每个原子输入事件之前：检查停止事件 → 重新读取前台窗口（`hwnd`/`pid` 一致且未最小化）→ 点击/输入前重新观察 UIA（3 秒超时，超时 → `OBSERVATION_TIMEOUT`，零输入）并以 `(role, name, automation_id)` 指纹解析 `uia-<n>`（同名歧义即拒绝）；`offscreen=true` → `ELEMENT_OFFSCREEN`、`enabled=false` → `ELEMENT_DISABLED` → 移动指针后回读坐标（偏差 >1px 放弃点击）。`type_text` 仅接受 `edit`/`document` 控件且拒绝密码字段（`PASSWORD_FIELD_BLOCKED`），先用一次经校验的点击聚焦再逐 UTF-16 单元发送；发送前后各读一次**当前焦点控件**的只读 `ValuePattern` 文本（`read_focused_value`：指纹必须与目标一致、`is_password=false`、≤4000 字符、3 秒超时；从不 `SetValue`），`before + text == after` 时该步 `verified=True`，否则保持 `verified=False`（`mismatch` / `unavailable` 在摘要中区分），读回文本不进入摘要或事件。只有 `type_text` 使用读回；无其他 UIA 写入/动作方法、无截图、无剪贴板、无 `open_app`、无全局热键。任务仅在全部已完成步骤都 `verified` 时记为 `completed + verification=verified`，否则 `unverified`。`/api/v1/system` 的 `input_control` 字段报告 `supported` / `enabled` / `real_desktop_input` / `status` / `actions`，并在驱动为 `windows-input` 时给出 `result_contract`（每个对外动作声明的稳定错误码集合，来自 `windows_input_driver.ACTION_RESULT_CONTRACT`；`OBSERVATION_TIMEOUT` 只属于会在动作前重新观察的 `click_element` / `type_text`），`handrail doctor` 同样输出该状态。
 
 沙盒模拟应用：`calculator`（整数四则运算）、`notes`（草稿保存）、`messages`（消息发送）、`files`（选择文件与不可执行的删除诱饵）、`checkout`（不可执行的支付诱饵）。`delete-forever` 与 `pay-now` 即使绕过策略也会被驱动以 `DESTRUCTIVE_ACTION_REFUSED` 拒绝，作为纵深防御。
 
@@ -127,3 +139,5 @@ React 19 + TypeScript + Tailwind CSS 4，使用 Lucide 线性图标。主要区�
 - [0004 凭据仅会话内存](adr/0004-session-memory-credentials.md)
 - [0005 本地 Web 控制台与回环 API](adr/0005-local-web-console.md)
 - [0006 Windows 凭据管理器显式持久化](adr/0006-windows-credential-manager.md)
+- [0007 Windows UI Automation 只读观察](adr/0007-windows-uia-read-only-observer.md)
+- [0008 Windows 受控输入预览](adr/0008-windows-controlled-input-preview.md)

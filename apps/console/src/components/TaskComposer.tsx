@@ -87,7 +87,7 @@ export function TaskComposer({
         <div className="min-w-0">
           <div className="inline-flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-[0.24em] text-rail-700">
             <Sparkles className="size-3.5" aria-hidden="true" />
-            OpenHandrail · v0.2 Alpha Preview
+            OpenHandrail · v0.3 Alpha Preview
           </div>
           <h1 className="mt-4 max-w-[760px] text-[2rem] font-black leading-[1.12] tracking-[-0.045em] text-ink-950 min-[380px]:text-[2.35rem] sm:text-[3rem] xl:text-[2.95rem] min-[1380px]:text-[3.3rem] 2xl:text-[3.75rem]">
             <span className="block sm:whitespace-nowrap">把重复操作交给它，</span>
@@ -213,7 +213,7 @@ export function TaskComposer({
                     <Badge tone="green" dot>
                       已就绪
                     </Badge>
-                    <span>无需 API Key · 本地脚本 · 只连接沙盒驱动</span>
+                    <span>无需 API Key · 本地脚本 · 仅支持内置沙盒示例</span>
                   </>
                 ) : selectedProvider && selectedProvider.config.configured ? (
                   <>

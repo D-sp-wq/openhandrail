@@ -164,9 +164,18 @@ export function HistorySidebar({
           </span>
           <span className="size-2 rounded-full bg-rail-200 shadow-[0_0_0_4px_rgba(181,224,217,0.1)]" aria-hidden="true" />
         </div>
-        <p className="mt-2 text-xs font-bold text-paper-50">本机回环 · 沙盒驱动</p>
+        <p className="mt-2 text-xs font-bold text-paper-50">
+          本机回环 ·{" "}
+          {system?.driver.real_input
+            ? "受控输入已启用"
+            : system?.driver.id === "sandbox" || !system
+              ? "沙盒驱动"
+              : "只读观察驱动"}
+        </p>
         <p className="mt-1 text-[11px] leading-5 text-paper-200/55">
-          不读取真实屏幕、不注入键鼠；远程配对与原生输入仍在路线图。
+          {system?.driver.real_input
+            ? "真实键鼠输入仅作用于任务观察到的前台窗口；截图、语音与远程配对仍待实现。"
+            : "不读取真实屏幕、不注入键鼠；远程配对与原生输入仍在路线图。"}
         </p>
       </div>
 
@@ -182,7 +191,7 @@ export function HistorySidebar({
       </div>
 
       <div className="mt-3 flex items-center justify-between px-1 text-[10px] text-paper-200/40">
-        <span>v{system?.version ?? "0.2.0a1"} · Apache-2.0</span>
+        <span>v{system?.version ?? "0.3.0a4"} · Apache-2.0</span>
         <a
           href="https://github.com/D-sp-wq/openhandrail"
           target="_blank"

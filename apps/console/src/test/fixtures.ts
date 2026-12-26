@@ -2,7 +2,7 @@ import type { PlanStep, ProviderInfo, SystemInfo, Task, TaskEvent } from "../typ
 
 export const systemFixture: SystemInfo = {
   name: "OpenHandrail",
-  version: "0.2.0a1",
+  version: "0.3.0a4",
   runtime: "python",
   python: "3.12.6",
   platform: "windows",
@@ -22,6 +22,20 @@ export const systemFixture: SystemInfo = {
     windows_supported: true,
     real_desktop_input: false,
     status: "preview",
+  },
+  uia_observer: {
+    supported: true,
+    enabled: false,
+    real_desktop_input: false,
+    status: "preview",
+  },
+  input_control: {
+    supported: true,
+    enabled: false,
+    real_desktop_input: false,
+    status: "preview",
+    actions: ["click_element", "type_text", "press_key", "scroll", "wait"],
+    result_contract: {},
   },
   safety: {
     version: "2026.12.1",

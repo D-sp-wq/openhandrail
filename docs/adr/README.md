@@ -10,3 +10,5 @@
 | [0004](0004-session-memory-credentials.md) | v0.1 凭据只保留在服务进程内存，不伪造钥匙串持久化 | Superseded in part by 0006 |
 | [0005](0005-local-web-console.md) | 以本地 Web 控制台 + 回环 HTTP API 作为 v0.1 界面 | Accepted |
 | [0006](0006-windows-credential-manager.md) | Windows 凭据管理器显式持久化 API Key（opt-in），其他平台仍回退会话内存 | Accepted |
+| [0007](0007-windows-uia-read-only-observer.md) | Windows UI Automation 只读观察（preview）：`ctypes` 直调 COM、无控制模式、显式选择、深度/数量上限与密码脱敏 | Accepted |
+| [0008](0008-windows-controlled-input-preview.md) | Windows 受控输入预览（`windows-input`）：SendInput 白名单动作、显式选择、前台窗口/控件指纹/指针复核、密码字段拒绝、停止优先、`type_text` 的只读 ValuePattern 文本读回校验（其余动作无状态验证）、`ActionResult` 返回契约（`OBSERVATION_TIMEOUT` 仅属重观察动作） | Accepted |

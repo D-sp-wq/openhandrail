@@ -2,6 +2,213 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，并使用 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.0-alpha.4] - 2026-12-26
+
+预发布版本（Python 包版本 `0.3.0a4`）。`windows-input` 的 `type_text` 新增**只读 ValuePattern 文本读回校验**：动作前后各读一次当前焦点控件的文本，两值满足 `before + text == after` 时该步骤 `verified=True`，否则保持 `unverified` 并在摘要中区分“不一致”与“不可读回”。这是首个能把受控输入步骤标为 `verified` 的路径；其余动作仍无状态验证。默认驱动仍是确定性沙盒，受控输入仍需 `--driver windows-input` 显式启用。
+
+### 新增
+
+- 只读 ValuePattern 读回：`windows_uia.py` 新增 `read_focused_value(fingerprint, *, max_chars=4000, timeout=3.0)` 与纯函数 `is_expected_readback_target(info, fingerprint)`，经 `IUIAutomation.GetFocusedElement`（vtable 槽位 8）→ `IUIAutomationElement.GetCurrentPattern(10002)`（16）→ `IUIAutomationValuePattern.get_CurrentValue`（4，已对照 UIAutomationCore 类型库核对）读取**当前焦点控件**的文本；焦点控件指纹必须与目标一致且 `is_password=false`（密码字段即使指纹匹配也返回 `None`，不获取 ValuePattern），文本 ≤4000 字符，读取受 3 秒超时约束。从不调用 `SetValue`，任何失败/超时都返回 `None`。
+- `type_text` 读回判定：`windows_input.py` 新增纯函数 `value_readback_verdict(before, typed, after)` → `match` / `mismatch` / `unavailable`；`Win32InputBackend.read_value(fingerprint)` 暴露读回。驱动在聚焦点击并 `_settle` 后与发送完全部 UTF-16 单元后各读一次：`match` → `ActionResult(executed=True, verified=True)`；`mismatch` → `executed=True, verified=False`（“读回与预期不一致，未通过状态验证”）；`unavailable` → `executed=True, verified=False`（“未能通过 ValuePattern 读回控件文本…未做状态验证”）。读回文本只在内存中比较，不进入摘要、事件、任务记录或异常消息。首次不一致时在 `readback_wait`（默认 0.3 秒）内重读以等待 UI 线程处理按键。
+- 能力与任务级验证：`WindowsInputDriver.capabilities().verification` 由 `"none"` 改为 `"value_pattern"`；`ControlPlane._complete_success_locked` 对 `value_pattern` 驱动在**所有已完成步骤**都 `verified` 时把任务记为 `verified`，否则仍为 `unverified` 并附加“不视为已验证完成”（`semantic` 与 `none` 不变）。控制台环境页校验徽标显示“ValuePattern 文本读回（仅 type_text）”，受控输入启用文案与 `handrail doctor` 的 `input_control.note` 同步。
+- 测试：`tests/test_windows_input.py` 71 → 85 项（`ValueReadbackVerdictTests` 1 项、`ValueReadbackTests` 8 项、`InputDriverControlPlaneTests` 3 项、真实 Windows 集成 5 → 7 项）；`tests/test_windows_uia.py` 40 → 43 项（`ReadbackTargetTests` 3 项）；控制台新增 1 项校验徽标渲染测试（19 → 20 项）。
+- 文档：ADR 0008 追加“更新（v0.3.0-alpha.4）”节，ADR 0007 追加同一读回边界更新；`docs/security-model.md`、`docs/architecture.md`、`docs/roadmap.md`、`README.md`、`SECURITY.md` 同步。
+
+### 更改
+
+- 版本号更新为 `0.3.0a4`（npm 控制台为 `0.3.0-alpha.4`）。
+- `WindowsInputDriver` 新增 `readback_wait` 参数（默认 0.3 秒）；`capabilities().description` 与 `handrail doctor` 的 `input_control.note` 说明只读 ValuePattern 读回。
+- 任务级验证规则：驱动 `verification` 为 `value_pattern` 且全部已完成步骤 `verified` 时任务 `verification=verified`（此前 `windows-input` 任务恒为 `unverified`）。
+
+### 安全
+
+- 读回只调用只读 `ValuePattern.get_CurrentValue`，不调用 `SetValue`、`Invoke`、`SetFocus` 等写入/动作方法；密码字段结构性拒绝读取（目标为密码字段在点击前即 `PASSWORD_FIELD_BLOCKED`，焦点控件为密码字段时 `read_focused_value` 直接返回 `None`）。
+- 读回的控件文本只在本地参与比较，绝不写入摘要、事件、任务记录或异常消息（测试用哨兵值断言）；长度上限 4000 字符、3 秒超时，超限或超时按“不可读回”处理（`verified=False`）。
+- 判定采用严格的“已有文本末尾追加”相等：光标不在末尾、应用改写或丢弃按键时只会得到 `mismatch`（少验证），不会假验证；`click_element` / `press_key` / `scroll` / `wait` 不做任何读回，`verified` 恒为 `False`；混合计划任务仍为 `unverified`。
+
+### 已知限制
+
+- 只读 ValuePattern 读回只适用于暴露 ValuePattern 的控件（`document` 等可能没有）且只在焦点仍停留在目标控件、文本按末尾追加时得到 `verified=True`；不验证光标位置、格式化或应用语义。
+- 同 v0.3.0-alpha.3：`windows-input` 仅 Windows、单前台窗口、单次观察规划、无 `open_app`、无全局热键、未实测多屏/混合 DPI；跨帧稳定 ID 仍未实现。
+- 截图/OCR、剪贴板、macOS Accessibility、Linux AT-SPI、Tauri 安装包、语音、移动端、MCP/插件与远程配对仍未实现。
+
+### 验证范围
+
+- 本地环境：Windows、Python 3.12.6、Node.js 24.15.0。
+- `python -m pytest -q -rs`：189 passed, 10 skipped, 96 subtests passed（默认跳过：真实 Windows 凭据管理器 1、真实 UIA 观察 1、真实受控输入 7、非 Windows 降级路径 1）；`OPENHANDRAIL_TEST_OS_VAULT=1 OPENHANDRAIL_TEST_UIA=1 OPENHANDRAIL_TEST_INPUT=1` 时 198 passed, 1 skipped, 96 subtests passed（仅剩非 Windows 平台条件跳过）。`python -m unittest discover -s tests -q`：199 项 OK（skipped=10）；显式启用三者后 199 项 OK（skipped=1）。
+- `tests/test_windows_input.py`：默认 78 passed / 7 skipped（19 subtests passed）；`OPENHANDRAIL_TEST_INPUT=1` 时 85 passed（含 7 项真实 Windows 集成测试）。`tests/test_windows_uia.py`：默认 41 passed / 2 skipped；`OPENHANDRAIL_TEST_UIA=1` 时 42 passed / 1 skipped。
+- 真实窗口实测：空 EDIT 键入 `AB` → 读回一致 `verified=True`；继续键入 `C` → 以 `AB` 为 before 读回 `ABC` 一致；键入 `A\nB`（单行 EDIT 丢弃换行）→ 读回 `AB` ≠ `A\nB` → `verified=False`；聚焦密码框后 `read_focused_value` 返回 `None`。
+- `npm --prefix apps/console test`：6 个测试文件、20 项通过；`npm --prefix apps/console run build` 通过。
+- 未验证：ValuePattern 读回只在自建 Win32 窗口实测，未在记事本、浏览器、Office 等真实应用上验证；多屏、混合 DPI 未实测。
+
+## [0.3.0-alpha.3] - 2026-12-26
+
+预发布版本（Python 包版本 `0.3.0a3`）。补全 `windows-input` 的 `ActionResult` 返回契约：每个对外动作声明可能返回的稳定错误码集合，`OBSERVATION_TIMEOUT` 只属于会在动作前重新观察的 `click_element` / `type_text`；补齐驱动层与控制面的回归测试，并更新 ADR 0008。默认驱动仍是确定性沙盒，受控输入仍需 `--driver windows-input` 显式启用。
+
+### 新增
+
+- `ActionResult` 返回契约：`windows_input_driver.py` 新增模块级 `ACTION_RESULT_CONTRACT`（动作 → 错误码 `frozenset`，覆盖 `click_element`、`type_text`、`press_key`、`scroll`、`wait`）与 `CROSS_ACTION_REJECTIONS = {UNSUPPORTED_ACTION, UNSUPPORTED_PLATFORM}`（`open_app`、未知动作、非 Windows 宿主）。成功：`executed=True`、`error_code=None`、`verified=False`；失败：`executed=False`、非空摘要（部分送达写明已发送 `k/N` 个 UTF-16 单元）与契约内错误码。`OBSERVATION_TIMEOUT` 只由 `click_element` / `type_text` 声明；`press_key` / `scroll` / `wait` 不做 UIA 重观察，不声明也不会返回它。
+- 系统信息：`ControlPlane.system_info()["input_control"]["result_contract"]` 仅在驱动为 `windows-input` 时输出 `{动作: 排序后的错误码列表}`，其他驱动为 `{}`；控制台 `SystemInfo.input_control.result_contract` 类型与测试夹具同步。
+- 测试：`tests/test_windows_input.py` 62 → 71 项。新增 `ActionResultContractTests` 5 项（契约覆盖全部对外动作、`OBSERVATION_TIMEOUT` 仅属 `click_element`/`type_text`、成功与跨动作拒绝形态、`click_element`/`type_text` 的观察超时失败与声明一致、`press_key`/`scroll`/`wait` 不触发观察超时）与 `InputDriverControlPlaneTests` 4 项（第 1 步重观察超时以 `OBSERVATION_TIMEOUT` 零输入失败且任务/步骤/事件/`step_seq` 审计一致；第 2 步超时保留第 1 步 `done + unverified` 且只发生首次点击；初始观察超时以 `UIA_TIMEOUT` 在规划前失败，`plan == []`、`step_seq=None`、无 `action.started`；非 `windows-input`（沙盒）驱动的 `input_control.enabled=false`、`actions=[]`、`result_contract={}`）。多步计划用例补充断言 `result_contract` 的键集合等于 `set(ACTIONS)`。
+- 文档：ADR 0008 追加“更新（v0.3.0-alpha.3）”节（逐动作错误码表、`OBSERVATION_TIMEOUT` 归属、`result_contract` 字段、任务级失败语义、用例数）；`docs/security-model.md`、`docs/architecture.md`、`docs/roadmap.md`、`README.md` 同步。
+
+### 更改
+
+- 版本号更新为 `0.3.0a3`（npm 控制台为 `0.3.0-alpha.3`）。
+
+### 安全
+
+- 驱动的失败结果有可枚举、可核对的契约：每个对外动作的失败只会返回声明过的稳定错误码；`OBSERVATION_TIMEOUT` 明确限定在会重新观察的元素目标动作，不会把无需观察的按键、滚动或等待误报为观察超时；重观察超时的任务级失败不留下 `running` 步骤，并保留此前已完成步骤的 `unverified` 审计。
+
+### 已知限制
+
+- 同 v0.3.0-alpha.2：`windows-input` 仅 Windows、单前台窗口、单次观察规划、无 `open_app`、无输入后状态验证、无全局热键、未实测多屏/混合 DPI；`ValuePattern` 文本读回与跨帧稳定 ID 仍未实现。
+- 截图/OCR、剪贴板、macOS Accessibility、Linux AT-SPI、Tauri 安装包、语音、移动端、MCP/插件与远程配对仍未实现。
+
+### 验证范围
+
+- 本地环境：Windows、Python 3.12.6、Node.js 24.15.0。
+- `python -m pytest -q -rs`：174 passed, 8 skipped, 96 subtests passed（默认跳过：真实 Windows 凭据管理器 1、真实 UIA 观察 1、真实受控输入 5、非 Windows 降级路径 1）；`OPENHANDRAIL_TEST_OS_VAULT=1 OPENHANDRAIL_TEST_UIA=1 OPENHANDRAIL_TEST_INPUT=1` 时 181 passed, 1 skipped, 96 subtests passed（仅剩非 Windows 平台条件跳过）。`python -m unittest discover -s tests -q`：182 项 OK（skipped=8）；显式启用三者后 182 项 OK（skipped=1）。
+- `tests/test_windows_input.py`：默认 66 passed / 5 skipped（19 subtests passed）；`OPENHANDRAIL_TEST_INPUT=1` 时 71 passed（含 5 项真实 Windows 集成测试）。
+- `npm --prefix apps/console test`：6 个测试文件、19 项通过；`npm --prefix apps/console run build` 通过。
+- 未验证：观察超时路径仍未在“真正挂起的应用”上实测（用阻塞函数与假后端验证）；更多真实应用、多屏、混合 DPI 未实测。
+
+## [0.3.0-alpha.2] - 2026-12-26
+
+预发布版本（Python 包版本 `0.3.0a2`）。在 v0.3.0-alpha.1 的 Windows 只读观察与受控输入预览之上：UIA 观察新增只读 `Enabled` / `Offscreen` 属性与 **单次观察超时保护**；`windows-input` 在点击/输入前拒绝禁用或离屏控件，动作前重观察超时时零输入失败。默认驱动仍是确定性沙盒，受控输入仍需 `--driver windows-input` 显式启用。
+
+### 新增
+
+- UIA 只读属性：`windows_uia.py` 新增 `_ELEM_GET_CURRENT_IS_ENABLED`（vtable 槽位 28）与 `_ELEM_GET_CURRENT_IS_OFFSCREEN`（38），经 UIAutomationCore 类型库核对；`sanitize_element` 输出新增布尔字段 `enabled`、`offscreen`（读取失败时 `enabled` 默认 `true`、`offscreen` 默认 `false`，不因瞬时读取错误隐藏控件）。仍不调用任何 UIA 控制模式、不读 `ValuePattern`。
+- 超时保护：新增纯函数 `run_with_timeout(fn, timeout)` 与 `DEFAULT_OBSERVE_TIMEOUT = 3.0`；`observe_foreground(..., timeout=3.0)` 在守护线程执行读取，超时抛 `UiaError("UIA_TIMEOUT")`。`WindowsUiaObserverDriver(timeout=...)` 将其映射为 `AppError(UIA_TIMEOUT, status=503)`；`windows-input` 动作前重新观察超时映射为 `OBSERVATION_TIMEOUT`（未发送任何输入）。被放弃的守护线程在目标响应后自行退出（跨进程 COM 调用无法协作取消）。
+- `windows-input` 的可用性拒绝：`ensure_actionable(element)` —— `offscreen=true` → `ELEMENT_OFFSCREEN`，`enabled=false` → `ELEMENT_DISABLED`；点击与文本输入前都会检查（不点击、不发送任何输入）。`Win32InputBackend(observe_timeout=...)` 与 `WindowsInputDriver(observe_timeout=...)` 可配置重观察超时。
+- 测试：`tests/test_windows_uia.py` 33 → 40 项（新增 `RunWithTimeoutTests` 5 项、`enabled`/`offscreen` 清洗 1 项、`UIA_TIMEOUT` → 503 与超时透传 2 项）；`tests/test_windows_input.py` 57 → 62 项（新增 5 项：`ensure_actionable` 纯函数、禁用/离屏标志的 click 拒绝且零调用、禁用输入框的 type_text 拒绝、动作前重观察超时 → `OBSERVATION_TIMEOUT`；真实窗口集成测试增至 5 项：`tests/win32_input_fixture.py` 增加 `WS_DISABLED` 按钮，真实验证 UIA 报告 `enabled=false` 且点击被 `ELEMENT_DISABLED` 拒绝，观测元素均带布尔 `enabled`/`offscreen`）。
+- 文档：ADR 0007/0008 追加 v0.3.0-alpha.2 更新说明；`docs/security-model.md`、`docs/architecture.md`、`docs/roadmap.md`、`README.md` 同步。
+
+### 更改
+
+- 版本号更新为 `0.3.0a2`（npm 控制台为 `0.3.0-alpha.2`）。
+- `WindowsUiaObserverDriver` / `WindowsInputDriver` 新增 `timeout` / `observe_timeout` 参数（默认 3.0 秒）；驱动能力描述更新为包含 Enabled/Offscreen 与超时上限。
+
+### 安全
+
+- 禁用或离屏控件在输入前被驱动层拒绝（`ELEMENT_DISABLED` / `ELEMENT_OFFSCREEN`），与前台窗口复核、指纹匹配、指针回读、密码字段拒绝共同构成纵深防御。
+- 目标应用挂起时，初始观察与动作前重新观察都有 3 秒超时（`UIA_TIMEOUT` / `OBSERVATION_TIMEOUT`），不再无限阻塞；超时后零输入、任务诚实失败。残余：被放弃的守护线程可能仍在后台阻塞直至目标响应（不参与后续流程）。
+- 仍不读取 `ValuePattern` 文本；输入后状态验证仍为 `unverified`，不宣称已验证。
+
+### 已知限制
+
+- `windows-input` 仅 Windows、单前台窗口、单次观察规划、无 `open_app`、无输入后状态验证、无全局热键、未实测多屏/混合 DPI；`ValuePattern` 文本读回与跨帧稳定 ID 仍未实现。
+- 截图/OCR、剪贴板、macOS Accessibility、Linux AT-SPI、Tauri 安装包、语音、移动端、MCP/插件与远程配对仍未实现。
+
+### 验证范围
+
+- 本地环境：Windows、Python 3.12.6、Node.js 24.15.0。
+- `python -m pytest -q -rs`：165 passed, 8 skipped（默认跳过：真实 Windows 凭据管理器 1、真实 UIA 观察 1、真实受控输入 5、非 Windows 降级路径 1）；`OPENHANDRAIL_TEST_OS_VAULT=1 OPENHANDRAIL_TEST_UIA=1 OPENHANDRAIL_TEST_INPUT=1` 时 172 passed, 1 skipped（仅剩非 Windows 平台条件跳过）。`python -m unittest discover -s tests -q`：173 项 OK（skipped=8），显式启用后 173 项 OK（skipped=1）。
+- `tests/test_windows_input.py`：默认 57 passed / 5 skipped；`OPENHANDRAIL_TEST_INPUT=1` 时 62 passed（含 5 项真实 Windows 集成测试）。`tests/test_windows_uia.py`：默认 38 passed / 2 skipped；`OPENHANDRAIL_TEST_UIA=1` 时 39 passed / 1 skipped。
+- 真实窗口实测（Windows）：`observe_foreground(timeout=3.0)` 对当前前台窗口约 67 ms 返回 10 个控件（含 1 个 `offscreen=true`）；自建原生窗口的禁用按钮被 UIA 报 `enabled=false` 并被 `ELEMENT_DISABLED` 拒绝。
+- `npm --prefix apps/console test`：6 个测试文件、19 项通过；`npm --prefix apps/console run build` 通过。
+- 未验证：超时路径未在“真正挂起的应用”上实测（用阻塞函数单测验证 `run_with_timeout` 行为）；更多真实应用、多屏、混合 DPI 未实测。
+
+## [0.3.0-alpha.1] - 2026-12-26
+
+预发布版本（Python 包版本 `0.3.0a1`）。**默认驱动仍是确定性沙盒，不读取也不控制真实桌面**；新增 **Windows 受控输入预览**（`--driver windows-input`，显式启用、默认关闭），并附 v0.3 准入条件要求的安全评审记录（[ADR 0008](docs/adr/0008-windows-controlled-input-preview.md)）。
+
+### 新增
+
+- `windows-input` 受控输入预览驱动（`src/handrail/drivers/windows_input.py`、`windows_input_driver.py`）：
+  - 标准库 `ctypes` 调 `user32.SendInput` 注入 Unicode 字符（`KEYEVENTF_UNICODE`，按 UTF-16 代码单元）、白名单虚拟键（与 `ALLOWED_KEYS` 一致，方向键带 `EXTENDEDKEY`）、鼠标左键与滚轮/横向滚轮；`SetCursorPos` 移动后 `GetCursorPos` 回读校验（偏差 >1px → `CURSOR_TARGET_MISMATCH`，不点击）；尽力声明 Per-Monitor V2 DPI 感知；仅接受中心在主屏内的控件（`ELEMENT_OFFSCREEN`）。不引入运行时依赖。[ADR 0008](docs/adr/0008-windows-controlled-input-preview.md)。
+  - 动作面：只支持 `click_element`、`type_text`、`press_key`、`scroll`、`wait`；`open_app` → `UNSUPPORTED_ACTION`；未成功观察过 → `OBSERVATION_REQUIRED`；无截图、无剪贴板、无 UIA 控制模式。
+  - 逐步复核：每个原子输入事件前先检查 `cancel_event`，再重新读取前台窗口（`hwnd` 与 `pid` 与观察一致且未最小化，否则 `TARGET_WINDOW_CHANGED` / `TARGET_WINDOW_MINIMIZED`）；点击/输入前重新做只读 UIA 观察，用 `(role, name, automation_id)` 指纹解析 `uia-<n>`（同 ID 同指纹，或指纹唯一匹配；否则 `ELEMENT_CHANGED` / `ELEMENT_AMBIGUOUS`）。
+  - 隐私与可编辑性：`type_text` 仅限 `role ∈ {edit, document}`（`ELEMENT_NOT_EDITABLE`），目标 `is_password=true` 时直接 `PASSWORD_FIELD_BLOCKED`（不点击、不发送、摘要不含文本）；先用一次经校验的点击聚焦控件，再逐 UTF-16 单元发送；孤立代理项在点击前 `INVALID_TEXT`。
+  - 诚实结果：驱动 `verification="none"`、所有 `ActionResult.verified=False`，运行时以 `completed + verification=unverified` 结束并附加“不视为已验证完成”；停止、前台切换、`SendInput` 拒绝时返回 `executed=False` 与稳定错误码，并在摘要写明已发送 `k/N` 个 UTF-16 单元（部分送达不掩饰）。
+  - 默认 `type_delay=4ms`、`settle_delay=60ms`；无全局紧急热键（Stop 仅来自本地控制台 / 回环 API）。
+- CLI 与系统信息：`handrail serve --driver sandbox|windows-probe|windows-uia|windows-input`（默认 `sandbox`；后三者仅 Windows，不可用时退出码 2，不静默回退）；`handrail doctor` 与 `/api/v1/system` 新增 `input_control`（`supported` / `enabled` / `real_desktop_input` / `status` / `actions`）；`uia_observer.enabled` 在 `windows-uia` 与 `windows-input` 下均为 `true`；`release_channel` 为 `v0.3-alpha`。
+- 控制台环境页：新增“Windows 受控输入（SendInput，preview）”状态行（可用性、当前驱动是否已启用），更新已知缺口与版本标签（v0.3 Alpha Preview）；`SystemInfo.input_control` 类型与测试夹具同步，新增 1 项启用态渲染测试。
+- 测试：`tests/test_windows_input.py`（57 项）与 `tests/win32_input_fixture.py`：
+  - 纯函数：元素指纹解析（同 ID 同指纹、ID 偏移唯一匹配、改名拒绝、重复歧义、快照缺失）、边界中心/离屏拒绝（含布尔/字符串坐标）、前台比较（换窗口/换进程/最小化/未绑定）、UTF-16 编码（BMP、代理对、孤立代理项）、键位表与 `ALLOWED_KEYS` 完全一致、滚动方向/格数映射与窗口中心计算。
+  - 驱动（假后端）：`open_app` / `OBSERVATION_REQUIRED` / `wait` 停止语义、点击前的重新观察与指针回读、`TARGET_WINDOW_CHANGED` / `TARGET_WINDOW_MINIMIZED` / `ELEMENT_CHANGED` / `ELEMENT_AMBIGUOUS` / `ELEMENT_OFFSCREEN` / `CURSOR_TARGET_MISMATCH` / `OBSERVATION_FAILED` 均不调用任何输入原语；`PASSWORD_FIELD_BLOCKED` 零输入且摘要不含文本；`ELEMENT_NOT_EDITABLE`；`INVALID_TEXT`；逐字符停止（已发送 1/3、仅 1 个单元送达）、中途前台切换中止、`SendInput` 拒绝的部分送达说明；按键扩展标志；滚轮逐刻度与 `WINDOW_RECT_UNAVAILABLE`。
+  - `ControlPlane` 集成（假后端）：多步计划执行后任务与步骤均为 `unverified`；密码字段计划 `PASSWORD_FIELD_BLOCKED` 且零输入；硬性禁止点击在策略层 `POLICY_PROHIBITED`、永不到达驱动；外部副作用点击等待一次性审批（批准前零输入，批准后只点击一次）；输入中 `stop_task` → 任务 `stopped`、步骤 `STOPPED`、摘要写明已发送 1/5；含 `open_app` 的计划诚实失败；`system_info.input_control` 启用态。
+  - 真实 Windows 集成测试（`OPENHANDRAIL_TEST_INPUT=1`，默认跳过）：自建原生 Win32 窗口（EDIT、密码 EDIT、BUTTON）作为前台窗口，真实 `SendInput` 键入 `Hello 世界 123` 并用 `WM_GETTEXT` 读回一致、`BACKSPACE` 删除末字符、点击按钮命中一次、密码字段拒绝且文本为空、滚动被接受、400 字符输入中途取消在 0.5s 内返回且取消后至多多送 1 个字符。
+- 文档：新增 [ADR 0008](docs/adr/0008-windows-controlled-input-preview.md)（决策、威胁模型与权限、红队用例、实测、支持矩阵）；更新 `docs/security-model.md`（第 10 节）、`docs/architecture.md`、`docs/roadmap.md`、`README.md`、`SECURITY.md`、`CONTRIBUTING.md`（`OPENHANDRAIL_TEST_INPUT=1` 命令）与 CI 注释。
+
+### 更改
+
+- 版本号更新为 `0.3.0a1`（npm 控制台为 `0.3.0-alpha.1`）；`release_channel` 为 `v0.3-alpha`；控制台状态标签改为 v0.3 Alpha Preview。
+- `ControlPlane.system_info()`：`uia_observer.enabled` 改为在 `windows-uia` 或 `windows-input` 驱动下为 true；新增 `input_control` 字段块。
+- `handrail doctor` 文本输出新增“Windows 受控输入：可用（preview；… 显式启用；默认关闭）”。
+
+### 安全
+
+- 受控输入默认关闭，仅 `--driver windows-input` 显式启用；复用全部服务端 `SafetyPolicy`（白名单、硬性禁止不可审批绕过、外部副作用逐次审批、审批哈希绑定），驱动层再叠加前台窗口复核、控件指纹唯一匹配、指针回读、密码字段拒绝与逐字符停止检查作为纵深防御。
+- 安全评审记录（威胁模型、权限申请、红队用例、失败冻结/停止延迟测量、支持矩阵）见 [ADR 0008](docs/adr/0008-windows-controlled-input-preview.md)；残余风险写入 [docs/security-model.md](docs/security-model.md) 第 10 节：无输入后语义验证（恒 `unverified`）、UIA 重观察无超时保护、无全局紧急热键、仅主屏/单窗口、混合 DPI 与多屏未实测、键入文本进入本地 SQLite 任务记录。
+- 本机实测（Windows 11 / Python 3.12.6）：真实窗口键入与读回一致、密码字段零输入、取消延迟 6 次采样 2.0–3.9 ms 且取消后 0 个额外字符。
+
+### 已知限制
+
+- `windows-input` 仅 Windows；只支持单个前台窗口与单次观察规划（不能先开应用再操作新窗口，无 `open_app`）；无输入后状态读取、无跨帧稳定元素 ID、无超时/挂起保护、无全局热键；状态验证恒为 `unverified`。
+- 截图/OCR、剪贴板、macOS Accessibility、Linux AT-SPI、Tauri 安装包、语音、移动端、MCP/插件与远程认证配对仍未实现。
+- 商业 Provider 适配器仍未实网验证；当前仅文本结构化规划，不支持图像输入/流式输出。
+
+### 验证范围
+
+- 本地环境：Windows、Python 3.12.6、Node.js 24.15.0。
+- `python -m pytest -q -rs`：154 passed, 7 skipped（默认跳过：真实 Windows 凭据管理器 1、真实 UIA 观察 1、真实受控输入 4、非 Windows 降级路径 1）；`OPENHANDRAIL_TEST_OS_VAULT=1 OPENHANDRAIL_TEST_UIA=1 OPENHANDRAIL_TEST_INPUT=1` 时 160 passed, 1 skipped（仅剩非 Windows 平台条件跳过）。`python -m unittest discover -s tests -q`：161 项 OK（skipped=7），显式启用后 161 项 OK（skipped=1）。
+- `tests/test_windows_input.py`：默认 53 passed / 4 skipped；`OPENHANDRAIL_TEST_INPUT=1` 时 57 passed（含 4 项真实 Windows 集成测试）。
+- `npm --prefix apps/console test`：6 个测试文件、19 项通过；`npm --prefix apps/console run build` 通过。
+- CLI 冒烟（子进程 `python -m handrail serve --driver windows-input`）：`/api/v1/system` 报告 `driver.id=windows-input`、`real_input=true`、`input_control.enabled=true`；`dry_run` 任务基于真实前台窗口完成规划（`verification=dry_run`，不执行任何输入）。
+- 未验证：macOS/Linux 上的 `windows-input` 拒绝路径仅由单测覆盖；更多真实应用（记事本、资源管理器、浏览器、Office）、多屏、混合 DPI 缩放与输入法合成未实测。
+
+## [0.2.0-alpha.2] - 2026-12-26
+
+预发布版本（Python 包版本 `0.2.0a2`）。**默认驱动仍是确定性沙盒，不读取也不控制真实桌面**；新增 **Windows UI Automation 只读观察预览**（默认关闭，需显式 `--driver windows-uia`）。
+
+### 新增
+
+- `windows-uia` 只读观察驱动（`src/handrail/drivers/windows_uia.py`、`windows_uia_driver.py`）：
+  - 用 Python 标准库 `ctypes` 直接调用 `UIAutomationCore` 的 `IUIAutomation` 与 Control View TreeWalker（`ElementFromHandle`，失败回退 `GetRootElement`），不引入 `comtypes` / `pywinauto` / `uiautomation` 等运行时依赖。[ADR 0007](docs/adr/0007-windows-uia-read-only-observer.md)。
+  - 只读取 `CurrentControlType`、`CurrentName`、`CurrentAutomationId`、`CurrentBoundingRectangle`、`CurrentIsPassword`；不调用任何 UIA 控制模式（无 Invoke / SetValue / SetFocus / Selection / Scroll），不截图、不注入键鼠、不修改窗口。
+  - 隐私与上限：`IsPassword=true` 的名称替换为 `••••••`；名称 ≤160 字符、AutomationId ≤64 字符；默认最大深度 10（上限 12）、最多 80 个控件（上限 200），截断时 `truncated=true`；无名称容器控件（`group` / `pane` / `custom` / `title_bar`）不进入模型上下文；输出元素按先序编号 `uia-0..uia-N`（仅当前帧有效）。
+  - `WindowsUiaObserverDriver`：`real_input=false`、`perception=("uia_control_tree", "foreground_window_metadata", "display_metrics")`、`actions=()`、`verification="none"`、`experimental=true`；`execute` 一律抛出 `DRIVER_READ_ONLY`。观测包含窗口标题/进程名/PID、屏幕尺寸与控件列表；窗口标题与控件名称进入 `untrusted_content` 并继续经过提示词注入扫描。
+- CLI：`handrail serve --driver sandbox|windows-probe|windows-uia`（默认 `sandbox`）；驱动名无效或所选驱动在当前平台不可用时打印错误并以退出码 2 结束，不静默回退。`handrail doctor` 新增 `uia_observer`（`supported` / `real_input` / `status` / `note`）并打印 Windows UIA 只读观察状态。
+- `/api/v1/system` 新增 `uia_observer`：`supported`、`enabled`（当前驱动是否为 `windows-uia`）、`real_desktop_input: false`、`status`（`preview` / `unavailable`）。
+- 控制台环境页：新增 Windows UI Automation 只读观察状态（是否可用、当前驱动是否已启用），并更新已知缺口列表；`SystemInfo` 类型与测试夹具同步。
+- 测试：新增 `tests/test_windows_uia.py`（33 项）：
+  - 纯函数：密码脱敏（不泄露原名称长度、非密码字段不受影响）、长度与边界校验、无名称容器过滤（且不占用节点配额）、单帧 ID、文本摘要截断；假控件树遍历的先序顺序、深度/数量截断、边界子节点探测与 COM 句柄恰好释放一次。
+  - 脱敏管线：`walk_tree → shape_elements → screen_summary` 全链路不含密码原文，仅输出 `••••••`。
+  - 深度与数量上限：超过深度上限的节点不进入结果但句柄仍被释放；恰好达到数量上限不误标 `truncated`；驱动对 `max_depth`（1–12）与 `max_elements`（1–200）的钳制及透传。
+  - 驱动观测层（桩替身，全平台可跑）：`truncated` 与 `element_count` 透传、窗口/屏幕信息组包、`UiaError` → `AppError`（`UIA_UNAVAILABLE` → 503、其他 → 400）映射。
+  - 驱动与运行时：`actions=()`、`DRIVER_READ_ONLY`；`ControlPlane` 下只读驱动 `dry_run` 可基于观测规划、`act` 以 `DRIVER_READ_ONLY` 失败且运行中步骤标记 `failed`（含步骤 `error_code`/`result_summary` 与 `task.failed` 事件的 `step_seq`）；第 2 步抛错时只把第 2 步标 `failed`、已完成第 1 步保留 `done + verified`、后续步骤保持 `pending` 且无 `running` 残留；非 `AppError` 崩溃也标步骤 `failed`（`INTERNAL_ERROR`）；`system_info.uia_observer` 默认 `enabled=false`。
+  - 平台/CLI：非 Windows 下 `build_driver("windows-uia")` 报错；`doctor` 输出 `uia_observer` 预览状态。
+  - 默认跳过的真实 UIA 集成测试（`OPENHANDRAIL_TEST_UIA=1`，读取当前前台窗口控件树并校验结构、上限与脱敏）。
+
+### 更改
+
+- 版本号更新为 `0.2.0a2`（npm 控制台为 `0.2.0-alpha.2`）；`release_channel` 仍为 `v0.2-alpha`。
+- `ControlPlane._fail_if_active`：当驱动或 Provider 抛出 `AppError`（例如只读驱动的 `DRIVER_READ_ONLY`）时，把正在运行的步骤一并标记为 `failed` 并记录错误码，修复“任务已失败但步骤仍停留在 `running`”的审计不一致。
+- `handrail serve` 启动输出改为显示当前驱动名称与真实输入是否开启。
+- 开发期测试依赖与命令：`pyproject.toml` 的 `[project.optional-dependencies].dev` 加入 `pytest>=8`，并新增 `[tool.pytest.ini_options]`（`testpaths = ["tests"]`、`pythonpath = ["src"]`），安装 `.[dev]` 后可在仓库根目录直接运行 `python -m pytest -q -rs`；运行时依赖仍为空。`.github/workflows/ci.yml` 的 Python 任务改为 `python -m pip install -e ".[dev]"` 后依次运行 `python -m pytest -q -rs` 与 `python -m unittest discover -s tests -q`；README、CONTRIBUTING、架构文档记录 pytest/unittest 命令与需要显式启用的集成测试环境变量。
+
+### 安全
+
+- 新的只读驱动默认不启用；`actions=()`，`execute` 直接拒绝；测试验证 `dry_run` 与 `act` 都不会调用任何真实输入。
+- 读取仅限 UIA 属性，不调用控制模式；密码字段名称被屏蔽；单次观测最多 80 个控件、深度 10；窗口标题与控件名称仍作为不可信文本做提示注入扫描。
+- 已知残余风险写入 [docs/security-model.md](docs/security-model.md)：UIA 跨进程调用在目标应用挂起时可能阻塞（尚无超时/取消保护）；前台窗口内容（含地址栏、文档标题等）会进入观测并随计划请求发送给所选 Provider；Chromium 系应用需开启可访问性才暴露完整树。
+
+### 已知限制
+
+- `windows-uia` 仅 Windows 可用；无交互桌面会话/CI 上不可用；不读取 `ValuePattern` 文本与 `Enabled` / `Offscreen` 等属性；元素 ID 不跨帧稳定，尚不能用于真实点击。
+- 真实截图/OCR、macOS AX、Linux AT-SPI、真实键鼠输入、Tauri 安装包、语音、移动端、MCP/插件与远程认证配对仍未实现。
+- 商业 Provider 适配器仍未实网验证；当前仅文本结构化规划，不支持图像输入/流式输出。
+
+### 验证范围
+
+- 本地环境：Windows、Python 3.12.6、Node.js 24.15.0。
+- `PYTHONPATH=src python -m unittest discover -s tests`：104 项中 101 项通过、3 项默认跳过（真实 Windows 凭据管理器、真实 UIA 观察、非 Windows 降级路径）；`OPENHANDRAIL_TEST_UIA=1` 单独运行真实 UIA 观察集成测试通过（读取 Edge 前台窗口，深度 10 时约 70–90ms 返回 36–37 个控件）。
+- `python -m pytest tests -q -rs`（安装 `.[dev]` 后，无需手工设置 `PYTHONPATH`）：101 passed, 3 skipped；`OPENHANDRAIL_TEST_UIA=1` 时为 32 passed / 1 skipped（`tests/test_windows_uia.py`）；`OPENHANDRAIL_TEST_UIA=1 OPENHANDRAIL_TEST_OS_VAULT=1` 时全量为 103 passed, 1 skipped（仅剩非 Windows 平台条件跳过）。
+- `npm --prefix apps/console test`：6 个测试文件、18 项通过；`npm --prefix apps/console run build` 通过。
+- 未验证 macOS/Linux 平台上的 `windows-uia` 拒绝路径（由单元测试按平台跳过逻辑覆盖）、更多真实应用（记事本、资源管理器、Office）的 UIA 树质量与挂起场景。
+
 ## [0.2.0-alpha.1] - 2026-12-26
 
 预发布版本（Python 包版本 `0.2.0a1`）。**仍只运行确定性沙盒驱动，不读取也不控制真实桌面**；新增 Windows 系统凭据库的显式可选持久化。

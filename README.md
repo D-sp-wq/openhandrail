@@ -1,23 +1,23 @@
 # OpenHandrail
 
-**先过护栏，再动桌面。** OpenHandrail 是一个安全优先、模型中立的开源桌面智能体（Computer-Use Agent）基础项目。v0.1 把“动作不越权、审批不可绕过、结果可验证、过程可审计”做成可运行、可测试的本地控制面与控制台；v0.2 Alpha 在 Windows 上补齐了显式可选的系统凭据库持久化。真实桌面驱动、语音与跨平台安装包按[路线图](docs/roadmap.md)推进。
+**先过护栏，再动桌面。** OpenHandrail 是一个安全优先、模型中立的开源桌面智能体（Computer-Use Agent）基础项目。v0.1 把“动作不越权、审批不可绕过、结果可验证、过程可审计”做成可运行、可测试的本地控制面与控制台；v0.2 Alpha 在 Windows 上补齐了显式可选的系统凭据库持久化与 UI Automation 只读观察预览；v0.3 Alpha 进一步交付默认关闭、显式启用的 **Windows 受控输入预览**（SendInput 点击/输入/按键/滚动）。截图感知、语音与跨平台安装包按[路线图](docs/roadmap.md)推进。
 
 [![CI](https://github.com/D-sp-wq/openhandrail/actions/workflows/ci.yml/badge.svg)](https://github.com/D-sp-wq/openhandrail/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Status](https://img.shields.io/badge/status-v0.2%20alpha%20preview-orange.svg)](CHANGELOG.md)
+[![Status](https://img.shields.io/badge/status-v0.3%20alpha%20preview-orange.svg)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-> **v0.2.0-alpha.1 预发布版（2026-12-26）**：当前仍只运行确定性沙盒驱动，**不会读取或控制真实桌面**。Windows 上新增显式可选的 Windows 凭据管理器持久化；尚未实现：截图/OCR/Accessibility 感知、真实鼠标键盘驱动、Tauri 安装包、macOS/Linux 系统凭据库适配器、语音输入/输出、移动端 App、MCP / 插件生态、远程配对与多用户认证。下文只描述已经存在的功能。
+> **v0.3.0-alpha.4 预发布版（2026-12-26）**：默认仍只运行确定性沙盒驱动，**不会读取或控制真实桌面**。Windows 上已有：显式可选的 Windows 凭据管理器持久化；需显式选择（`handrail serve --driver windows-uia`）的 UI Automation 只读观察预览；以及需显式选择（`handrail serve --driver windows-input`）的**受控输入预览**（SendInput 点击/输入/按键/滚动/等待，默认关闭；每个输入事件前复核前台窗口与控件指纹，密码字段拒绝输入）。v0.3.0-alpha.2 追加：UIA 只读观察读取 `Enabled`/`Offscreen` 并有单次 3 秒超时保护；受控输入在输入前拒绝 `enabled=false`/`offscreen=true` 的控件。v0.3.0-alpha.3 追加：`windows-input` 的 `ActionResult` 返回契约（`ACTION_RESULT_CONTRACT`，`OBSERVATION_TIMEOUT` 只属于会重新观察的 `click_element`/`type_text`）与对应回归测试。v0.3.0-alpha.4 追加：`type_text` 的只读 ValuePattern 文本读回校验（读回与 `before + text` 一致才 `verified=True`，其余动作、不可读回或不一致时仍为 `unverified`）。尚未实现：截图/OCR、剪贴板、macOS Accessibility、Linux AT-SPI、跨应用多步、语音输入/输出、Tauri 安装包、macOS/Linux 系统凭据库适配器、移动端 App、MCP / 插件生态、远程配对与多用户认证。下文只描述已经存在的功能。
 
 ![OpenHandrail 控制台首页](docs/assets/console-home.png)
 
 ## 现在能做什么
 
-| 能力 | v0.2 Alpha 实际状态 |
+| 能力 | v0.3 Alpha 实际状态 |
 | --- | --- |
 | 本地控制面 + Web 控制台 | Python 本地 HTTP 服务 + React 19 / TypeScript / Tailwind CSS 4 控制台；仅绑定 `127.0.0.1`，无常驻后台服务或安装包 |
 | 确定性沙盒驱动 | 计算器、便签、消息、文件、结账 5 个模拟应用；有真实内存状态变化，可验证动作结果；**不接触真实桌面** |
-| Agent 循环 | 观察 → 规划 → 服务端策略判定 → （必要时）逐次审批 → 执行 → 状态复核；支持多步计划（最多 8 步） |
+| Agent 循环 | 观察 → 规划 → 服务端策略判定 → （必要时）逐次审批 → 执行 → 状态复核；支持多步计划（最多 8 步）。沙盒有语义状态复核；Windows 受控输入预览仅 `type_text` 有只读 ValuePattern 文本读回校验，其余动作无状态验证（结果标为 `unverified`） |
 | 动作白名单 | 只有 6 类结构化动作：`open_app`、`click_element`、`type_text`、`press_key`、`scroll`、`wait`；不接受坐标、脚本、Shell 或任意新字段 |
 | 安全策略 | 服务端重新计算风险；禁止支付/资金、删除/格式化、凭据/账号安全设置类动作，**审批也无法绕过**；外部副作用与终端提交类动作逐次审批 |
 | 审批与停止 | 审批绑定任务 + 步骤 + 规范化动作哈希，一次性、默认 120 秒过期（可配置 30–600 秒）；审批后重新校验；Stop 立即生效并清空待审批 |
@@ -26,12 +26,14 @@
 | 审计记录 | SQLite 保存任务、步骤、审批和事件；可按任务导出 JSON；重启时把中断任务标记失败且**不重放动作** |
 | 模型 Provider | 内置演示脚本，以及 OpenAI、Anthropic Claude、Google Gemini、DeepSeek、OpenAI-compatible（Ollama / LM Studio / vLLM）适配器；当前仅文本结构化规划 |
 | 系统凭据库（Windows） | Windows 上 `handrail serve` 自动检测 Windows 凭据管理器；只在保存配置时显式勾选“记住密钥”才写入当前 Windows 用户凭据库，默认仍是进程内存；清除密钥会同时删除持久条目；模型 ID/Base URL 作为非敏感配置存入 SQLite（不含 Key）；macOS/Linux 仍为会话内存 |
-| 环境自检 | `handrail doctor` 输出驱动、控制台、数据目录、网络边界与凭据状态，不联网、不截屏 |
+| 环境自检 | `handrail doctor` 输出驱动、控制台、数据目录、网络边界、凭据状态、UIA 只读观察与受控输入支持情况，不联网、不截屏 |
 | Windows 只读探针 | Preview：仅读取屏幕尺寸与前台窗口元数据；不截图、不注入键鼠、不修改系统（`actions=()`） |
+| Windows UIA 只读观察 | Preview，**默认关闭**：`handrail serve --driver windows-uia` 显式启用；用标准库 `ctypes` 只读枚举前台窗口控件树（角色、名称、AutomationId、边界、密码标记、Enabled/Offscreen），密码字段脱敏，默认深度 10 / 最多 80 个控件，单次观察 3 秒超时（`UIA_TIMEOUT`），不调用控制模式、不截图、不注入输入、`execute` 直接拒绝 |
+| Windows 受控输入 | Preview，**默认关闭**：`handrail serve --driver windows-input` 显式启用；用标准库 `ctypes` 调 `SendInput` 执行 `click_element` / `type_text` / `press_key` / `scroll` / `wait`（不含 `open_app`）；每个原子输入事件前复核前台窗口、重新观察（3 秒超时）并用指纹匹配控件、回读指针位置；密码字段拒绝输入；拒绝禁用/离屏控件（`ELEMENT_DISABLED` / `ELEMENT_OFFSCREEN`）；逐字符检查停止；`type_text` 发送前后用只读 ValuePattern 文本读回校验（一致才 `verified`），其余动作恒为 `unverified`；不截图、不读剪贴板、无全局热键 |
 
 ### 尚未实现（请勿误认为已有）
 
-- 真实桌面感知与输入：截图、连续帧、OCR、Windows UI Automation、macOS Accessibility、Linux AT-SPI、真实鼠标键盘与剪贴板。
+- 完整感知与跨平台输入：截图、连续帧、OCR、剪贴板、macOS Accessibility、Linux AT-SPI；Windows 受控输入只是默认关闭的 preview（仅单个前台窗口、单次观察规划、无 `open_app`、仅 `type_text` 有文本读回校验而其余动作无输入后状态验证、无跨帧稳定 ID、无全局紧急热键、未实测多屏/混合 DPI；单次观察有 3 秒超时）。
 - 桌面壳与分发：Tauri/Electron 桌面应用、Windows/macOS/Linux 安装包、代码签名与自动更新。
 - macOS/Linux 系统凭据库持久化：目前只交付并实测了 Windows 凭据管理器适配器；其他平台仍只使用当前服务进程内存，`remember_key: true` 会明确返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`。没有主密码派生、硬件密钥或企业密钥策略；不把 Key 写入 SQLite、浏览器存储或日志。
 - 语音与实时协作：ASR/TTS、全双工音视频、语音打断。
@@ -76,17 +78,28 @@ handrail serve
 
 Windows 上 `handrail serve` 会自动检测 Windows 凭据管理器。在“模型设置”中勾选“记住密钥到 Windows 凭据管理器”并保存后，API Key 会存入当前 Windows 用户的凭据库；不勾选时仍只保留在当前服务进程内存。macOS / Linux 的 `handrail doctor` 会如实显示 `session-memory` 后端，重启后需要重新输入密钥。
 
+Windows 上想体验只读控件树观察，可显式选择只读驱动：`handrail serve --driver windows-uia`（默认仍是 `sandbox`）。该驱动没有动作能力，`act` 模式会以 `DRIVER_READ_ONLY` 诚实失败，适合配合 `dry_run` / `guide` 或真实模型做规划验证；`--driver windows-probe` 只读取屏幕尺寸与前台窗口元数据。非 Windows 平台选择这两个驱动会直接报错退出。
+
+Windows 上还可以显式启用受控输入预览：`handrail serve --driver windows-input`。它只会对任务观察到的那一个前台窗口生效：每个原子输入事件前复核窗口与控件指纹、回读指针位置，密码字段拒绝输入，禁用或离屏（`enabled=false`/`offscreen=true`）的控件会被拒绝，输入过程中可随时在控制台停止（逐字符检查）；`type_text` 在发送前后各读一次当前焦点控件的只读 ValuePattern 文本，读回与 `before + text` 一致才把该步标为 `verified`（其余动作、不可读回或不一致仍为 `unverified`，读回文本不写入摘要或事件）；单次观察有 3 秒超时保护（`OBSERVATION_TIMEOUT` 只属于会在动作前重新观察的 `click_element` / `type_text`）。每个动作可能返回的稳定错误码声明在 `/api/v1/system.input_control.result_contract`。它不支持 `open_app`，也不截图或读剪贴板；默认仍是 `sandbox`，非 Windows 平台选择会直接报错退出。安全评审记录与支持矩阵见 [ADR 0008](docs/adr/0008-windows-controlled-input-preview.md)。
+
 如果不想安装为可编辑包，也可以在仓库根目录用 `PYTHONPATH=src python -m handrail ...` 运行（PowerShell 为 `$env:PYTHONPATH="src"; python -m handrail ...`）。
 
 ### 验证与测试
 
 ```bash
+# 开发期可选依赖（pytest、build、twine）；运行时仍零第三方依赖
+python -m pip install -e ".[dev]"
+
+# Python 测试（pytest 与标准库 unittest 二选一；-rs 显示跳过原因）
+python -m pytest -q -rs
 python -m unittest discover -s tests -v
+
+# 前端单元测试与生产构建
 npm --prefix apps/console test
 npm --prefix apps/console run build
 ```
 
-v0.2.0-alpha.1 在 Windows 上实测：Python 71 项测试通过（另有 1 项真实 Windows 凭据管理器集成测试默认跳过，显式启用后通过），前端 17 项测试通过，生产构建成功。CI 在 Ubuntu / Windows 上运行 Python 3.11 / 3.12 / 3.13 矩阵，在 macOS 上运行 Python 3.12，并在 Ubuntu 上运行前端测试与构建。详细验证范围与未覆盖项见 [CHANGELOG.md](CHANGELOG.md)。
+v0.3.0-alpha.4 在 Windows 上实测：Python 199 项测试中 189 项通过、10 项默认跳过（真实 Windows 凭据管理器 1 项、真实 UIA 只读观察 1 项、真实受控输入 7 项、非 Windows 降级路径 1 项）；显式启用后全部通过（`OPENHANDRAIL_TEST_OS_VAULT=1`、`OPENHANDRAIL_TEST_UIA=1`、`OPENHANDRAIL_TEST_INPUT=1`），全量 198 passed / 1 skipped（仅剩非 Windows 平台条件跳过）。`pytest tests -q -rs` 结果一致（189 passed, 10 skipped；显式启用后 198 passed, 1 skipped）。前端 20 项测试通过，生产构建成功。CI 在 Ubuntu / Windows 上运行 Python 3.11 / 3.12 / 3.13 矩阵，在 macOS 上运行 Python 3.12，Python 步骤先 `python -m pip install -e ".[dev]"`，再用 `python -m pytest -q -rs` 与 `python -m unittest discover -s tests -q` 运行测试；另在 Ubuntu 上运行前端测试与构建。详细验证范围与未覆盖项见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 5 分钟安全演示（演示 Provider，无需 API Key）
 
@@ -125,7 +138,7 @@ React 控制台 (apps/console)
 ControlPlane (runtime.py：任务线程、单执行锁、审批、停止、恢复)
    ├─ SafetyPolicy (safety.py：白名单 + 确定性规则)
    ├─ ModelProvider (providers.py：演示 / 5 类适配器，能力显式声明)
-   ├─ DesktopDriver (drivers/：v0.1 = 沙盒 + Windows 只读探针)
+   ├─ DesktopDriver (drivers/：沙盒 + Windows 只读探针 + Windows UIA 只读观察 + Windows 受控输入 preview)
    ├─ CredentialVault (vault.py：Windows 凭据管理器 / 进程内存回退)
    └─ Repository (storage.py：SQLite 任务/步骤/事件审计)
 ```

@@ -611,7 +611,11 @@ export function SettingsDialog({
                         真实输入：{system.driver.real_input ? "开启" : "关闭"}
                       </Badge>
                       <Badge tone="neutral">
-                        校验：{system.driver.verification === "semantic" ? "语义状态复核" : system.driver.verification}
+                        校验：{system.driver.verification === "semantic"
+                          ? "语义状态复核"
+                          : system.driver.verification === "value_pattern"
+                            ? "ValuePattern 文本读回（仅 type_text）"
+                            : system.driver.verification}
                       </Badge>
                       <Badge tone="slate">平台：{system.driver.platform}</Badge>
                     </div>
@@ -629,7 +633,27 @@ export function SettingsDialog({
                       <span className="font-semibold text-ink-900">
                         {system.native_probe.windows_supported ? "可用（仅读取窗口元数据）" : "当前平台不可用"}
                       </span>
-                      。真实截图、UI Automation、键鼠注入与 macOS/Linux 驱动均未实现。
+                    </p>
+                    <p className="mt-1.5">
+                      Windows UI Automation 只读观察：
+                      <span className="font-semibold text-ink-900">
+                        {system.uia_observer.supported ? "可用（preview，仅读取前台窗口控件树）" : "当前平台不可用"}
+                      </span>
+                      ；当前驱动{system.uia_observer.enabled ? "已启用" : "未启用（handrail serve --driver windows-uia 显式选择）"}。
+                    </p>
+                    <p className="mt-1.5">
+                      Windows 受控输入（SendInput，preview）：
+                      <span className="font-semibold text-ink-900">
+                        {system.input_control.supported ? "可用（preview，仅当前前台窗口）" : "当前平台不可用"}
+                      </span>
+                      ；当前驱动
+                      {system.input_control.enabled
+                        ? "已启用（真实键鼠输入开启，每步前复核窗口与控件，type_text 的文本读回校验可用）"
+                        : "未启用（handrail serve --driver windows-input 显式选择，默认关闭）"}
+                      。
+                    </p>
+                    <p className="mt-1.5 text-ink-500">
+                      真实截图、剪贴板与 macOS/Linux 驱动均未实现；Windows 受控输入默认关闭且仅支持单个前台窗口。
                     </p>
                   </SystemCard>
 
@@ -699,7 +723,7 @@ export function SettingsDialog({
 
                   <SystemCard icon={<FlaskConical className="size-4" aria-hidden="true" />} title="已知缺口（基础预览）">
                     <ul className="list-disc space-y-1.5 pl-4 text-xs leading-5">
-                      <li>尚无真实桌面截图、UIA / AX / AT-SPI 感知与键鼠输入。</li>
+                      <li>尚无真实桌面截图、剪贴板、语音与 macOS AX / Linux AT-SPI 驱动；Windows UIA 只读观察与受控输入（显式启用）均为 preview。</li>
                       <li>尚无移动端原生 App、扫码配对、推送或远程中继。</li>
                       <li>尚无语音输入输出、连续视觉流、OCR 与 MCP Server。</li>
                       <li>尚无签名安装包；模型真实连通性需自备 Key 验证。</li>
@@ -710,7 +734,7 @@ export function SettingsDialog({
             </div>
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-950/8 bg-paper-100/60 px-5 py-4 sm:px-7">
               <p className="text-[11px] leading-5 text-ink-500">
-                当前版本号 {system?.version ?? "0.2.0a1"} · 状态：v0.2 Alpha Preview
+                当前版本号 {system?.version ?? "0.3.0a4"} · 状态：v0.3 Alpha Preview
               </p>
               <a
                 href="https://github.com/D-sp-wq/openhandrail/blob/main/docs/security-model.md"

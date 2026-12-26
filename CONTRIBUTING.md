@@ -31,7 +31,11 @@ npm --prefix apps/console run build
 ### 运行检查
 
 ```bash
-# Python：标准库 unittest，不依赖真实密钥或网络
+# 开发期可选依赖（pytest、build、twine）；运行时仍零第三方依赖
+python -m pip install -e ".[dev]"
+
+# Python：pytest 与标准库 unittest 二选一，均不依赖真实密钥或网络
+python -m pytest -q -rs
 python -m unittest discover -s tests -v
 
 # 前端单元测试与生产构建
@@ -42,11 +46,17 @@ npm --prefix apps/console run build
 # 仅建议在本机 Personal 测试环境显式启用
 OPENHANDRAIL_TEST_OS_VAULT=1 python -m unittest tests.test_vault -v
 
+# 可选：Windows 真实前台窗口 UIA 只读观察（需要交互式桌面；默认跳过）
+OPENHANDRAIL_TEST_UIA=1 python -m pytest tests/test_windows_uia.py -q
+
+# 可选：Windows 真实受控输入集成测试（自建原生窗口，向它真实键入/点击并在结束时关闭；需要交互式桌面；默认跳过）
+OPENHANDRAIL_TEST_INPUT=1 python -m pytest tests/test_windows_input.py -q
+
 # 可选：本地启动（仅回环）
 handrail serve --port 8787
 ```
 
-CI 会在 Ubuntu / Windows 上运行 Python 3.11 / 3.12 / 3.13 矩阵测试，在 macOS 上运行 Python 3.12 测试，并在 Ubuntu 上运行前端测试与构建。提交 PR 前请确保这些检查通过。前端目前没有独立 lint 脚本，`npm run build` 包含 TypeScript 类型检查（`tsc --noEmit`）；Python 目前没有强制 lint 工具，`pyproject.toml` 中提供了 ruff 行宽配置供后续接入。
+CI 会在 Ubuntu / Windows 上运行 Python 3.11 / 3.12 / 3.13 矩阵测试，在 macOS 上运行 Python 3.12 测试，并在 Ubuntu 上运行前端测试与构建。Python 步骤先执行 `python -m pip install -e ".[dev]"`，再依次运行 `python -m pytest -q -rs` 与 `python -m unittest discover -s tests -q`；需要交互式桌面的真实 UIA 观察测试、真实受控输入测试与真实凭据管理器测试默认跳过，不在共享 CI 上启用。提交 PR 前请确保这些检查通过。前端目前没有独立 lint 脚本，`npm run build` 包含 TypeScript 类型检查（`tsc --noEmit`）；Python 目前没有强制 lint 工具，`pyproject.toml` 中提供了 ruff 行宽配置供后续接入。
 
 ## 仓库结构
 
@@ -67,7 +77,7 @@ CI 会在 Ubuntu / Windows 上运行 Python 3.11 / 3.12 / 3.13 矩阵测试，�
 
 ### Python 控制面
 
-- 当前 Python 运行时仅使用标准库（Windows 凭据管理器适配器通过 `ctypes` 调用系统 API）；新增运行时依赖需要先在 Issue/ADR 中说明必要性、许可证与安全影响。测试使用 `unittest`。
+- 当前 Python 运行时仅使用标准库（Windows 凭据管理器适配器通过 `ctypes` 调用系统 API）；新增运行时依赖需要先在 Issue/ADR 中说明必要性、许可证与安全影响。测试基于标准库 `unittest`，可用 `pytest` 运行；`pytest>=8` 只列在 `[project.optional-dependencies].dev`，不是运行时依赖。
 - 面向用户的失败使用 `AppError` / `ProviderError` / `ApiError`，稳定错误码与安全消息；不把堆栈、密钥或上游原始响应体返回给客户端。
 - 风险分类、审批、禁止规则一律在服务端 `SafetyPolicy` / `ControlPlane` 强制；不要把安全判断下放给模型或前端，不新增自动批准或绕过开关。
 - 修改 `Action`、策略或审批必须补：字段类型/边界、硬性禁止与审批命中、审批哈希/一次性/TTL、审批后重新校验、停止/重启竞态、不泄露密钥相关测试。
@@ -83,7 +93,7 @@ CI 会在 Ubuntu / Windows 上运行 Python 3.11 / 3.12 / 3.13 矩阵测试，�
 
 ### 真实桌面驱动（后续）
 
-当前阶段**不接受**直接开放真实桌面输入的 PR。请先提交设计 Issue/ADR，至少覆盖：目标平台与权限模型、观察与截图隐私、动作校验与验证、紧急停止延迟、Prompt Injection 风险、失败恢复、测试矩阵与支持边界。平台只读探针可以作为独立贡献方向。
+当前阶段**不接受**直接开放真实桌面输入的 PR。请先提交设计 Issue/ADR，至少覆盖：目标平台与权限模型、观察与截图隐私、动作校验与验证、紧急停止延迟、Prompt Injection 风险、失败恢复、测试矩阵与支持边界。平台只读探针与 Windows UIA 只读观察的改进（更多真实应用实测矩阵、挂起/超时保护、更多只读属性）可以作为独立贡献方向，但不得新增控制模式或输入能力。
 
 ## Issue 与 PR 流程
 
@@ -99,4 +109,4 @@ CI 会在 Ubuntu / Windows 上运行 Python 3.11 / 3.12 / 3.13 矩阵测试，�
 
 ## 发布与版本
 
-版本号在 `pyproject.toml`、`src/handrail/__init__.py` 与 `apps/console/package.json` 保持语义一致（例如 Python PEP 440 `0.2.0a1` 对应 npm/GitHub `v0.2.0-alpha.1`）。每次发布在 `CHANGELOG.md` 记录新增、变更、安全、已知限制与验证范围。发布前需要维护者确认测试与构建证据；不得发布未经核验的能力声明。
+版本号在 `pyproject.toml`、`src/handrail/__init__.py` 与 `apps/console/package.json` 保持语义一致（例如 Python PEP 440 `0.2.0a2` 对应 npm/GitHub `v0.2.0-alpha.2`）。每次发布在 `CHANGELOG.md` 记录新增、变更、安全、已知限制与验证范围。发布前需要维护者确认测试与构建证据；不得发布未经核验的能力声明。

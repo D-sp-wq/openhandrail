@@ -154,6 +154,20 @@ export interface SystemInfo {
     real_desktop_input: boolean;
     status: string;
   };
+  uia_observer: {
+    supported: boolean;
+    enabled: boolean;
+    real_desktop_input: boolean;
+    status: string;
+  };
+  input_control: {
+    supported: boolean;
+    enabled: boolean;
+    real_desktop_input: boolean;
+    status: string;
+    actions: string[];
+    result_contract: Record<string, string[]>;
+  };
   safety: {
     version: string;
     default_action: string;
