@@ -83,7 +83,7 @@ npm --prefix apps/console test
 npm --prefix apps/console run build
 ```
 
-v0.1.0 在 Windows 上实测：Python 56 项测试通过，前端 16 项测试通过，生产构建成功。CI 在 Ubuntu / Windows / macOS × Python 3.11 / 3.12 / 3.13 上运行同一套 Python 测试，并运行前端测试与构建。详细验证范围与未覆盖项见 [CHANGELOG.md](CHANGELOG.md)。
+v0.1.0 在 Windows 上实测：Python 56 项测试通过，前端 16 项测试通过，生产构建成功。CI 在 Ubuntu / Windows 上运行 Python 3.11 / 3.12 / 3.13 矩阵，在 macOS 上运行 Python 3.12，并在 Ubuntu 上运行前端测试与构建。详细验证范围与未覆盖项见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 5 分钟安全演示（演示 Provider，无需 API Key）
 

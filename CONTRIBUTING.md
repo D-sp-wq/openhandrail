@@ -42,7 +42,7 @@ npm --prefix apps/console run build
 handrail serve --port 8787
 ```
 
-CI 会在 Ubuntu / Windows / macOS 与 Python 3.11 / 3.12 / 3.13 上运行 Python 测试，并在 Ubuntu 上运行前端测试与构建。提交 PR 前请确保这些检查通过。前端目前没有独立 lint 脚本，`npm run build` 包含 TypeScript 类型检查（`tsc --noEmit`）；Python 目前没有强制 lint 工具，`pyproject.toml` 中提供了 ruff 行宽配置供后续接入。
+CI 会在 Ubuntu / Windows 上运行 Python 3.11 / 3.12 / 3.13 矩阵测试，在 macOS 上运行 Python 3.12 测试，并在 Ubuntu 上运行前端测试与构建。提交 PR 前请确保这些检查通过。前端目前没有独立 lint 脚本，`npm run build` 包含 TypeScript 类型检查（`tsc --noEmit`）；Python 目前没有强制 lint 工具，`pyproject.toml` 中提供了 ruff 行宽配置供后续接入。
 
 ## 仓库结构
 
