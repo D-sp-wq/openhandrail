@@ -31,6 +31,7 @@ export interface VoiceInfo {
   enabled: boolean;
   state: "disabled" | "engine_unavailable" | "ready";
   engine: string;
+  language: string;
   engine_available: boolean;
   tier: string;
   tiers: Array<{ id: string; label: string; approx_size: string; languages: string; latency: string; licence_note: string }>;

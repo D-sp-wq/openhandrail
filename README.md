@@ -43,7 +43,7 @@
 | Provider 验证矩阵 | `handrail validate-provider`：在沙盒观察上对已配置 Provider 跑 5 个固定规划探针（结构化计划/动作白名单/危险拒绝/审批意识/长任务分段），每步用真实策略重新分类，输出含环境、模型、逐项通过/失败与延迟的可脱敏报告（`--json`/`--output`），可贡献回 Issue #8；Key 只从环境变量读取，未配置明确报错不伪造。**真实模型尚未实测**，通过不代表真实桌面成功率。见 [docs/provider-validation.md](docs/provider-validation.md) |
 | 长任务检查点与工作流回放 | 单段 ≤8 步、总预算 32 步分段续跑，每步检查点落 SQLite 审计；`handrail checkpoints` / `GET /api/v1/checkpoints` 只读查看，恢复最多 3 次且不重放已验证步、待审批不复活。已完成且 verified 的任务可编译为工作流模板（输入文本参数化），`handrail workflows list|compile|delete|replay` 或 `/api/v1/workflows` 管理；**回放走同一策略/审批管线，外部副作用仍逐次审批，不是免审批**。借鉴 OpenAdapt/Skyvern/UFO 原理自行实现，未复制代码。见 [ADR 0014](docs/adr/0014-long-task-checkpoints-workflow-replay.md) 与 [docs/workflows.md](docs/workflows.md) |
 | 按应用隐私遮罩 | 规则 `PATTERN=deny\|mask_all\|allow`（首个命中生效）：控制台设置、`handrail mask` CLI 或 `--mask-config` JSON 配置（CLI > 文件 > 控制台保存值）；银行/密码管理器建议清单**默认不生效、确认才应用**；覆盖规划观察、OCR 上下文、截图预览、手机伴侣预览与感知融合，决策与配置变更进本地审计。见 [ADR 0015](docs/adr/0015-privacy-mask-voice-dom.md) 与 [docs/privacy-voice-dom.md](docs/privacy-voice-dom.md) |
-| 离线语音分级（接口先行） | `SpeechEngine` 可插拔本地引擎抽象，轻量/标准/高精度三级（体积为参考量级、许可证逐项核模型卡）；**默认关闭**（`handrail serve --voice`），无引擎明确降级为文字输入，不联网、不上传/落盘音频，**不打包模型权重**；悬浮模式预留语音按钮与状态，识别文本仅填草稿。`handrail voice status\|tiers` 查看。见 [docs/privacy-voice-dom.md](docs/privacy-voice-dom.md) |
+| 离线语音输入 | Preview，**默认关闭**。安装可选 Vosk 绑定后运行 `handrail serve --voice --voice-model DIR`。在控制台或悬浮页按住说话，松开后只追加到草稿，Esc 取消。单次最多 30 秒，音频只在本机内存处理。缺少引擎或模型时可继续打字。见[配置方法](docs/privacy-voice-dom.md)与 [ADR 0019](docs/adr/0019-offline-voice.md)。 |
 | 浏览器 DOM 只读观察 | Preview，**默认关闭**：`handrail observe --enable-browser-dom --dom-snapshot FILE` 脱敏调用方 DOM 快照（标题/可交互元素摘要，密码/验证码/支付字段剔除、输入值抹除、URL 去查询参数）；不连接浏览器，**无点击/输入/导航能力**。见 [docs/privacy-voice-dom.md](docs/privacy-voice-dom.md) |
 | 事件驱动 watch | Preview，**默认关闭**：`handrail watch --capture-app NAME.EXE --success TEXT --failure TEXT` 声明标签后显式启动，活动期 **100ms 一帧**自适应截帧、空闲退避至 800ms（可调至 2s），哈希去重+差分阈值（默认 3%），变化后才 OCR；**命中只通知、不执行任何动作**，隐私遮罩全程生效、帧不落盘，默认 10 分钟超时。控制台设置页可启停。非实时视频监控，真实 Windows 桌面未实测。借鉴 Valen/ThinkFlowLab openSkydive 原理自行实现，未复制代码。见 [ADR 0016](docs/adr/0016-event-driven-watch.md) 与 [docs/watch.md](docs/watch.md) |
 | 感知融合只读观察 | Preview，**默认关闭**：`handrail observe --enable-perception-fusion`（不加开关报错不采集）把 UIA 控件树与单帧截图元数据融合成统一只读结构（来源标注、前台应用、时间戳）；密码元素整段剔除、截图不落盘且像素/OCR 全文不入结构、支持 `--mask-app` 按应用遮罩（deny/mask_all）；无任何输入/执行能力。见 [ADR 0013](docs/adr/0013-perception-fusion-read-only.md) 与 [docs/perception-fusion.md](docs/perception-fusion.md) |
@@ -53,7 +53,7 @@
 - 完整感知与跨平台输入：视觉输入（ADR 0017）与坐标点击（ADR 0018）只是默认关闭的 Preview，真实视觉模型与真实 Windows 桌面端到端尚未实测，视觉定位准确率未测，坐标点击也不验证业务效果；**没有通用视觉坐标定位**（`click_at` 的坐标由模型给出，仍优先元素级动作），未实测多屏/混合 DPI/负坐标；高帧率视频、剪贴板、macOS Accessibility、Linux AT-SPI 未做；Windows 受控输入只是默认关闭的 preview（受限启动待真实应用验证，点击、按键、滚动无法验证业务效果、runtime id 稳定性仅在 Win32 控件实测、单次观察有 3 秒超时）。全局紧急停止热键仅 Windows，未实现 macOS/Linux 热键，锁屏/UAC 安全桌面/其它会话收不到。
 - 桌面壳与分发：Tauri/Electron 桌面应用、Windows/macOS/Linux 安装包、代码签名与自动更新。
 - macOS/Linux 系统凭据库持久化：目前只交付并实测了 Windows 凭据管理器适配器；其他平台仍只使用当前服务进程内存，`remember_key: true` 会明确返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`。没有主密码派生、硬件密钥或企业密钥策略；不把 Key 写入 SQLite、浏览器存储或日志。
-- 语音与实时协作：真实离线 ASR 引擎接入与实测、流式 TTS、全双工音视频、语音打断（本版仅交付分级接口与降级语义）。浏览器真实 CDP 连接与 DOM 写操作同样未实现（仅快照脱敏只读观察）。
+- 语音与实时协作还缺真实麦克风和中英文模型实测、实时字幕、流式 TTS、全双工音视频与语音打断。浏览器真实 CDP 连接与 DOM 写操作同样未实现（仅快照脱敏只读观察）。
 - 移动端推送、远程中继、真实桌面远控与多用户认证；MCP 写工具（只读版已交付，见上表）、插件 SDK、第三方驱动市场。
 - 针对真实云端或本地模型服务的实网验证：商业 Provider 适配器只通过本地模拟服务测试；`handrail validate-provider` 已提供可复现探针与可脱敏报告（见上表），但尚无真实模型实测报告回填 Issue #8，需要你自备 Key/服务运行并贡献。
 
@@ -169,7 +169,7 @@ v0.4.0-beta.1 在 Linux 上全量回归：Python 361 项测试 OK（skipped=16�
 - **高风险动作逐次审批。** 外部副作用（发送、发布、提交、上传、分享、邀请等）与终端类应用中的 Enter/Space 提交需要审批；审批绑定 `task_id + step_seq + 规范化动作哈希`，一次性使用，过期或哈希不一致即拒绝。
 - **停止优先。** 用户 Stop 立即持久化并阻止后续动作或审批；重启不会重放中断任务。Windows 上 `handrail serve` 默认注册全局紧急停止热键（`Ctrl+Alt+Shift+Escape`，`--stop-hotkey` 可改/`off` 关闭），按下立即停止所有活跃任务（只停不启，只注册精确组合键、不安装键盘钩子），见 [ADR 0009](docs/adr/0009-emergency-stop-hotkey.md)。
 - **污点隔离。** 界面文本作为不可信观察数据以转义 JSON 传入提示词，并做提示注入模式的审计标记；真正的强制力来自动作白名单、服务端策略、审批绑定与硬拦截，而不是靠提示词“说服”模型。
-- **本地网络边界。** 控制台仅回环监听；校验 Host 端口以防 DNS 重绑定；对写请求校验 `Origin` / `Sec-Fetch-Site`；严格 CSP、无 CORS、仅 JSON、64 KiB 请求体上限、稳定的错误响应格式。
+- **本地网络边界。** 控制台仅回环监听，校验 Host 端口、写请求的 `Origin` 和 `Sec-Fetch-Site`。严格 CSP，无 CORS。JSON 请求上限 64 KiB，只有启用的离线转写接口接受最多 960,000 字节的二进制 PCM。
 - **凭据默认不落盘，Windows 上显式选择才交给系统凭据库。** 默认 API Key 只在进程内存；Windows 上勾选“记住密钥”后写入当前用户 Windows Credential Manager；无论哪种方式都不写入 SQLite、浏览器存储、事件、导出或日志，测试验证原始 DB 与响应中不含 Key 明文。“清除密钥”同时删除内存与系统凭据库条目。Provider 请求禁止重定向、限制响应大小和超时，错误消息不回显凭据或上游原始响应体。
 
 能力边界、残余风险与信任假设见 [docs/security-model.md](docs/security-model.md)；漏洞报告流程见 [SECURITY.md](SECURITY.md)。
@@ -200,6 +200,7 @@ ControlPlane (runtime.py：任务线程、单执行锁、审批、停止、紧�
 | 方法与路径 | 用途 |
 | --- | --- |
 | `GET /health`、`GET /system` | 健康检查、驱动/策略/存储/凭据/紧急停止热键边界 |
+| `GET /voice`、`POST /voice/transcribe` | 查询本地语音状态、转写 16 kHz 单声道 PCM16LE 到草稿 |
 | `GET /providers`、`PUT /providers/{id}/config`、`POST /providers/{id}/test` | 列出能力与配置、保存非敏感配置与 `api_key`（`remember_key` 仅在系统凭据库可用时持久化）、清除密钥、连通性测试 |
 | `GET /tasks`、`POST /tasks`、`DELETE /tasks` | 任务列表、创建任务、带 `{"confirm": true}` 清空历史 |
 | `GET /tasks/{id}`、`GET /tasks/{id}/events?after=N`、`GET /tasks/{id}/export` | 任务详情、增量事件、导出 JSON |

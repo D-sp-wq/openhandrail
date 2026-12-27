@@ -30,7 +30,8 @@
 
 | 信任边界 | 进入的数据 | 处理方式 |
 | --- | --- | --- |
-| 浏览器 → 本地 API | 目标、模式、Provider 配置、审批与控制命令 | 仅回环 Host；写请求校验 Origin/Sec-Fetch-Site；JSON-only；64 KiB 上限；错误脱敏 |
+| 浏览器 → 本地 API | 目标、模式、Provider 配置、审批与控制命令 | 仅回环 Host，校验 Origin/Sec-Fetch-Site，JSON 上限 64 KiB，错误脱敏 |
+| 浏览器 → 本地离线语音 | 手动按住录制的单声道 PCM | 仅回环，沿用同一来源校验，限 30 秒，音频只在内存处理，识别文本仅填草稿 |
 | 模型 → 运行时 | 计划 JSON | 视为不可信：只接受允许的动作/字段，最多 8 步；服务端重新分级，模型不能自带风险等级或绕过审批 |
 | 应用/界面 → 提示词 | 观察文本与元素 | 作为不可信数据放入转义 JSON 标签；扫描提示注入模式并记录为审计信号，不作为唯一防线 |
 | 桌面 UI → UIA 观察 → 提示词 | 前台窗口标题、控件名称、AutomationId、边界、密码标记、Enabled/Offscreen 标记 | 仅在显式选择 `windows-uia` 或 `windows-input` 时读取；只读属性（无控制模式）；密码字段名称屏蔽、长度与数量/深度上限；单次观察 3 秒超时（超时不返回部分结果）；窗口标题与控件名称仍作为不可信文本进入 `untrusted_content` 并做注入扫描 |
@@ -89,7 +90,8 @@
 - 监听地址由 CLI 限制为 `127.0.0.1` 或 `localhost`；`Host` 头必须是回环主机且端口与监听端口一致，防止 DNS 重绑定。
 - 写请求若带 `Sec-Fetch-Site` 必须是 `same-origin` 或 `none`；若带 `Origin` 必须是同方案、同回环主机、同端口且无路径/查询/片段。
 - 响应安全头：严格 CSP（`default-src 'self'`、`object-src 'none'`、`frame-ancestors 'none'` 等）、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`X-Frame-Options: DENY`、`Cross-Origin-Resource-Policy: same-origin`、`Permissions-Policy` 默认禁用摄像头/麦克风/定位。显式启用 `--dictation` 后仅允许同源页面请求麦克风，依赖浏览器执行本地识别。
-- 不发送 CORS 允许头；请求体必须为 JSON 对象、声明 `Content-Length`、不超过 64 KiB、拒绝分块传输；路径与控制台静态文件防目录穿越；错误响应不返回堆栈。
+- 不发送 CORS 允许头。请求体须声明唯一的 `Content-Length`，拒绝分块传输。JSON 请求限对象且不超过 64 KiB。路径与控制台静态文件防目录穿越，错误响应不返回堆栈。
+- 仅 [ADR 0019](adr/0019-offline-voice.md) 的 `POST /api/v1/voice/transcribe` 接受二进制 PCM，要求显式启用且本地引擎就绪，上限 960,000 字节，响应禁止缓存。麦克风策略只在该引擎就绪或单独启用浏览器听写时允许同源使用，仍需浏览器授权。转写不调用 Provider 或任务接口。用户手动提交草稿后，文字按普通任务目标存储并可能发给所选 Provider。第三方绑定与本地模型属于操作者信任边界。
 - **没有用户认证是当前版本的回环单用户假设**：本机其他进程仍可访问该回环端口，共享主机、多用户系统或把端口通过反向代理/端口转发暴露到网络不在安全承诺内。不要把 `handrail serve` 暴露到公网或局域网。
 
 ### 7. 凭据保护

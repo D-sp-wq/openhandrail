@@ -76,6 +76,10 @@ export interface ProviderConfigInput {
 }
 
 export const api = {
+  transcribe: (audio: Blob, signal: AbortSignal) => request<{ text: string }>("/voice/transcribe", {
+    method: "POST", body: audio, signal, redirect: "error",
+    headers: { "Content-Type": "application/octet-stream" },
+  }),
   capture: (ocr: boolean) => request<WindowFrame>("/capture", {
     method: "POST", body: jsonBody({ confirm: true, ocr }),
   }),

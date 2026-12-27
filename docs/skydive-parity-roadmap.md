@@ -158,6 +158,8 @@ flowchart LR
 
 ### M3 真实离线语音引擎接入（P0-3「嘴」）
 
+**状态为 Preview**，见 [ADR 0019](adr/0019-offline-voice.md) 和[配置与实测方法](privacy-voice-dom.md)。首个适配器为外部安装的 Vosk。控制台和悬浮页通过 AudioWorklet 采集单声道 PCM，松开或满 30 秒后发回本机，识别结果仅填草稿。引擎分块产生中间和最终结果，浏览器只显示最终文本。已用 Windows Chrome 模拟麦克风和测试引擎验证两页录音、Esc 取消、追加草稿及零任务创建。运行 `python -m pytest -q tests/test_offline_voice.py` 检查适配器和接口，运行 `npm --prefix apps/console test` 检查交互。**真实麦克风与中英文模型转写尚未实测**，不含全局按键录音或实时字幕。
+
 **目标**：按住说话 → 本地离线识别 → 文本进草稿；可选确认后提交。
 
 **新增 ADR 0019《离线语音引擎接入》（扩展 ADR 0015）**：

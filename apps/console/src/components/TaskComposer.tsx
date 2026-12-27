@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -20,6 +20,7 @@ import { modeDetail, modeLabel } from "../format";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Dictation } from "./Dictation";
+import { VoiceButton } from "./VoiceButton";
 
 interface TaskComposerProps {
   vision?: SystemInfo["vision"];
@@ -29,6 +30,7 @@ interface TaskComposerProps {
   driverName: string;
   realInput: boolean;
   dictation?: boolean;
+  voice?: SystemInfo["voice"];
   busy: boolean;
   error: string | null;
   /** 紧凑悬浮模式：隐藏首屏文案、示例、侧栏与设置入口，只留任务输入。 */
@@ -65,6 +67,7 @@ export function TaskComposer({
   driverName,
   realInput,
   dictation,
+  voice,
   busy,
   error,
   compact = false,
@@ -73,7 +76,9 @@ export function TaskComposer({
   onOpenSettings,
 }: TaskComposerProps) {
   const [goal, setGoal] = useState("");
+  const goalField = useRef<HTMLTextAreaElement>(null);
   const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [mode, setMode] = useState<ExecutionMode>("act");
   const [providerId, setProviderId] = useState("demo");
 
@@ -89,7 +94,7 @@ export function TaskComposer({
   );
   const providerReady = Boolean(selectedProvider?.config.configured);
   const trimmedGoal = goal.trim();
-  const canSubmit = trimmedGoal.length > 0 && providerReady && !busy && !listening;
+  const canSubmit = trimmedGoal.length > 0 && providerReady && !busy && !listening && !speaking;
   const examples = !realInput ? EXAMPLES : [
     { label: "记事本 · 输入", goal: "打开记事本并输入“周五复盘”", tag: "新窗口输入", apps: ["notepad"] },
     { label: "字符映射表 → 记事本", goal: "打开字符映射表，然后打开记事本并输入“周五复盘”", tag: "逐步复核", apps: ["charmap", "notepad"] },
@@ -141,7 +146,7 @@ export function TaskComposer({
               <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-rail-500/25 bg-rail-50/70 p-3.5">
                 <Button
                   variant="amber"
-                  disabled={busy}
+                  disabled={busy || speaking || listening}
                   onClick={() =>
                     onCreate({
                       goal: "在便签写入“周报要点”并保存草稿，然后给团队发送消息：周报已更新",
@@ -170,6 +175,7 @@ export function TaskComposer({
                 </span>
               </div>
               <textarea
+                ref={goalField}
                 id="task-goal"
                 name="goal"
                 rows={compact ? 3 : 4}
@@ -179,7 +185,16 @@ export function TaskComposer({
                 placeholder="例如：在便签里写下：确认周四发布并保存草稿"
                 className="w-full resize-y rounded-2xl border border-ink-950/15 bg-white px-4 py-3.5 text-[15px] leading-7 text-ink-950 placeholder:text-ink-500/55 focus:border-rail-500 focus:outline-none focus:ring-4 focus:ring-rail-500/10"
               />
-              {dictation && <Dictation busy={busy} onListen={setListening}
+              {(compact || voice?.enabled) && (
+                <VoiceButton voice={voice} busy={busy || listening} onActive={setSpeaking}
+                  onText={text => {
+                    const field = goalField.current;
+                    if (!field || field.value.length + text.length > field.maxLength) return false;
+                    setGoal(field.value + text);
+                    return true;
+                  }} />
+              )}
+              {dictation && <Dictation busy={busy || speaking} onListen={setListening}
                 onText={text => setGoal(previous => (previous + text).slice(0, 2000))} />}
               {!compact ? (
               <div className="mt-3 flex flex-wrap items-center gap-2">
