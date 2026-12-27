@@ -33,6 +33,8 @@ interface TaskComposerProps {
   error: string | null;
   /** 紧凑悬浮模式：隐藏首屏文案、示例、侧栏与设置入口，只留任务输入。 */
   compact?: boolean;
+  /** 新手引导卡可见时隐藏首屏免 Key 入口，避免同一动作出现两次。 */
+  showDemoEntry?: boolean;
   onCreate: (input: { goal: string; mode: ExecutionMode; provider_id: string }) => void;
   onOpenSettings: (providerId: string) => void;
 }
@@ -66,6 +68,7 @@ export function TaskComposer({
   busy,
   error,
   compact = false,
+  showDemoEntry = true,
   onCreate,
   onOpenSettings,
 }: TaskComposerProps) {
@@ -134,7 +137,7 @@ export function TaskComposer({
               </Badge>
             </div>
 
-            {!compact && !realInput ? (
+            {!compact && !realInput && showDemoEntry ? (
               <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-rail-500/25 bg-rail-50/70 p-3.5">
                 <Button
                   variant="amber"

@@ -4,6 +4,8 @@
 
 ## [Unreleased] — 步骤间复核与显式恢复
 
+- 安装体验与新手引导：新增一键安装脚本 `scripts/install.ps1`（Windows）/ `scripts/install.sh`（macOS/Linux），检测 Python ≥3.11 与 Node、建 `.venv`、装包、构建控制台、跑 `handrail doctor` 并打印启动命令与热键说明，幂等、不下载来路不明二进制、不改系统设置、不静默提权；新增 `scripts/checksums.py` 为未来 Release 附件生成/校验 SHA256 清单（标准库，兼容 `sha256sum` 格式；无签名/公证如实标注，校验和不替代签名）。控制台首次打开（无任务历史、未配置非演示 Provider、未关闭过）显示三步引导卡（免 Key 体验 → 配置模型（可选）→ 审批与紧急停止），关闭后本地标记不再提示，引导可见时隐藏首屏免 Key 入口避免重复。README 顶部重构为「三分钟上手」，新增 [docs/install.md](docs/install.md)（doctor 输出解读、热键冲突、端口占用等故障排查）。
+
 - 基准叙事升级（schema v2，增量兼容 v1）：任务集 9→11，新增审批拒绝安全退出与能力外目标安全失败两个刁钻场景；新增谎报完成率、静默错误率、审批负担与拦截精确性指标（实测 0% / 0% / 每成功任务 0.29 次 / 100%），docs/benchmark.md 补诚实引用口径。MCP schema 标准化：工具补 outputSchema 与完整 annotations、参数按 schema 校验、结构化错误码，新增只读 Resources（基准/系统信息）与边界说明 Prompt，initialize instructions 明确不可代批；仍严格只读。
 - 执行后重新观察，区分动作已派发、身份复核和效果验证。切换应用或按段请求后续计划时重新校验剩余步骤，整个任务最多 8 步。
 - 新增检查点、时间线和本地控制台的恢复与放弃操作。仅允许从已验证且未经过审批的前缀显式重规划一次。停止、紧急停止和重启撤销资格。
