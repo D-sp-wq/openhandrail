@@ -171,6 +171,7 @@ export function OverlayView({
                 busy={approvalBusy}
                 error={actionError}
                 onResolve={onResolve}
+                taskId={task.id}
               />
             ) : null}
           </section>

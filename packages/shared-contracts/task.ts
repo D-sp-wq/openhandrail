@@ -41,6 +41,9 @@ export interface Action {
   direction?: string;
   amount?: number;
   label?: string;
+  /** click_at 归一化坐标（0–1，相对授权窗口客户区，ADR 0018） */
+  x?: number;
+  y?: number;
 }
 
 export interface PlanStep {

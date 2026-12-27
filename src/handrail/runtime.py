@@ -36,6 +36,7 @@ from .domain import (
     Plan,
     PlanStep,
     PolicyAction,
+    RiskLevel,
     StepState,
     TaskStatus,
     VerificationStatus,
@@ -132,6 +133,9 @@ class ControlPlane:
         self.repo = repository
         self.driver: DesktopDriver = driver or SandboxDriver()
         self.vision = None
+        # 等待审批的坐标点击所绑定的内存截图帧（ADR 0018）；仅用于点击前预览，
+        # 不落盘、不进任务 JSON，审批解决/任务停止或结束时清除。
+        self._approval_frames: dict[str, VisionFrame] = {}
         self.stream = None
         self.policy = SafetyPolicy()
         self.vault = vault or SessionVault()
@@ -693,6 +697,67 @@ class ControlPlane:
             ),
         }
 
+    def approval_preview(self, task_id: str) -> dict[str, Any]:
+        """In-memory preview for a pending coordinate-click approval (ADR 0018)."""
+
+        with self._lock:
+            task = self.repo.get_task(task_id)
+            if task is None:
+                raise AppError("TASK_NOT_FOUND", "任务不存在。", status=404)
+            pending = task.get("pending_approval") or {}
+            action = pending.get("action") if isinstance(pending.get("action"), dict) else {}
+            step_seq = pending.get("step_seq")
+            plan = task.get("plan") or []
+            step = plan[step_seq] if isinstance(step_seq, int) and 0 <= step_seq < len(plan) else {}
+            binding = step.get("target_frame") if isinstance(step, dict) else None
+            frame = self._approval_frames.get(task_id)
+            if task["status"] != TaskStatus.WAITING_APPROVAL.value or action.get("type") != ActionType.CLICK_AT:
+                self._approval_frames.pop(task_id, None)
+                raise AppError("APPROVAL_PREVIEW_UNAVAILABLE", "当前没有可用的坐标点击预览画面。", status=409)
+            if (
+                not isinstance(binding, dict)
+                or frame is None
+                or frame.sha256 != binding.get("sha256")
+            ):
+                raise AppError("APPROVAL_PREVIEW_UNAVAILABLE", "当前没有可用的坐标点击预览画面。", status=409)
+            return {
+                "task_id": task_id,
+                "step_seq": step_seq,
+                "action_hash": pending.get("action_hash"),
+                "x": action.get("x"),
+                "y": action.get("y"),
+                "label": action.get("label"),
+                "mime": frame.mime,
+                "width": frame.width,
+                "height": frame.height,
+                "jpeg": frame.data_b64,
+                "frames_persisted": False,
+                "note": "坐标点击预览：画面仅来自本次规划的内存截图，不落盘、不写入任务历史；批准仅对当前画面生效。",
+            }
+
+    @staticmethod
+    def _frame_window_binding(observation: Observation) -> dict[str, Any] | None:
+        state = observation.state if isinstance(observation.state, dict) else {}
+        window = state.get("window")
+        if not isinstance(window, dict):
+            return None
+        try:
+            hwnd = int(window.get("hwnd") or 0)
+            pid = int(window.get("pid") or 0)
+        except (TypeError, ValueError):
+            return None
+        if hwnd <= 0 or pid <= 0:
+            return None
+        binding: dict[str, Any] = {
+            "hwnd": hwnd,
+            "pid": pid,
+            "process": str(window.get("process") or ""),
+            "title": str(window.get("title") or ""),
+        }
+        if window.get("runtime_id"):
+            binding["runtime_id"] = str(window["runtime_id"])
+        return binding
+
     def _vision_frames_used(self, task_id: str) -> int:
         """Count frames already attached across this task's planning segments."""
 
@@ -1085,6 +1150,7 @@ class ControlPlane:
     def _stop_task_locked(self, task: dict[str, Any], *, by: str, summary: str) -> None:
         task["status"] = TaskStatus.STOPPED.value
         task["pending_approval"] = None
+        self._approval_frames.pop(task["id"], None)
         task["verification"] = VerificationStatus.UNVERIFIED.value
         task["result_summary"] = summary
         task["updated_at"] = isoformat()
@@ -1158,6 +1224,7 @@ class ControlPlane:
                 step["result_summary"] = "用户拒绝执行该动作。"
                 step["approval"] = None
                 task["pending_approval"] = None
+                self._approval_frames.pop(task_id, None)
                 self.repo.append_event(
                     task_id,
                     "approval.resolved",
@@ -1180,6 +1247,7 @@ class ControlPlane:
             }
             task["pending_approval"] = None
             task["status"] = TaskStatus.RUNNING.value
+            self._approval_frames.pop(task_id, None)
             self._persist_locked(task)
             self.repo.append_event(
                 task_id,
@@ -1284,6 +1352,7 @@ class ControlPlane:
         task["status"] = TaskStatus.FAILED.value
         task["verification"] = VerificationStatus.UNVERIFIED.value
         task["pending_approval"] = None
+        self._approval_frames.pop(task["id"], None)
         task["error_code"] = code
         task["error_message"] = message
         task["result_summary"] = message
@@ -1544,29 +1613,45 @@ class ControlPlane:
             decisions: list[PolicyDecision] = []
             if task["provider_revision"] != self._provider_revision[task["provider_id"]]:
                 raise AppError("PROVIDER_CHANGED", "规划期间模型配置已更改。")
+            window_binding = self._frame_window_binding(observation) if frames else None
+            if frames:
+                self._approval_frames[task_id] = frames[0]
+            else:
+                self._approval_frames.pop(task_id, None)
             for index, item in enumerate(plan.steps, start=offset):
                 action = item.action.normalized()
-                decision = self._evaluate(task, session, action, mode)
+                if action.type == ActionType.CLICK_AT and not (frames and window_binding is not None):
+                    # 坐标点击必须绑定随本次规划附带的授权窗口截图帧（ADR 0018）。
+                    decision = PolicyDecision(
+                        PolicyAction.PROHIBIT,
+                        RiskLevel.REVERSIBLE_WRITE,
+                        "policy.coordinate_requires_frame",
+                        ("坐标点击只在随规划附带授权窗口截图帧时可用；当前没有可用帧，已拒绝。",),
+                    )
+                else:
+                    decision = self._evaluate(task, session, action, mode)
                 decisions.append(decision)
-                plan_steps.append(
-                    {
-                        "index": index,
-                        "source_app": observation.app,
-                        "title": item.title,
-                        "action": action.to_dict(),
-                        "action_summary": action.describe(),
-                        "risk": decision.risk.value,
-                        "decision": decision.decision.value,
-                        "rule_id": decision.rule_id,
-                        "reasons": list(decision.reasons),
-                        "state": StepState.PENDING.value,
-                        "verification": VerificationStatus.UNVERIFIED.value,
-                        "result_summary": "",
-                        "error_code": None,
-                        "executed_at": None,
-                        "approval": None,
-                    }
-                )
+                step_entry: dict[str, Any] = {
+                    "index": index,
+                    "source_app": observation.app,
+                    "title": item.title,
+                    "action": action.to_dict(),
+                    "action_summary": action.describe(),
+                    "risk": decision.risk.value,
+                    "decision": decision.decision.value,
+                    "rule_id": decision.rule_id,
+                    "reasons": list(decision.reasons),
+                    "state": StepState.PENDING.value,
+                    "verification": VerificationStatus.UNVERIFIED.value,
+                    "result_summary": "",
+                    "error_code": None,
+                    "executed_at": None,
+                    "approval": None,
+                }
+                if action.type == ActionType.CLICK_AT and frames and window_binding is not None:
+                    # 只存帧哈希与窗口身份（元数据），不存像素；执行前重新抓帧比对。
+                    step_entry["target_frame"] = {"sha256": frames[0].sha256, "window": window_binding}
+                plan_steps.append(step_entry)
             task["summary"] = plan.summary
             task["plan_summary"] = plan.summary
             task["plan"] = completed + plan_steps
@@ -1810,9 +1895,16 @@ class ControlPlane:
                     },
                 )
 
-            if session.driver is self.driver:
-                self._last_shared_task = task_id
-            result = session.driver.execute(action, session.stop_event)
+            pre_error: ActionResult | None = None
+            if action.type == ActionType.CLICK_AT:
+                # 批准后、执行前重新抓取授权窗口画面：哈希不一致则审批失效、零输入（ADR 0018）。
+                pre_error = self._verify_click_at_frame(step)
+            if pre_error is not None:
+                result = pre_error
+            else:
+                if session.driver is self.driver:
+                    self._last_shared_task = task_id
+                result = session.driver.execute(action, session.stop_event)
 
             # This is outside _lock: UIA can take seconds. A successful dispatch
             # and a failed postcondition are different facts in the audit trail.
@@ -1921,6 +2013,41 @@ class ControlPlane:
             if replan and not self._plan(task_id, session, provider, frame):
                 return
 
+    def _verify_click_at_frame(self, step: dict[str, Any]) -> ActionResult | None:
+        """Re-capture the authorized window and require the approved frame unchanged.
+
+        Returns ``None`` when the fresh in-memory frame matches the bound hash
+        (execution may proceed); otherwise returns an unexecuted ActionResult
+        with a stable error code so zero input is sent.
+        """
+
+        binding = step.get("target_frame")
+        vision = self.vision
+        if (
+            not isinstance(binding, dict)
+            or not isinstance(binding.get("sha256"), str)
+            or vision is None
+            or getattr(vision, "vision", False) is not True
+        ):
+            return ActionResult(
+                False, False, "坐标点击缺少可复核的截图帧绑定（需 --vision 显式启用），已拒绝执行。", "VISION_REQUIRED"
+            )
+        try:
+            result = vision.capture(ocr=False, preview=True, expected=binding.get("window"))
+        except AppError as exc:
+            return ActionResult(False, False, f"无法重新截取目标窗口以复核画面：{exc.message}", exc.code)
+        frame, reason = build_vision_frame(result, app=str((binding.get("window") or {}).get("process") or ""))
+        if frame is None:
+            return ActionResult(False, False, f"重新截取的画面不可用（{reason}），已拒绝坐标点击。", "VISION_FRAME_UNAVAILABLE")
+        if frame.sha256 != binding.get("sha256"):
+            return ActionResult(
+                False,
+                False,
+                "当前窗口画面与批准时的截图不一致，坐标点击已取消；请重新发起任务并在预览中核对目标。",
+                "FRAME_CHANGED",
+            )
+        return None
+
     def _request_approval_locked(
         self,
         task: dict[str, Any],
@@ -1969,6 +2096,7 @@ class ControlPlane:
         )
 
     def _complete_success_locked(self, task: dict[str, Any]) -> None:
+        self._approval_frames.pop(task.get("id", ""), None)
         steps = task.get("plan", [])
         done_steps = [step for step in steps if step["state"] == StepState.DONE.value]
         # "semantic" drivers verify every action (an unverified step fails the

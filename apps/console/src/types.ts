@@ -206,6 +206,21 @@ export interface TaskEventsResponse {
   next_cursor: number;
 }
 
+export interface ApprovalPreview {
+  task_id: string;
+  step_seq: number;
+  action_hash: string;
+  x: number;
+  y: number;
+  label?: string | null;
+  mime: string;
+  width: number;
+  height: number;
+  jpeg: string;
+  frames_persisted: boolean;
+  note?: string;
+}
+
 export interface ErrorEnvelope {
   error?: {
     code?: string;

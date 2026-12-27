@@ -325,6 +325,7 @@ export function TaskView({
             busy={approvalBusy}
             error={actionError}
             onResolve={onResolve}
+            taskId={task.id}
           />
         ) : null}
 

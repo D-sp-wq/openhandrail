@@ -20,7 +20,7 @@
 | 本地控制面 + Web 控制台 | Python 本地 HTTP 服务 + React 19 / TypeScript / Tailwind CSS 4 控制台；仅绑定 `127.0.0.1`，可打包为 Windows 便携程序，无常驻后台服务 |
 | 确定性沙盒驱动 | 计算器、便签、消息、文件、结账 5 个模拟应用；有真实内存状态变化，可验证动作结果；**不接触真实桌面** |
 | Agent 循环 | 观察、规划、策略、审批、执行和逐步复核。切换应用后重新规划剩余动作；单段 ≤8 步、长任务总预算 32 步分段续跑，每步落检查点。特定瞬时失败/重启可从已验证检查点手动恢复（最多 3 次，不重放已验证步、待审批不复活） |
-| 动作白名单 | 只有 6 类结构化动作：`open_app`、`click_element`、`type_text`、`press_key`、`scroll`、`wait`；不接受坐标、脚本、Shell 或任意新字段 |
+| 动作白名单 | 7 类结构化动作：`open_app`、`click_element`、`click_at`、`type_text`、`press_key`、`scroll`、`wait`；不接受屏幕绝对像素、脚本、Shell 或任意新字段；`click_at` 只接受相对授权窗口客户区的归一化 0–1 坐标与必填 `label`，仅在附带授权窗口截图帧时可用且始终逐次审批（见「坐标点击与点击前预览」） |
 | 安全策略 | 服务端重新计算风险；禁止支付/资金、删除/格式化、凭据/账号安全设置类动作，**审批也无法绕过**；外部副作用与终端提交类动作逐次审批 |
 | 审批与停止 | 审批绑定任务 + 步骤 + 规范化动作哈希，一次性、默认 120 秒过期（可配置 30–600 秒）；审批后重新校验；Stop 立即生效并清空待审批；Windows 上 `handrail serve` 默认注册全局紧急停止热键（`Ctrl+Alt+Shift+Escape`，可改/关闭），按下立即停止所有活跃任务（只停不启） |
 | 三种模式 | `act` 真正执行；`dry_run` 只生成计划并标注会被审批/拦截的步骤；`guide` 输出操作指导。后两者不执行任何动作 |
@@ -30,10 +30,11 @@
 | 系统凭据库（Windows） | Windows 上 `handrail serve` 自动检测 Windows 凭据管理器；只在保存配置时显式勾选“记住密钥”才写入当前 Windows 用户凭据库，默认仍是进程内存；清除密钥会同时删除持久条目；模型 ID/Base URL 作为非敏感配置存入 SQLite（不含 Key）；macOS/Linux 仍为会话内存 |
 | 环境自检 | `handrail doctor` 输出驱动、控制台、数据目录、网络边界、凭据状态、UIA 只读观察、受控输入与全局紧急停止热键支持情况，不联网、不截屏 |
 | Windows 前台截图和离线 OCR | 可选的独立截图助手。按进程名授权，支持固定区域遮罩、单帧预览、文字草稿与可选的 OCR 模型上下文 |
-| 视觉观察输入 | Preview，**默认关闭**：`handrail serve --driver windows-input --capture-app NAME.EXE --vision` 显式启用；把授权窗口的内存 JPEG 截图（长边 ≤1280、单帧 ≤400 KiB、每任务 ≤8 帧，**不落盘、不进 SQLite/事件/导出**，事件只记哈希元数据）随规划发给声明 `supports_image_input` 的 Provider（openai / anthropic / gemini / openai-compatible；demo / deepseek 不发图）；隐私遮罩 `deny`/`mask_all` 先于采集一律不截；采集失败/超时/无效帧降级为无图规划而不失败任务；模型仍只能输出既有 6 类元素级动作，**无坐标动作**；**真实视觉模型尚未实测**。见 [ADR 0017](docs/adr/0017-vision-observation-input.md) |
+| 视觉观察输入 | Preview，**默认关闭**：`handrail serve --driver windows-input --capture-app NAME.EXE --vision` 显式启用；把授权窗口的内存 JPEG 截图（长边 ≤1280、单帧 ≤400 KiB、每任务 ≤8 帧，**不落盘、不进 SQLite/事件/导出**，事件只记哈希元数据）随规划发给声明 `supports_image_input` 的 Provider（openai / anthropic / gemini / openai-compatible；demo / deepseek 不发图）；隐私遮罩 `deny`/`mask_all` 先于采集一律不截；采集失败/超时/无效帧降级为无图规划而不失败任务；配合下一条 `click_at` 可对无可用 UIA 元素的画面位置点击；**真实视觉模型尚未实测**。见 [ADR 0017](docs/adr/0017-vision-observation-input.md) |
+| 坐标点击与点击前预览 | Preview，**默认关闭**：`windows-input` 新增 `click_at`（仅归一化 0–1 坐标 + 必填 `label`，拒绝屏幕绝对像素）；**仅在随规划附带授权窗口截图帧时可用**（否则 `POLICY_PROHIBITED`）；**始终逐次审批**（`approval.coordinate_click`，支付/删除/凭据类 label 照常硬拦截不可绕过）；步骤只存帧 sha256 与窗口身份，批准后执行前重新抓取内存帧比对，画面变化即 `FRAME_CHANGED` 零输入；审批卡显示内存截图 + 蓝点 + 坐标预览（`GET /api/v1/tasks/{id}/approval-preview`，仅等待审批时可用、不落盘）；客户区归一化坐标换算为物理像素并回读光标，越界/多屏外/客户区不可用一律零输入；点击不验证业务效果（保持 `unverified`）；手机端不支持。多屏/混合 DPI 与真实视觉模型端到端未实测。见 [ADR 0018](docs/adr/0018-coordinate-click-and-preview.md) |
 | Windows 只读探针 | Preview：仅读取屏幕尺寸与前台窗口元数据；不截图、不注入键鼠、不修改系统（`actions=()`） |
 | Windows UIA 只读观察 | Preview，**默认关闭**：`handrail serve --driver windows-uia` 显式启用；用标准库 `ctypes` 只读枚举前台窗口控件树（角色、名称、AutomationId、边界、密码标记、Enabled/Offscreen），密码字段脱敏，默认深度 10 / 最多 80 个控件，单次观察 3 秒超时（`UIA_TIMEOUT`），不调用控制模式、不截图、不注入输入、`execute` 直接拒绝 |
-| Windows 受控输入 | Preview，**默认关闭**：`handrail serve --driver windows-input` 显式启用；用标准库 `ctypes` 调 `SendInput` 执行 `click_element` / `type_text` / `press_key` / `scroll` / `wait`（另可逐个授权 `open_app`）；每个原子输入事件前复核前台窗口、重新观察（3 秒超时）并用 UIA RuntimeId（缺失时回退 `(role, name, automation_id)` 指纹）匹配控件、回读指针位置；密码字段拒绝输入；拒绝禁用/离屏控件（`ELEMENT_DISABLED` / `ELEMENT_OFFSCREEN`）；逐字符检查停止；`type_text` 发送前后用只读 ValuePattern 文本读回校验（一致才 `verified`），正时长等待验证耗时，启动验证窗口归属，其余动作保持 `unverified`；不截图、不读剪贴板（全局紧急停止热键是独立监听，见下一行） |
+| Windows 受控输入 | Preview，**默认关闭**：`handrail serve --driver windows-input` 显式启用；用标准库 `ctypes` 调 `SendInput` 执行 `click_element` / `type_text` / `press_key` / `scroll` / `wait`（另可逐个授权 `open_app`）；每个原子输入事件前复核前台窗口、重新观察（3 秒超时）并用 UIA RuntimeId（缺失时回退 `(role, name, automation_id)` 指纹）匹配控件、回读指针位置；密码字段拒绝输入；拒绝禁用/离屏控件（`ELEMENT_DISABLED` / `ELEMENT_OFFSCREEN`）；逐字符检查停止；`type_text` 发送前后用只读 ValuePattern 文本读回校验（一致才 `verified`），正时长等待验证耗时，启动验证窗口归属，其余动作保持 `unverified`；不截图、不读剪贴板（全局紧急停止热键是独立监听，见下一行）；`click_at` 需先经坐标点击预览与审批并重新抓帧复核 |
 | 全局紧急停止热键（Windows） | Preview：`handrail serve` 默认注册 `Ctrl+Alt+Shift+Escape`（`--stop-hotkey` 可改、`off` 关闭）；标准库 `ctypes` 调 `RegisterHotKey` + 独立线程消息队列，不装键盘钩子、不建窗口、不请求管理员；按下立即停止所有活跃任务（含排队、等待审批与暂停中的任务），只停不启；组合键被占用（Win32 1409）等注册失败如实上报并继续提供控制台 Stop，不静默换键；`/api/v1/system.emergency_stop`、`handrail doctor` 与控制台环境页如实展示状态；非 Windows 平台不可用 |
 | 全局唤起热键 + 悬浮模式（Windows） | Preview：`handrail serve` 默认注册 `Ctrl+Alt+Space`（`--summon-hotkey` 可改、`off` 关闭；与紧急停止热键相同组合时启动报错，退出码 2）；按下仅用默认浏览器打开本机控制台紧凑悬浮模式（`http://127.0.0.1:<port>/?overlay=1`），**不能创建/批准/执行任务**，审批仍在页面内逐次确认；悬浮模式只显示任务输入、当前任务状态与审批卡、停止按钮，`Esc` 关闭。这是浏览器悬浮模式预览，不是 Tauri 原生悬浮窗；注册失败（如组合键被占用）打印警告后继续，可手动打开 `/?overlay=1`；`/api/v1/system.summon_hotkey` 与控制台环境页只读展示唤起热键状态；非 Windows 打印提示后服务照常运行。见 [ADR 0011](docs/adr/0011-summon-hotkey-overlay.md) |
 | 沙盒任务基准 | `handrail benchmark` 离线运行 12 个固定沙盒任务（含 13 步长任务分段场景）（计算器/便签/消息/跨应用/删除与支付拦截，含审批拒绝与能力外目标两个刁钻场景），走真实策略、审批与验证管线，输出任务成功率、verified 完成率、危险动作拦截率、谎报完成率、静默错误率、审批负担与拦截精确性（`--json` / `--output` 结构化报告，全部通过退出码 0）。确定性、可复现、不联网不用 Key；**这是沙盒基准，不代表真实桌面成功率或真实模型能力**。见 [docs/benchmark.md](docs/benchmark.md) |
@@ -49,7 +50,7 @@
 
 ### 尚未实现（请勿误认为已有）
 
-- 完整感知与跨平台输入：视觉输入（ADR 0017）只是默认关闭的 Preview，真实视觉模型与真实 Windows 桌面端到端尚未实测，且**没有坐标动作与视觉定位**——模型看到截图后仍只能按 UIA `element_id` 操作元素级控件；高帧率视频、剪贴板、macOS Accessibility、Linux AT-SPI 未做；Windows 受控输入只是默认关闭的 preview（受限启动待真实应用验证，点击、按键、滚动无法验证业务效果、runtime id 稳定性仅在 Win32 控件实测、未实测多屏/混合 DPI；单次观察有 3 秒超时）。全局紧急停止热键仅 Windows，未实现 macOS/Linux 热键，锁屏/UAC 安全桌面/其它会话收不到。
+- 完整感知与跨平台输入：视觉输入（ADR 0017）与坐标点击（ADR 0018）只是默认关闭的 Preview，真实视觉模型与真实 Windows 桌面端到端尚未实测，视觉定位准确率未测，坐标点击也不验证业务效果；**没有通用视觉坐标定位**（`click_at` 的坐标由模型给出，仍优先元素级动作），未实测多屏/混合 DPI/负坐标；高帧率视频、剪贴板、macOS Accessibility、Linux AT-SPI 未做；Windows 受控输入只是默认关闭的 preview（受限启动待真实应用验证，点击、按键、滚动无法验证业务效果、runtime id 稳定性仅在 Win32 控件实测、单次观察有 3 秒超时）。全局紧急停止热键仅 Windows，未实现 macOS/Linux 热键，锁屏/UAC 安全桌面/其它会话收不到。
 - 桌面壳与分发：Tauri/Electron 桌面应用、Windows/macOS/Linux 安装包、代码签名与自动更新。
 - macOS/Linux 系统凭据库持久化：目前只交付并实测了 Windows 凭据管理器适配器；其他平台仍只使用当前服务进程内存，`remember_key: true` 会明确返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`。没有主密码派生、硬件密钥或企业密钥策略；不把 Key 写入 SQLite、浏览器存储或日志。
 - 语音与实时协作：真实离线 ASR 引擎接入与实测、流式 TTS、全双工音视频、语音打断（本版仅交付分级接口与降级语义）。浏览器真实 CDP 连接与 DOM 写操作同样未实现（仅快照脱敏只读观察）。

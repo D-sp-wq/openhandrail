@@ -88,7 +88,7 @@ flowchart LR
 
 | 驱动 | 平台 | 真实输入 | 感知 | 动作 | 验证 |
 | --- | --- | --- | --- | --- | --- |
-| `sandbox` | 跨平台 | 否 | 活动应用、元素树、状态快照 | 6 类白名单动作 | 语义状态校验 |
+| `sandbox` | 跨平台 | 否 | 活动应用、元素树、状态快照 | 7 类白名单动作（含 `click_at`） | 语义状态校验 |
 | `windows-probe` | Windows | 否 | 屏幕尺寸、前台窗口标题/矩形/PID | 无（`execute` 直接拒绝） | 无 |
 | `windows-uia`（preview） | Windows | 否 | 前台窗口 UIA 控件树：角色、名称、AutomationId、边界、密码标记、`enabled`/`offscreen`（默认深度 10 / 最多 80 控件；密码名称脱敏；单次观察 3 秒超时 → `UIA_TIMEOUT`/503） | 无（`actions=()`，`execute` 抛 `DRIVER_READ_ONLY`） | 无（`verification="none"`） |
 | `windows-input`（preview，默认关闭） | Windows | 是（显式 `--driver windows-input`） | 前台窗口 UIA 观察，3 秒单次超时 | 点击、文本、按键、滚动、等待，另可逐个授权 `open_app` | `value_pattern`。文本验证追加一致，启动验证新窗口归属，正时长等待验证耗时，其余未验证 |

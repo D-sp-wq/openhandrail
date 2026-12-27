@@ -1,5 +1,6 @@
 import type { DeviceList, PairingQR, WindowFrame } from "../../../packages/shared-contracts/mobile";
 import type {
+  ApprovalPreview,
   ErrorEnvelope,
   ExecutionMode,
   PrivacyMaskInfo,
@@ -177,6 +178,9 @@ export const api = {
     });
     return data.task;
   },
+
+  approvalPreview: (taskId: string): Promise<ApprovalPreview> =>
+    request(`/tasks/${encodeURIComponent(taskId)}/approval-preview`),
 
   resolveApproval: async (
     taskId: string,

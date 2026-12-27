@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { api } from "../api";
 import { ApprovalCard } from "./ApprovalCard";
 import type { PendingApproval } from "../types";
 
@@ -50,6 +51,68 @@ describe("ApprovalCard", () => {
     expect(onResolve).toHaveBeenCalledWith("approve_once");
     await user.click(screen.getByRole("button", { name: /拒绝并终止/ }));
     expect(onResolve).toHaveBeenCalledWith("reject");
+  });
+
+  it("shows the screenshot with a target dot for a coordinate click approval", async () => {
+    const previewSpy = vi.spyOn(api, "approvalPreview").mockResolvedValue({
+      task_id: "task_coord",
+      step_seq: 0,
+      action_hash: "b".repeat(64),
+      x: 0.25,
+      y: 0.75,
+      label: "登录按钮",
+      mime: "image/jpeg",
+      width: 800,
+      height: 600,
+      jpeg: "AAAA",
+      frames_persisted: false,
+    });
+    try {
+      render(
+        <ApprovalCard
+          approval={approval({
+            action: { type: "click_at", x: 0.25, y: 0.75, label: "登录按钮" },
+            action_summary: "点击坐标 (0.250, 0.750) [登录按钮]",
+            rule_id: "approval.coordinate_click",
+          })}
+          busy={false}
+          error={null}
+          onResolve={vi.fn()}
+          taskId="task_coord"
+        />,
+      );
+      expect(await screen.findByAltText("坐标点击目标预览")).toBeInTheDocument();
+      expect(screen.getByAltText("坐标点击目标预览").getAttribute("src")).toBe("data:image/jpeg;base64,AAAA");
+      const dot = screen.getByTestId("approval-target-dot");
+      expect(dot.style.left).toBe("25%");
+      expect(dot.style.top).toBe("75%");
+      expect(screen.getByText(/目标：登录按钮 · x=0\.250 · y=0\.750/)).toBeInTheDocument();
+      expect(screen.getByText(/执行前会重新抓帧比对/)).toBeInTheDocument();
+      expect(previewSpy).toHaveBeenCalledWith("task_coord");
+    } finally {
+      previewSpy.mockRestore();
+    }
+  });
+
+  it("explains when a coordinate click preview is unavailable", async () => {
+    const previewSpy = vi.spyOn(api, "approvalPreview").mockRejectedValue(new Error("gone"));
+    try {
+      render(
+        <ApprovalCard
+          approval={approval({
+            action: { type: "click_at", x: 0.5, y: 0.5, label: "目标" },
+            rule_id: "approval.coordinate_click",
+          })}
+          busy={false}
+          error={null}
+          onResolve={vi.fn()}
+          taskId="task_coord"
+        />,
+      );
+      expect(await screen.findByText(/预览不可用（画面已变化、审批已失效或未启用 --vision）/)).toBeInTheDocument();
+    } finally {
+      previewSpy.mockRestore();
+    }
   });
 
   it("disables decisions when busy or expired", async () => {

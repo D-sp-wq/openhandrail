@@ -548,6 +548,14 @@ class HandrailHandler(BaseHTTPRequestHandler):
                 extra_headers={"Content-Disposition": f'attachment; filename="openhandrail-{task_id}.json"'},
             )
             return
+        if len(segments) == 5 and segments[4] == "approval-preview":
+            self._require_method("GET")
+            self._send_json(
+                200,
+                plane.approval_preview(task_id),
+                extra_headers={"Cache-Control": "no-store"},
+            )
+            return
         if len(segments) == 5 and segments[4] == "control":
             self._require_method("POST")
             body = self._read_json()

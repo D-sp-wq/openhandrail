@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, CircleAlert, Clock3, ShieldAlert, X } from "lucide-react";
-import type { PendingApproval } from "../types";
+import type { ApprovalPreview, PendingApproval } from "../types";
+import { api } from "../api";
 import { formatClock, riskLabel } from "../format";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
@@ -10,13 +11,38 @@ interface ApprovalCardProps {
   busy: boolean;
   error: string | null;
   onResolve: (decision: "approve_once" | "reject") => void;
+  taskId?: string;
 }
 
-export function ApprovalCard({ approval, busy, error, onResolve }: ApprovalCardProps) {
+export function ApprovalCard({ approval, busy, error, onResolve, taskId }: ApprovalCardProps) {
   const [now, setNow] = useState(() => Date.now());
   const remote = ["approval.mobile_desktop", "approval.registered_app"].includes(approval.rule_id);
+  const clickAt = approval.action.type === "click_at";
+  const [preview, setPreview] = useState<ApprovalPreview | null>(null);
+  const [previewState, setPreviewState] = useState<"idle" | "loading" | "ready" | "unavailable">("idle");
   const [waiting, setWaiting] = useState(false);
   const pending = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (!clickAt || !taskId) {
+      setPreview(null);
+      setPreviewState("idle");
+      return;
+    }
+    let cancelled = false;
+    setPreview(null);
+    setPreviewState("loading");
+    api.approvalPreview(taskId)
+      .then((data) => {
+        if (cancelled) return;
+        setPreview(data);
+        setPreviewState("ready");
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewState("unavailable");
+      });
+    return () => { cancelled = true; };
+  }, [clickAt, taskId, approval.action_hash]);
   useEffect(() => () => window.clearTimeout(pending.current), []);
   function approve() {
     if (!remote) return onResolve("approve_once");
@@ -87,6 +113,39 @@ export function ApprovalCard({ approval, busy, error, onResolve }: ApprovalCardP
           </p>
           {approval.action.text && <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-sm">{approval.action.text}</pre>}
         </div>
+
+        {clickAt ? (
+          <div>
+            <div className="text-xs font-bold text-ink-800">点击前预览（蓝点为将点击的位置）</div>
+            {preview ? (
+              <div className="relative mt-1.5 overflow-hidden rounded-xl border border-signal-500/20 bg-ink-950">
+                <img
+                  src={`data:${preview.mime};base64,${preview.jpeg}`}
+                  alt="坐标点击目标预览"
+                  className="block w-full"
+                />
+                <span
+                  aria-hidden="true"
+                  data-testid="approval-target-dot"
+                  className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-blue-500 shadow"
+                  style={{ left: `${preview.x * 100}%`, top: `${preview.y * 100}%` }}
+                />
+              </div>
+            ) : (
+              <p role="status" className="mt-1.5 text-xs leading-5 text-ink-600">
+                {previewState === "unavailable"
+                  ? "预览不可用（画面已变化、审批已失效或未启用 --vision）；请拒绝并在核对目标后重新发起。"
+                  : "正在加载点击前预览…"}
+              </p>
+            )}
+            <p className="mt-1.5 break-all font-mono text-xs text-ink-700">
+              目标：{approval.action.label || "未命名"} · x={Number(approval.action.x ?? 0).toFixed(3)} · y={Number(approval.action.y ?? 0).toFixed(3)}（相对授权窗口客户区）
+            </p>
+            <p className="mt-1 text-xs leading-5 text-ink-500">
+              批准仅对当前截图画面生效：执行前会重新抓帧比对，画面变化即取消点击；点击后不验证业务效果。
+            </p>
+          </div>
+        ) : null}
 
         <div>
           <div className="text-xs font-bold text-ink-800">为什么需要审批</div>

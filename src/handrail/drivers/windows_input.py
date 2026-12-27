@@ -201,6 +201,45 @@ def window_center(rect: dict[str, Any] | None, screen_width: int, screen_height:
     return click_point({"bounds": rect}, screen_width, screen_height)
 
 
+def coordinate_point(
+    x: Any,
+    y: Any,
+    client: dict[str, Any] | None,
+    screen_width: int,
+    screen_height: int,
+) -> tuple[int, int]:
+    """Map normalized 0–1 coordinates inside a window's client area to a screen pixel.
+
+    The screenshot frame and the click share the same client-area coordinate
+    space; anything missing, malformed or outside the primary screen is refused
+    (ADR 0018). Multi-monitor / negative coordinates remain unsupported.
+    """
+
+    if isinstance(x, bool) or isinstance(y, bool) or not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
+        raise InputError("INVALID_COORDINATE", "坐标动作缺少有效的归一化坐标。")
+    if not (0.0 <= float(x) <= 1.0 and 0.0 <= float(y) <= 1.0):
+        raise InputError("INVALID_COORDINATE", "归一化坐标必须在 0–1 之间。")
+    if not isinstance(client, dict):
+        raise InputError("CLIENT_AREA_UNAVAILABLE", "无法读取目标窗口客户区，已放弃坐标点击。")
+    values: list[int] = []
+    for key in ("left", "top", "width", "height"):
+        value = client.get(key)
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise InputError("CLIENT_AREA_UNAVAILABLE", "目标窗口客户区信息不完整，已放弃坐标点击。")
+        values.append(value)
+    left, top, width, height = values
+    if width <= 0 or height <= 0:
+        raise InputError("CLIENT_AREA_UNAVAILABLE", "目标窗口客户区为空，已放弃坐标点击。")
+    px = left + min(width - 1, max(0, int(round(float(x) * (width - 1)))))
+    py = top + min(height - 1, max(0, int(round(float(y) * (height - 1)))))
+    if not (0 <= px < screen_width and 0 <= py < screen_height):
+        raise InputError(
+            "COORDINATE_OFFSCREEN",
+            f"目标点 ({px}, {py}) 不在主屏幕 {screen_width}×{screen_height} 内；多屏/负坐标暂不支持。",
+        )
+    return px, py
+
+
 def value_readback_verdict(before: str | None, typed: str, after: str | None) -> str:
     """Classify a ValuePattern text readback taken after ``type_text``.
 
@@ -288,6 +327,10 @@ if IS_WINDOWS:  # pragma: no cover - Windows only
             u.IsIconic.restype = ctypes.c_int
             u.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)]
             u.GetWindowRect.restype = ctypes.c_int
+            u.GetClientRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)]
+            u.GetClientRect.restype = ctypes.c_int
+            u.ClientToScreen.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.POINT)]
+            u.ClientToScreen.restype = ctypes.c_int
             u.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
             u.GetCursorPos.restype = ctypes.c_int
             u.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
@@ -359,6 +402,23 @@ if IS_WINDOWS:  # pragma: no cover - Windows only
 
         def observe(self, max_depth: int, max_elements: int) -> dict[str, Any]:
             return observe_foreground(max_depth=max_depth, max_elements=max_elements, timeout=self.observe_timeout)
+
+        def client_area(self, hwnd: int) -> dict[str, int] | None:
+            """Client area of ``hwnd`` in physical screen pixels (this process is DPI aware)."""
+
+            if int(hwnd) <= 0:
+                return None
+            rect = wintypes.RECT()
+            if not self._user32.GetClientRect(ctypes.c_void_p(int(hwnd)), ctypes.byref(rect)):
+                return None
+            point = wintypes.POINT(0, 0)
+            if not self._user32.ClientToScreen(ctypes.c_void_p(int(hwnd)), ctypes.byref(point)):
+                return None
+            width = int(rect.right - rect.left)
+            height = int(rect.bottom - rect.top)
+            if width <= 0 or height <= 0:
+                return None
+            return {"left": int(point.x), "top": int(point.y), "width": width, "height": height}
 
         def focused(self) -> dict[str, Any] | None:
             from .windows_uia import read_focus

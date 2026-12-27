@@ -90,6 +90,18 @@ class FakeBackend:
         self.process = str(window.get("process", WINDOW["process"]))
         self.screen = tuple(window.get("screen", (1920, 1080)))
         self.rect = window.get("rect", {"left": 100, "top": 50, "right": 1100, "bottom": 650})
+        rect = self.rect if isinstance(self.rect, dict) else None
+        default_client = (
+            {
+                "left": rect["left"] + 8,
+                "top": rect["top"] + 32,
+                "width": max(1, rect["right"] - rect["left"] - 16),
+                "height": max(1, rect["bottom"] - rect["top"] - 40),
+            }
+            if rect
+            else None
+        )
+        self.client = window.get("client", default_client)
         self.minimized = bool(window.get("minimized", False))
         self.calls: list[tuple[Any, ...]] = []
         self.cursor = (-1, -1)
@@ -129,6 +141,9 @@ class FakeBackend:
         if self.read_values:
             return self.read_values.pop(0)
         return None
+
+    def client_area(self, hwnd: int) -> dict[str, int] | None:
+        return dict(self.client) if isinstance(self.client, dict) else None
 
     def foreground(self) -> dict[str, Any]:
         if self.foreground_override is not None:
@@ -1352,6 +1367,26 @@ class WindowsInputLiveTests(unittest.TestCase):
 
     def _edit(self, observation: Any) -> dict[str, Any]:
         return next(e for e in observation.elements if e["role"] == "edit" and not e["is_password"])
+
+    def test_click_at_reaches_the_real_window_at_normalized_client_coordinate(self) -> None:
+        driver = WindowsInputDriver()
+        observation = driver.observe()
+        button = next(e for e in observation.elements if e["role"] == "button" and e["name"] == "确定")
+        bounds = button["bounds"]
+        center_x = bounds["left"] + (bounds["right"] - bounds["left"]) // 2
+        center_y = bounds["top"] + (bounds["bottom"] - bounds["top"]) // 2
+        client = driver._get_backend().client_area(self.window.hwnd)
+        self.assertIsNotNone(client)
+        assert client is not None
+        x = (center_x - client["left"]) / max(1, client["width"] - 1)
+        y = (center_y - client["top"]) / max(1, client["height"] - 1)
+        self.assertTrue(0.0 <= x <= 1.0 and 0.0 <= y <= 1.0, (x, y, client, bounds))
+        action = Action.from_dict({"type": "click_at", "x": round(x, 5), "y": round(y, 5), "label": "确定"})
+        before = self.window.click_count()
+        result = driver.execute(action, threading.Event())
+        self.assertTrue(result.executed, result.summary)
+        self.assertFalse(result.verified)
+        wait_until(lambda: self.window.click_count() == before + 1, timeout=2.0, message="coordinate click not observed")
 
     def test_live_post_action_reads_the_same_window_and_control(self) -> None:
         driver = WindowsInputDriver()
