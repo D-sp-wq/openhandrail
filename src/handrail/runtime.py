@@ -74,6 +74,7 @@ from .privacy_mask import (
 )
 from .safety import PolicyDecision, SafetyPolicy, scan_untrusted_text
 from .voice import VoiceInputService
+from .watch import VisionWatchSource, WatchService, WatchSpec
 from .storage import Repository
 from .vault import CredentialVault, CredentialVaultError, SessionVault
 
@@ -151,6 +152,14 @@ class ControlPlane:
         self.mask_config = MaskConfig()
         self.voice = VoiceInputService(enabled=False)
         self.browser_dom = BrowserDomObserver(enabled=False)
+        # 事件驱动低频感知 watch（ADR 0016）：默认关闭、无活跃 watch；
+        # 帧源仅在显式截图授权（vision）存在时可用，命中只通知不执行。
+        self.watch = WatchService(
+            audit=self.repo.append_audit,
+            mask_config_provider=lambda: self.mask_config,
+            source_factory=lambda mask: VisionWatchSource(self.vision, mask),
+            source_available=lambda: self.vision is not None,
+        )
         self._load_persisted_mask()
         self._load_persisted_providers()
         self._recover_interrupted_tasks()
@@ -218,6 +227,16 @@ class ControlPlane:
         masked, detail = apply_mask_to_capture(result, self.mask_config)
         self.audit_mask_decision(detail, surface=surface)
         return masked
+
+    # ------------------------------------------------- watch (ADR 0016)
+    def watch_status(self) -> dict[str, Any]:
+        return self.watch.status()
+
+    def start_watch(self, spec: WatchSpec) -> dict[str, Any]:
+        return self.watch.start(spec)
+
+    def stop_watch(self, *, by: str = "user") -> dict[str, Any]:
+        return self.watch.stop(by=by)
 
     # ------------------------------------------------------------- lifecycle
     def _load_persisted_providers(self) -> None:
@@ -383,6 +402,7 @@ class ControlPlane:
                 )
 
     def shutdown(self, timeout: float = 3.0) -> None:
+        self.watch.stop(by="shutdown")
         if self._summon_hotkey is not None:
             try:
                 self._summon_hotkey.stop()
@@ -618,6 +638,7 @@ class ControlPlane:
             "privacy_mask": self.mask_config.describe(),
             "voice": self.voice.status(),
             "browser_dom": self.browser_dom.describe(),
+            "watch": self.watch.status(),
             "emergency_stop": self.emergency_stop_info(),
             "summon_hotkey": self.summon_hotkey_info(),
             "safety": self.policy.describe(),
@@ -938,6 +959,7 @@ class ControlPlane:
 
         if self.stream:
             self.stream.stop()
+        self.watch.stop(by=by)
         with self._lock:
             tasks = self.repo.unfinished_tasks()
             for task in tasks:

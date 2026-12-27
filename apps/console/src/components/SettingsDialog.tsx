@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Check,
+  Eye,
   CircleAlert,
   CircleCheck,
   Cpu,
@@ -25,6 +26,7 @@ import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { CompanionPanel } from "./CompanionPanel";
 import { PrivacyMaskCard } from "./PrivacyMaskCard";
+import { WatchCard } from "./WatchCard";
 
 type Tab = "providers" | "system";
 type Busy = "save" | "test" | "clear" | null;
@@ -758,6 +760,10 @@ export function SettingsDialog({
 
                   <SystemCard icon={<ShieldCheck className="size-4" aria-hidden="true" />} title="按应用隐私遮罩">
                     <PrivacyMaskCard initial={system.privacy_mask} />
+                  </SystemCard>
+
+                  <SystemCard icon={<Eye className="size-4" aria-hidden="true" />} title="事件驱动 watch（100ms 自适应截帧）">
+                    <WatchCard initial={system.watch} />
                   </SystemCard>
 
                   <SystemCard icon={<Cpu className="size-4" aria-hidden="true" />} title="离线语音与浏览器 DOM（只读预览）">

@@ -19,3 +19,4 @@
 | [0013](0013-perception-fusion-read-only.md) | 感知融合只读观察（UIA 控件树 + 截图元数据统一结构、默认关闭显式开关、密码元素剔除、截图不落盘、按应用遮罩预留接口）与 Provider 验证矩阵（沙盒规划探针、可脱敏报告、无 Key 不伪造） | Accepted |
 | [0014](0014-long-task-checkpoints-workflow-replay.md) | 长任务分段检查点（单段 ≤8 步、总预算 32 步、最多恢复 3 次、重启保留全验证检查点恢复资格、待审批不复活）与工作流录制回放（仅 verified 任务可编译、文本参数化、回放走同一策略/审批管线非免审批）；借鉴 OpenAdapt/Skyvern/UFO 原理自行实现，未复制代码（Skyvern AGPL 仅借原理） | Accepted |
 | [0015](0015-privacy-mask-voice-dom.md) | 按应用隐私遮罩落地（控制台/CLI/配置文件、建议清单确认才生效、决策进审计、观察与截图全路径覆盖）、离线语音分级接口（默认关闭、无引擎降级、不打包权重、悬浮语音按钮）与浏览器 DOM 只读观察（默认关闭、密码字段剔除、无点击/输入）；借鉴 Valen open-skydive/browser-use 原理自行实现，未复制代码 | Accepted |
+| [0016](0016-event-driven-watch.md) | 事件驱动感知 watch（活动期 100ms 自适应截帧、空闲退避 800ms、哈希去重+差分阈值、变化后才 OCR、命中只通知不执行、遮罩全程生效帧不落盘、wait_for_change 原语预留）；借鉴 Valen open-skydive/ThinkFlowLab openSkydive 原理自行实现，未复制代码；非实时视频监控 | Accepted |
