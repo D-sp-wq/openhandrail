@@ -47,8 +47,13 @@ foreach ($candidate in @(@("py", "-3.13"), @("py", "-3.12"), @("py", "-3.11"), @
     $probeArgs = @()
     if ($arg) { $probeArgs += $arg }
     $probeArgs += @("-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)")
+    # py 启动器找不到候选版本时会往 stderr 报错，在 Stop 策略下会中断脚本，这里临时降级为 Continue 再按退出码判断
+    $probeEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     & $exe @probeArgs 2>$null
-    if ($LASTEXITCODE -eq 0) {
+    $probeExit = $LASTEXITCODE
+    $ErrorActionPreference = $probeEap
+    if ($probeExit -eq 0) {
         $PythonCmd = $exe
         if ($arg) { $PythonArgs = @($arg) }
         break
