@@ -1,6 +1,17 @@
 # 贡献指南
 
-感谢你愿意参与 OpenHandrail。当前是早期预发布版本，我们尤其重视**安全边界、可验证性、诚实的能力声明**，不追求用宣传替代证据。
+欢迎一起开发 OpenHandrail。你可以直接通过公开仓库参与，无需申请写入权限。
+
+**[Fork 仓库](https://github.com/D-sp-wq/openhandrail/fork)** · [查看待办](https://github.com/D-sp-wq/openhandrail/issues) · [反馈问题或提出建议](https://github.com/D-sp-wq/openhandrail/issues/new/choose) · [提交 Pull Request](https://github.com/D-sp-wq/openhandrail/compare)
+
+想从一个小任务开始？可以复现一个窗口切换问题、补充一条测试，或在手机上验证配对流程。提交反馈时，请附上系统版本、复现步骤、预期结果和实际表现。请勿公开配对码、密钥或含私人信息的截图。
+
+| 开发方向 | 从这里开始 |
+| --- | --- |
+| Windows 跨应用操作、截图和 OCR | [桌面驱动](src/handrail/drivers) · [原生画面助手](apps/desktop/vision) |
+| Android 与 iOS 手机伴侣 | [移动端](apps/mobile) · [安装与配对说明](docs/MOBILE.md) |
+| Go 网关和自托管中继 | [网关源码](services/realtime-gateway) · [跨端测试](tests/cross-device) |
+| 控制台与审批交互 | [控制台源码](apps/console/src) |
 
 ## 开始之前
 
@@ -11,11 +22,13 @@
 
 ## 开发环境
 
-要求：Python 3.11+；Node.js 24+ 与 npm（前端锁定 `apps/console/package-lock.json`）。当前版本在 Windows / Python 3.12.6 / Node 24.15.0 上实测。
+请准备 Python 3.11+、Node.js 24 和 npm。开发网关还需要 Go 1.23+。先 Fork 仓库，再把下面的 `YOUR_NAME` 换成你的 GitHub 用户名。
 
 ```bash
 git clone https://github.com/YOUR_NAME/openhandrail.git
 cd openhandrail
+git remote add upstream https://github.com/D-sp-wq/openhandrail.git
+git switch -c feature/my-change
 
 python -m venv .venv
 # Windows: .venv\Scripts\Activate.ps1
@@ -25,6 +38,8 @@ python -m pip install -e .
 npm --prefix apps/console ci
 npm --prefix apps/console run build
 ```
+
+完成下方检查并提交改动后，运行 `git push -u origin HEAD`。打开自己的 Fork，点击 **Contribute → Open pull request**，确认目标是 `D-sp-wq/openhandrail` 的 `main` 分支。
 
 不安装可编辑包时，可用 `PYTHONPATH=src` 运行 Python 模块（PowerShell：`$env:PYTHONPATH="src"; python -m handrail ...`）。
 

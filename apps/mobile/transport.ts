@@ -10,7 +10,7 @@ export const transport: Transport = {
   sign: (text, seed) => bytesToHex(ed25519.sign(utf8ToBytes(text), hexToBytes(seed))),
   async post(url, body, headers) {
     const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), 8000);
+    const timer = setTimeout(() => abort.abort(), 12000);
     try {
       const result = await fetch(url, { method: "POST", body, headers, redirect: "error", signal: abort.signal });
       const data = await result.json();

@@ -25,7 +25,7 @@ from typing import Any
 from .windows_uia import DEFAULT_OBSERVE_TIMEOUT, _process_name, observe_foreground, read_focused_value
 
 IS_WINDOWS = sys.platform == "win32"
-SYSTEM_APPS = {"notepad": "notepad.exe", "mspaint": "mspaint.exe"}
+SYSTEM_APPS = {"notepad": "notepad.exe", "mspaint": "mspaint.exe", "charmap": "charmap.exe"}
 
 WHEEL_DELTA = 120
 

@@ -16,6 +16,9 @@ from .drivers.sandbox import SandboxDriver
 from .drivers.windows_probe import WindowsProbeDriver, probe_supported
 from .drivers.windows_input_driver import WindowsInputDriver, input_supported
 from .drivers.windows_input import SYSTEM_APPS
+from .drivers.windows_apps import registrations
+from .drivers.desktop_stream import DesktopStream
+from .drivers.windows_vision import WindowVision
 from .drivers.windows_uia_driver import WindowsUiaObserverDriver, uia_supported
 from .hotkey import (
     DEFAULT_HOTKEY,
@@ -53,10 +56,10 @@ def default_web_dir() -> Path:
     return PROJECT_ROOT / "apps" / "console" / "dist"
 
 
-def build_driver(name: str, allowed_apps: tuple[str, ...] = ()) -> DesktopDriver:
+def build_driver(name: str, allowed_apps: tuple[str, ...] = (), registered=None) -> DesktopDriver:
     """Resolve an explicit driver name; never silently falls back."""
 
-    if allowed_apps and name != "windows-input":
+    if (allowed_apps or registered) and name != "windows-input":
         raise ValueError("--allow-app 仅适用于显式启用的 windows-input。")
     if name == "sandbox":
         return SandboxDriver()
@@ -71,7 +74,7 @@ def build_driver(name: str, allowed_apps: tuple[str, ...] = ()) -> DesktopDriver
     if name == "windows-input":
         if not input_supported():
             raise ValueError("windows-input 驱动仅在 Windows 上可用。")
-        return WindowsInputDriver(allowed_apps=allowed_apps)
+        return WindowsInputDriver(allowed_apps=allowed_apps, registered=registered)
     raise ValueError(f"未知驱动：{name}")
 
 
@@ -90,7 +93,19 @@ def _build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--web-dir", type=Path, default=None)
     serve.add_argument("--dictation", action="store_true", help="启用浏览器本地听写入口，需浏览器支持和单独授权")
     serve.add_argument("--open-browser", action="store_true", help="服务启动后打开控制台")
-    mobile = serve.add_argument_group("可选局域网手机伴侣（仅 sandbox，须同时提供五项参数）")
+    serve.add_argument("--app", action="append", default=[], metavar="ALIAS=EXE", help="注册本地程序路径，不带参数")
+    serve.add_argument("--window", action="append", default=[], metavar="ALIAS=HWND", help="注册已打开的主窗口")
+    serve.add_argument("--capture-app", action="append", default=[], metavar="NAME.EXE",
+                       help="允许截取该前台进程客户区，可重复指定。需 windows-uia 或 windows-input。")
+    serve.add_argument("--mask-region", action="append", default=[], metavar="X,Y,W,H",
+                       help="截图及 OCR 前遮蔽客户区像素矩形，可重复指定。")
+    serve.add_argument("--ocr-context", action="store_true", help="将允许窗口的本地 OCR 文字加入所选模型上下文")
+    mobile = serve.add_argument_group("可选手机伴侣")
+    mobile.add_argument("--mobile-relay", metavar="HOST:PORT", help="主动连接自托管公网中继的 TLS 控制端口")
+    mobile.add_argument("--relay-ca", type=Path, help="可选中继专用 CA 证书")
+    mobile.add_argument("--mobile-stream", action="store_true", help="允许单独授权主屏连续画面，每次均需电脑确认")
+    mobile.add_argument("--screen-mask", action="append", default=[], metavar="X,Y,W,H", help="主屏物理像素遮罩")
+    mobile.add_argument("--mobile-desktop", action="store_true", help="允许单独授予手机 Windows 受控输入权限")
     mobile.add_argument("--mobile-gateway", type=Path, help="Go 网关可执行文件")
     mobile.add_argument("--mobile-ip", help="网关监听的局域网 IPv4 地址")
     mobile.add_argument("--mobile-origin", help="手机可访问的 https://域名:端口")
@@ -123,9 +138,22 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
+    if args.mobile_relay:
+        if args.mobile_ip:
+            print("错误：中继模式不同时监听局域网。", file=sys.stderr)
+            return 2
+        args.mobile_ip = "127.0.0.1"
+    elif args.relay_ca:
+        print("错误：--relay-ca 需要 --mobile-relay。", file=sys.stderr)
+        return 2
     mobile = (args.mobile_gateway, args.mobile_ip, args.mobile_origin, args.mobile_cert, args.mobile_key)
-    if any(mobile) and (not all(mobile) or args.driver != "sandbox"):
-        print("错误：请同时指定五项 --mobile-* 参数并使用 sandbox 驱动。", file=sys.stderr)
+    if (args.mobile_stream and (not all(mobile) or os.name != "nt")) or (args.screen_mask and not args.mobile_stream):
+        print("错误：主屏共享需要 Windows、--mobile-stream 和全部网关参数。", file=sys.stderr)
+        return 2
+    if (args.mobile_desktop and (not all(mobile) or args.driver != "windows-input"
+                                 or not (args.allow_app or args.app or args.window))
+            or any(mobile) and (not all(mobile) or args.driver != "sandbox" and not args.mobile_desktop)):
+        print("错误：需要完整网关参数。真实桌面另需 --mobile-desktop、windows-input 和已授权应用。", file=sys.stderr)
         return 2
     if args.host not in {"127.0.0.1", "localhost"}:
         print("错误：控制台只允许绑定 127.0.0.1。", file=sys.stderr)
@@ -142,7 +170,13 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         print(f"错误：{exc.message}", file=sys.stderr)
         return 2
     try:
-        driver = build_driver(args.driver, tuple(args.allow_app))
+        driver = build_driver(args.driver, tuple(args.allow_app), registrations(args.app, args.window))
+        stream = DesktopStream(args.screen_mask) if args.mobile_stream else None
+        vision = None
+        if args.capture_app or args.ocr_context or args.mask_region:
+            if args.driver not in ("windows-input", "windows-uia"):
+                raise ValueError("截图只适用于 Windows UIA 或受控输入驱动。")
+            vision = WindowVision(args.capture_app, args.mask_region, context=args.ocr_context)
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
@@ -153,6 +187,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     plane = ControlPlane(
         repo, driver=driver, vault=default_credential_vault(), approval_ttl_seconds=args.approval_ttl
     )
+    plane.vision = vision
+    plane.stream = stream
     hotkey_controller: EmergencyHotkey | None = None
     if stop_hotkey is not None:
         if hotkey_supported():
@@ -178,14 +214,18 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     server.dictation = args.dictation
     if all(mobile):
         try:
-            start_gateway(server, *mobile)
+            start_gateway(server, *mobile, desktop=args.mobile_desktop, relay=args.mobile_relay, relay_ca=args.relay_ca)
         except (OSError, ValueError) as exc:
             server.server_close()
             plane.shutdown()
             repo.close()
             print(f"手机网关启动失败：{exc}", file=sys.stderr)
             return 1
-        print(f"手机沙盒网关已启动：{args.mobile_origin}，请在「安全与环境」中配对。", flush=True)
+        print(f"手机网关已启动：{args.mobile_origin}，请在「安全与环境」中配对。", flush=True)
+        if args.mobile_relay:
+            print(f"已启用公网中继 {args.mobile_relay}，请核对配对域名。", flush=True)
+        if args.mobile_desktop:
+            print("注意：可向配对设备授予真实 Windows 操作权限。", flush=True)
     print(f"OpenHandrail {__version__} 已启动：http://127.0.0.1:{bound_port}", flush=True)
     caps = driver.capabilities()
     print(

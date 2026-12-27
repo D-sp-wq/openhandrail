@@ -317,10 +317,22 @@ class HandrailHandler(BaseHTTPRequestHandler):
             bridge = self.server.companion
             info = plane.system_info()
             info["local_dictation"] = self.server.dictation
+            info["vision"] = plane.vision.describe() if plane.vision else None
+            info["allowed_apps"] = list(getattr(plane.driver, "allowed_apps", ()))
             if bridge:
+                info["remote_transport"] = "relay" if bridge.relay else "lan"
+                info["stream_enabled"] = bool(plane.stream)
                 info["remote_pairing"] = "enabled" if bridge.online else "offline"
                 info["boundary"] = "loopback-console+lan-gateway"
             self._send_json(200, info)
+            return
+
+        if resource == "capture" and len(segments) == 3 and plane.vision:
+            self._require_method("POST")
+            data = self._read_json()
+            if data.get("confirm") is not True or type(data.get("ocr")) is not bool:
+                raise ApiError(422, "CONFIRMATION_REQUIRED", "需要确认本次截图及文字识别方式。")
+            self._send_json(200, plane.vision.capture(ocr=data["ocr"]))
             return
 
         if resource == "companion" and len(segments) == 4 and self.server.companion:

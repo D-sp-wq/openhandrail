@@ -14,13 +14,17 @@ import {
   Sparkles,
   type LucideIcon,
 } from "lucide-react";
-import type { ExecutionMode, ProviderInfo } from "../types";
+import type { ExecutionMode, ProviderInfo, SystemInfo } from "../types";
+import { WindowCapture } from "./WindowCapture";
 import { modeDetail, modeLabel } from "../format";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Dictation } from "./Dictation";
 
 interface TaskComposerProps {
+  vision?: SystemInfo["vision"];
+  driverId?: string;
+  allowedApps?: string[];
   providers: ProviderInfo[];
   driverName: string;
   realInput: boolean;
@@ -52,6 +56,7 @@ const EXAMPLES = [
 ];
 
 export function TaskComposer({
+  vision, driverId = "sandbox", allowedApps = [],
   providers,
   driverName,
   realInput,
@@ -79,6 +84,11 @@ export function TaskComposer({
   const providerReady = Boolean(selectedProvider?.config.configured);
   const trimmedGoal = goal.trim();
   const canSubmit = trimmedGoal.length > 0 && providerReady && !busy && !listening;
+  const examples = !realInput ? EXAMPLES : [
+    { label: "记事本 · 输入", goal: "打开记事本并输入“周五复盘”", tag: "新窗口输入", apps: ["notepad"] },
+    { label: "字符映射表 → 记事本", goal: "打开字符映射表，然后打开记事本并输入“周五复盘”", tag: "逐步复核", apps: ["charmap", "notepad"] },
+    { label: "画图", goal: "打开画图", tag: "启动应用", apps: ["mspaint"] },
+  ].filter(example => example.apps.every(app => allowedApps.includes(app)));
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -113,7 +123,7 @@ export function TaskComposer({
                 <p className="mt-1 text-sm text-ink-500">自然语言输入，最多 2000 字符。</p>
               </div>
               <Badge tone={realInput ? "red" : "green"} dot>
-                {realInput ? "真实桌面输入已开启" : "沙盒环境 · 不碰真实桌面"}
+                {realInput ? "真实桌面输入已开启" : driverId === "sandbox" ? "沙盒环境 · 不碰真实桌面" : "Windows 只读观察"}
               </Badge>
             </div>
 
@@ -139,8 +149,8 @@ export function TaskComposer({
               {dictation && <Dictation busy={busy} onListen={setListening}
                 onText={text => setGoal(previous => (previous + text).slice(0, 2000))} />}
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="mr-1 text-xs font-medium text-ink-500">受控示例</span>
-                {EXAMPLES.map((example) => (
+                <span className="mr-1 text-xs font-medium text-ink-500">{examples.length ? "受控示例" : "未授权启动应用，请使用 --allow-app 配置"}</span>
+                {examples.map((example) => (
                   <button
                     key={example.goal}
                     type="button"
@@ -154,6 +164,18 @@ export function TaskComposer({
               </div>
             </div>
 
+            {realInput && allowedApps.some(a => !["charmap","notepad","mspaint"].includes(a)) &&
+              <div className="mt-4 space-y-2 text-xs leading-5">
+                <strong>已注册的应用和窗口</strong>
+                <div className="flex flex-wrap gap-2">
+                  {allowedApps.filter(a => !["charmap","notepad","mspaint"].includes(a)).map(a =>
+                    <Button key={a} variant="secondary" size="sm" onClick={() =>
+                      setGoal(g => g + (g ? "，然后" : "") + "打开" + a)}>加入步骤 · {a}</Button>)}
+                </div>
+                <p>别名后可加「并输入“文字”」或「并向“控件名”输入“文字”」。最后一步可用「并点击“按钮名”」。</p>
+              </div>}
+            {vision && <WindowCapture vision={vision} canWrite={allowedApps.includes("notepad")}
+              draft={value => { setGoal(value); setProviderId("demo"); setMode("dry_run"); }} />}
             <fieldset className="mt-6">
               <legend className="text-sm font-semibold text-ink-800">运行模式</legend>
               <div className="mt-2 grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="运行模式">
@@ -220,7 +242,7 @@ export function TaskComposer({
                     <Badge tone="green" dot>
                       已就绪
                     </Badge>
-                    <span>无需 API Key · 本地脚本 · 仅支持内置沙盒示例</span>
+                    <span>无需 API Key · 本地脚本 · {realInput ? "受限 Windows 工作流" : driverId === "sandbox" ? "内置沙盒示例" : "只读观察"}</span>
                   </>
                 ) : selectedProvider && selectedProvider.config.configured ? (
                   <>
@@ -246,7 +268,7 @@ export function TaskComposer({
                 )}
                 {selectedProvider && selectedProvider.id !== "demo" ? (
                   <span className="w-full text-ink-500/90">
-                    真实账号连通性需自备 Key 验证；当前任务仍作用于沙盒界面。
+                    将向所选服务发送任务目标及当前驱动的观察信息，请确认其中不含敏感内容。
                   </span>
                 ) : null}
               </div>
@@ -362,7 +384,7 @@ export function TaskComposer({
                 <p className="mt-1.5 text-xs leading-5 text-ink-700">
                   {realInput
                     ? "真实桌面输入已开启：请确认你理解风险并保持现场监督。"
-                    : "这是可验证的内置沙盒。当前版本不会读取屏幕、注入键鼠或触碰你的真实文件。"}
+                    : driverId === "sandbox" ? "这是可验证的内置沙盒，不读取真实桌面。" : "只读驱动可观察真实窗口。请使用演练或指导模式。"}
                 </p>
               </div>
             </div>

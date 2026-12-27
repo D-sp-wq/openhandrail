@@ -4,8 +4,8 @@
 
 ## 工作区新增预览
 
-- [步骤间观察与恢复](adr/0010-step-observation-and-recovery.md)已接入运行时和本地控制台。沙盒示例跨便签、消息共 6 步，在第 6 步等待审批。Windows 以替身后端测试启动、窗口身份和控件变化，尚未实测真实应用切换。
-- [便携桌面与手机伴侣](MOBILE.md)已有 Windows 便携构建、可选的浏览器本地听写、Go 局域网网关、扫码确认和设备撤销。手机端为 Expo 工程，支持独立文字与附件对话、桌面沙盒任务、前台事件轮询、逐次审批和控制。未完成真机验收、推送、中继、真实桌面远控和商店发布。
+- [步骤间观察与恢复](adr/0010-step-observation-and-recovery.md)已接入运行时和本地控制台。沙盒示例跨便签、消息共 6 步，在第 6 步等待审批。Windows 自建窗口测试已验证跨两个进程的启动、审批、输入与回读。系统应用的版本兼容性仍需实测。
+- [便携桌面与手机伴侣](MOBILE.md)已有 Windows 便携构建、可选的浏览器本地听写、Go 局域网网关、扫码确认和设备撤销。手机端为 Expo 工程，支持独立文字与附件对话、桌面沙盒任务、前台事件轮询、逐次审批和控制。支持独立授权的 Windows 任务、单帧预览、限时主屏 JPEG 连续画面与自托管 Go 双向 TLS 中继。已在 Android 17 ARM64 真机安装启动，Android 15 模拟器验证手动配对输入与横屏。未完成真实公网、物理设备全链路、iOS 签名、推送与商店发布。
 - [20 个受控场景](../tests/test_sandbox_matrix.py)覆盖状态读回、审批、拒绝、停止、硬拦截与无副作用模式。运行 `python -m tests.test_sandbox_matrix` 输出每项五次的均值、中位数和均值的近似 95% 置信区间。计时包含 10 ms 状态轮询和脚本审批，使用内存 SQLite 与确定性演示模型，不代表真实桌面或云模型延迟。
 
 ## 立项书 P0 对照 v0.3.0-alpha.6 与工作区增量
@@ -13,8 +13,8 @@
 | 立项书 P0 能力 | 当前状态 | 说明 |
 | --- | --- | --- |
 | 桌面客户端：对话、状态、设置、日志 | 部分完成 | 已有本地 Web 控制台（任务、审批、历史、模型设置、环境边界）；没有 Tauri/桌面安装包 |
-| 统一平台驱动接口（截图、窗口、鼠标、键盘、滚动、剪贴板） | 部分完成 | 已有 `DesktopDriver` 抽象、确定性沙盒、Windows 只读探针（屏幕尺寸/前台窗口元数据）、Windows UIA 只读观察（`windows-uia`，`actions=()`）与 **Windows 受控输入预览**（`windows-input`：SendInput 点击/输入/按键/滚动/等待，默认关闭、需显式启用，另可逐个授权启动系统应用，拒绝禁用/离屏控件）；无截图、剪贴板与 macOS/Linux 输入 |
-| 屏幕感知（截图 + 活动窗口/应用；Accessibility Tree） | 部分完成 | 沙盒元素树、Windows 只读窗口元数据，以及 **Windows UI Automation 只读观察预览**（前台窗口控件树：角色/名称/AutomationId/边界/密码脱敏，深度与数量上限，含 `enabled`/`offscreen` 与 3 秒观察超时，仅 `--driver windows-uia` 显式启用）；无截图、OCR、macOS AX、Linux AT-SPI |
+| 统一平台驱动接口（截图、窗口、鼠标、键盘、滚动、剪贴板） | 部分完成 | 已有 `DesktopDriver` 抽象、确定性沙盒、Windows 只读探针（屏幕尺寸/前台窗口元数据）、Windows UIA 只读观察（`windows-uia`，`actions=()`）与 **Windows 受控输入预览**（`windows-input`：SendInput 点击/输入/按键/滚动/等待，默认关闭、需显式启用，另可逐个授权启动系统应用，拒绝禁用/离屏控件）；另有独立前台截图助手，无剪贴板与 macOS/Linux 输入 |
+| 屏幕感知（截图 + 活动窗口/应用；Accessibility Tree） | 部分完成 | 沙盒元素树、Windows 只读窗口元数据，以及 **Windows UI Automation 只读观察预览**（前台窗口控件树：角色/名称/AutomationId/边界/密码脱敏，深度与数量上限，含 `enabled`/`offscreen` 与 3 秒观察超时，仅 `--driver windows-uia` 显式启用）；可选 Windows 前台截图、矩形遮罩、本地 OCR 和模型文字上下文，尚无视觉坐标定位、macOS AX、Linux AT-SPI |
 | Agent 循环（观察→规划→动作→状态复核，多步） | 沙盒已实现，Windows 部分完成 | 每步后重新观察，应用切换后重新规划剩余步骤，总计最多 8 步。仅已验证前缀的部分瞬时失败可手动恢复一次。Windows 支持受限启动、文本读回与等待计时，点击、按键和滚动保持 `unverified` |
 | 模型 Provider（OpenAI、Anthropic、Gemini、DeepSeek、OpenAI-compatible） | 部分完成 | 5 类适配器 + 演示 Provider；当前仅文本结构化规划，图像/流式能力均未实现；商业 Provider 只用本地模拟服务测试，真实连通性待自备凭据验证 |
 | 模型设置（Base URL、Key 安全保存、模型、连接测试、能力检测） | 部分完成 | Base URL/模型/连接测试/能力声明/清除密钥已有；**Windows 上已支持显式勾选“记住密钥”保存到 Windows 凭据管理器，并在重启后恢复模型/Base URL 与密钥**；macOS/Linux 仍仅进程内存，尚未实现；能力检测是静态声明 + 连通性测试，不是自动模型探针 |
@@ -151,13 +151,13 @@
 - ✅（v0.3.0-alpha.3）`windows-input` 的 `ActionResult` 返回契约（`ACTION_RESULT_CONTRACT`，执行前的 `OBSERVATION_TIMEOUT` 仅属 `click_element`/`type_text`）与控制面回归测试；`/api/v1/system.input_control.result_contract`。
 - ✅（v0.3.0-alpha.4）`windows-input` 的 `type_text` 只读 ValuePattern 文本读回校验（`before + text == after` 才 `verified=True`，启动和等待另有独立判据）；`verification="value_pattern"`，全部已完成步骤 `verified` 的任务才记为 `verified`。
 - ✅（v0.3.0-alpha.5）跨帧稳定的 UIA RuntimeId：观察元素新增 `runtime_id`，`windows-input` 元素定位优先按 runtime id（改名仍可定位、同名孪生可区分、runtime id 变化即拒绝），缺失时回退指纹。
-- 🟡 步骤间重新观察 / 重规划、任务检查点与失败恢复已实现受限版本。`open_app` 后重新读取新窗口，再生成剩余计划。仅明确授权的记事本或画图新进程允许 Windows 切换窗口。复用已有窗口、跨重启恢复、部分送达重试和通用业务目标验证均不支持。
+- 🟡 步骤间重新观察 / 重规划、任务检查点与失败恢复已实现受限版本。`open_app` 后重新读取新窗口，再生成剩余计划。可以显式注册本地 EXE 或绑定现有主窗口，支持命名输入框和终步按钮。仍不支持自动接管启动器转交的进程、跨重启恢复、部分送达重试和通用业务验证。
 - ✅（v0.3.0-alpha.6）紧急停止与系统级快捷键的单独设计评审（[ADR 0009](adr/0009-emergency-stop-hotkey.md)）：Windows 全局紧急停止热键（`RegisterHotKey`，默认 `Ctrl+Alt+Shift+Escape`，`--stop-hotkey` 可改/关闭），按下停止所有活跃任务（只停不启）。
-- ⬜ 屏幕截图与隐私区域排除作为感知选项，默认不持久化；禁止连续录制默认开启。
+- 🟡 Windows 可选择前台客户区截图与离线 OCR，遮罩先于识别和缩放，默认不持久化。主屏连续画面另需显式授权与本机确认，未实现连续录制或自动敏感区域定位。
 - ⬜ 更多真实应用实测矩阵（记事本、资源管理器、浏览器、Office）与多屏/混合 DPI 实测。
 - 仍不默认执行支付、不可逆删除、凭据修改；这些动作继续由服务端硬拦截。
 
-**准入证据**　[ADR 0008](adr/0008-windows-controlled-input-preview.md) 与 [ADR 0009](adr/0009-emergency-stop-hotkey.md) 记录原预览实测。[ADR 0010](adr/0010-step-observation-and-recovery.md) 记录本轮边界。Windows 自建窗口集成测试由 `OPENHANDRAIL_TEST_INPUT=1` 显式启用。本轮未运行真实输入，仍未达到 v0.3 退出标准。
+**准入证据**　[ADR 0008](adr/0008-windows-controlled-input-preview.md) 与 [ADR 0009](adr/0009-emergency-stop-hotkey.md) 记录原预览实测。[ADR 0010](adr/0010-step-observation-and-recovery.md) 记录本轮边界。Windows 自建窗口集成测试由 `OPENHANDRAIL_TEST_INPUT=1` 显式启用。另以 `python tests/cross-device/run.py --windows-fixture` 验证手机客户端经 Go 网关操作自建 Windows 窗口和遮罩 OCR。未达到 v0.3 全部退出标准。
 
 ## v0.4 — 跨平台 Alpha 与打包
 

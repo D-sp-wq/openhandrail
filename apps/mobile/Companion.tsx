@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, AppState, Platform, Text, View } from "react-native";
+import { Alert, AppState, Image, Linking, Platform, Text, View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import * as SecureStore from "expo-secure-store";
 import { MobileError, mobileClient, parseQR, type Action, type Entry, type Session } from "../../packages/mobile-api-client";
-import type { Device, PairingQR } from "../../packages/shared-contracts/mobile";
+import { notepadDraft, type Device, type PairingQR, type Target, type WindowFrame } from "../../packages/shared-contracts/mobile";
 import type { ExecutionMode, Task, TaskSummary } from "../../packages/shared-contracts/task";
 import { transport } from "./transport";
+import { LiveDesktop } from "./LiveDesktop";
 import { Button, Field, Panel, message, styles as s } from "./ui";
 
 const storage = "handrail.device.v1";
@@ -21,13 +22,18 @@ export function Companion({ active }: { active: boolean }) {
   const [loaded, setLoaded] = useState(false);
   const [permission, ask] = useCameraPermissions();
   const [scanning, scan] = useState(false);
+  const [manual, enter] = useState(false);
+  const [code, setCode] = useState("");
   const [qr, setQR] = useState<PairingQR>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === "active");
   const scanned = useRef(false);
   useEffect(() => {
-    const subscription = AppState.addEventListener("change", state => setForeground(state === "active"));
+    const subscription = AppState.addEventListener("change", state => {
+      setForeground(state === "active");
+      if (state !== "active") setCode("");
+    });
     void SecureStore.getItemAsync(storage).then(value => {
       if (value) setSession(JSON.parse(value));
     }).catch(() => setError("无法读取配对凭据。")).finally(() => setLoaded(true));
@@ -62,7 +68,7 @@ export function Companion({ active }: { active: boolean }) {
     {error && <Text style={s.error}>{error}</Text>}
     {session ? <Remote session={session} active={active && foreground} forget={forget} /> : <>
       <Text style={s.heading}>连接你的电脑</Text>
-      <Text style={s.body}>在电脑上打开「安全与环境」，选择「添加手机」。两台设备需接入同一局域网。</Text>
+      <Text style={s.body}>在电脑上打开「安全与环境」，选择「添加手机」。请确认手机可访问配对码中的 HTTPS 地址。</Text>
       <Panel>
         {scanning && active && foreground && permission?.granted ?
           <CameraView style={{ height: 270, borderRadius: 14 }} barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
@@ -77,9 +83,22 @@ export function Companion({ active }: { active: boolean }) {
               <Text selectable style={s.hint}>二维码标注的证书指纹 · {qr.fingerprint}</Text>
               <Text style={s.hint}>请核对电脑和域名。连接使用系统信任的 HTTPS 证书。</Text>
               <Button title="请求配对" disabled={busy} onPress={() => pair(qr)} />
+            </> : manual ? <>
+              <Text style={s.title}>粘贴配对信息</Text>
+              <Text style={s.hint}>在电脑配对码下方展开「无法扫码」，通过可信方式传到本机。请勿转发给他人。</Text>
+              <Field accessibilityLabel="一次性配对信息" placeholder="粘贴完整配对信息" secureTextEntry
+                autoComplete="off" maxLength={1600} value={code} onChangeText={setCode} />
+              <Button title="核对配对信息" disabled={!code} onPress={() => {
+                try { setQR(parseQR(code.trim())); enter(false); setError(""); }
+                catch (e) { setError(message(e)); }
+                finally { setCode(""); }
+              }} />
+              <Button tone="quiet" title="返回扫码" onPress={() => { enter(false); setCode(""); }} />
             </> : <>
               <Text style={s.title}>扫码配对</Text>
               <Text style={s.hint}>仅在扫码时使用相机。单次授权最多 8 小时，电脑可随时撤销。</Text>
+              {permission && !permission.granted && !permission.canAskAgain ?
+                <Button title="打开系统权限设置" onPress={() => void Linking.openSettings().catch(e => setError(message(e)))} /> :
               <Button title="打开相机" onPress={async () => {
                 setError("");
                 try {
@@ -87,13 +106,46 @@ export function Companion({ active }: { active: boolean }) {
                   scanned.current = false;
                   scan(true);
                 } catch { setError("无法打开相机。"); }
-              }} />
+              }} />}
+              <Button tone="quiet" title="无法扫码，手动配对" onPress={() => { enter(true); setError(""); }} />
             </>}
         {(scanning || qr) && <Button title="取消" tone="quiet" disabled={busy} onPress={() => { scan(false); setQR(undefined); }} />}
       </Panel>
-      <Text style={s.hint}>预览版只操作桌面沙盒中的模拟应用。无需连接电脑也可以使用「手机助手」。</Text>
+      <Text style={s.hint}>默认使用沙盒。只有电脑单独授权后，才可查看窗口或请求真实操作。</Text>
     </>}
   </>;
+}
+
+function Preview({ apps, client, draft }: {
+  apps: string[]; client: ReturnType<typeof mobileClient>; draft?: (goal: string) => void;
+}) {
+  const [frame, show] = useState<WindowFrame>();
+  const [busy, setBusy] = useState(false);
+  const [error, report] = useState("");
+  async function capture() {
+    setBusy(true); report(""); show(undefined);
+    try { show(await client.preview()); }
+    catch (e) { report(message(e)); }
+    finally { setBusy(false); }
+  }
+  const goal = notepadDraft(frame);
+  return <Panel>
+    <Text style={s.title}>前台窗口 · 单次预览</Text>
+    <Text style={s.hint}>仅允许 {apps.join("、")}。本次截图和文字将在电脑上处理后传回手机。</Text>
+    <Button title={busy ? "正在获取…" : "截取当前窗口并识别"} disabled={busy} onPress={capture} tone="quiet" />
+    {error && <Text style={s.error}>{error}</Text>}
+    {frame && <>
+      <Image resizeMode="contain" accessibilityLabel="窗口截图" source={{ uri: "data:image/jpeg;base64," + frame.jpeg }}
+        style={{ width: "100%", aspectRatio: frame.width / frame.height, maxHeight: 360 }} />
+      <Text style={s.hint}>{frame.app} · {frame.width} × {frame.height} · 遮罩 {frame.mask_count} 处</Text>
+      <Text selectable style={s.body}>{frame.text || (frame.status === "unavailable" ? "系统 OCR 不可用" : "未识别到文字")}</Text>
+      {draft && !!goal && <>
+        <Text style={s.hint}>请核对识别结果。提交草稿后，文字将保存在电脑任务历史中。</Text>
+        <Button title="填入真实桌面演练草稿" tone="quiet" onPress={() => { draft(goal); show(undefined); }} />
+      </>}
+      <Button title="清除预览" tone="quiet" onPress={() => show(undefined)} />
+    </>}
+  </Panel>;
 }
 
 function Remote({ session, active, forget }: { session: Session; active: boolean; forget: () => Promise<void> }) {
@@ -108,9 +160,12 @@ function Remote({ session, active, forget }: { session: Session; active: boolean
   const [events, setEvents] = useState<Entry[]>([]);
   const [goal, setGoal] = useState("");
   const [mode, setMode] = useState<ExecutionMode>("dry_run");
+  const [target, setTarget] = useState<Target>("sandbox");
+  const [apps, setApps] = useState<string[]>([]);
+  const [previewApps, setPreviewApps] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [revision, refresh] = useState(0);
-  const submission = useRef({ goal: "", mode, key: "" });
+  const submission = useRef({ goal: "", mode, target, key: "" });
   const generation = useRef(0);
 
   useEffect(() => {
@@ -122,8 +177,10 @@ function Remote({ session, active, forget }: { session: Session; active: boolean
       const current = generation.current;
       const valid = () => !stopped && current === generation.current;
       try {
-        const { device: d } = await client.status();
+        const { device: d, desktop_apps, preview_apps } = await client.status();
         if (!valid()) return;
+        setApps(desktop_apps ?? []);
+        setPreviewApps(preview_apps ?? []);
         setDevice(d);
         if (d.scopes.length) {
           if (selected) {
@@ -170,10 +227,12 @@ function Remote({ session, active, forget }: { session: Session; active: boolean
         const result = await client.command(action, task);
         if (current === generation.current) setTask(result.task);
       } else {
-        if (submission.current.goal !== goal || submission.current.mode !== mode || !submission.current.key)
-          submission.current = { goal, mode, key: transport.random(16) };
-        const result = await client.submit(goal, mode, submission.current.key);
+        if (submission.current.goal !== goal || submission.current.mode !== mode ||
+            submission.current.target !== target || !submission.current.key)
+          submission.current = { goal, mode, target, key: transport.random(16) };
+        const result = await client.submit(goal, mode, submission.current.key, target);
         submission.current.key = "";
+        setTarget("sandbox"); setMode("dry_run");
         setGoal("");
         open(result.task.id);
         setTask(result.task);
@@ -191,7 +250,7 @@ function Remote({ session, active, forget }: { session: Session; active: boolean
 
   return <>
     <View style={{ gap: 5 }}>
-      <Text style={s.label}>{online ? "在线" : "连接未确认"} · {session.platform} · 仅沙盒</Text>
+      <Text style={s.label}>{online ? "在线" : "连接未确认"} · {session.platform} · {allowed("desktop_control") ? "可请求真实操作" : "沙盒任务"}</Text>
       <Text style={s.heading}>{session.desktop}</Text>
       <Text style={s.hint}>{session.origin} · 手机指纹 {client.fingerprint}</Text>
     </View>
@@ -202,6 +261,7 @@ function Remote({ session, active, forget }: { session: Session; active: boolean
         <Button title="返回最近任务" tone="quiet" disabled={busy} onPress={() => open("")} />
         {task && <>
           <Panel>
+            {task.driver_id === "windows-input" && <Text style={s.error}>真实 Windows 任务 · 请保持连接，离线 15 秒将停止后续动作</Text>}
             <Text style={s.label}>{labels[task.status]} · {task.current_step}/{task.total_steps} · {verification[task.verification]}</Text>
             <Text style={s.title}>{task.goal}</Text>
             {allowed("control_task") && !["completed", "failed", "stopped"].includes(task.status) &&
@@ -233,20 +293,41 @@ function Remote({ session, active, forget }: { session: Session; active: boolean
       </> : <>
         <Panel>
           <Text style={s.title}>新建桌面任务</Text>
+          {allowed("desktop_control") && <View style={s.row}>
+            <Button title="沙盒" disabled={busy} onPress={() => setTarget("sandbox")} tone={target === "sandbox" ? "primary" : "quiet"} />
+            <Button title="真实 Windows" disabled={busy} onPress={() => { setTarget("desktop"); setMode("dry_run"); }}
+              tone={target === "desktop" ? "danger" : "quiet"} />
+          </View>}
+          {target === "desktop" && <>
+            <Text style={s.error}>授权应用 · {apps.join("、")}。每步须审批，请保持手机前台在线。</Text>
+            {apps.filter(a => !["notepad","charmap","mspaint"].includes(a)).map(a =>
+              <Button key={a} title={"加入步骤 · " + a} disabled={busy} tone="quiet"
+                onPress={() => setGoal(g => g + (g ? "，然后" : "") + "打开" + a)} />)}
+            <Text style={s.hint}>可在自定义别名后加「并输入“内容”」或「并向“控件名”输入“内容”」。最后一步支持「并点击“按钮名”」。</Text>
+            {apps.includes("notepad") && <Button tone="quiet" disabled={busy} title="填入示例" onPress={() =>
+              setGoal((apps.includes("charmap") ? "打开字符映射表，然后" : "") + "打开记事本并输入“周五复盘”")} />}
+          </>}
           <Field multiline accessibilityLabel="任务目标" value={goal} onChangeText={setGoal} maxLength={2000} editable={!busy}
-            placeholder="例如，用计算器计算 12 × 7" />
+            placeholder={target === "desktop" ? "例如，打开记事本并输入“周五复盘”" : "例如，用计算器计算 12 × 7"} />
           <View style={s.row}>{(Object.keys(modes) as ExecutionMode[]).map(m =>
             <Button key={m} title={modes[m]} tone={mode === m ? "primary" : "quiet"} disabled={busy} onPress={() => setMode(m)} />)}</View>
-          <Button title="提交到电脑" disabled={busy || !online || !goal.trim()} onPress={() => execute()} />
+          <Button title={target === "desktop" ? "提交真实桌面任务" : "提交沙盒任务"}
+            disabled={busy || !online || !goal.trim()} onPress={() => execute()} />
           <Text style={s.hint}>{allowed("control_task") ? "可远程控制" : "需在电脑上停止"} · {allowed("approve_action") ? "可逐次审批" : "需在电脑上审批"}</Text>
         </Panel>
         <Text style={s.title}>最近任务</Text>
         {!tasks.length && <Text style={s.hint}>这里仅显示本次配对期间从这台手机提交的任务。</Text>}
         {tasks.map(t => <Panel key={t.id}>
+          <Text style={s.label}>{t.driver_id === "windows-input" ? "真实 Windows" : "沙盒"} · {modes[t.mode]}</Text>
           <Text style={s.body} numberOfLines={2}>{t.goal}</Text>
           <Button tone="quiet" title={labels[t.status] + " · 查看详情"} onPress={() => open(t.id)} />
         </Panel>)}
       </>}
+    {active && online && allowed("view_desktop_stream") && <LiveDesktop client={client} />}
+    {active && online && allowed("view_screen_preview") && <Preview key={selected} apps={previewApps} client={client}
+      draft={!selected && !busy && !goal && allowed("desktop_control") && apps.includes("notepad") ? value => {
+        setMode("dry_run"); setTarget("desktop"); setGoal(value);
+      } : undefined} />}
     <Button title="断开并撤销" tone="quiet" disabled={busy} onPress={async () => {
       try { await client.disconnect(); await forget(); }
       catch { Alert.alert("未确认撤销", "仅删除本机凭据后，请在电脑上撤销设备。", [

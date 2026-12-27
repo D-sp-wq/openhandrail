@@ -402,7 +402,7 @@ class WindowsUiaDriverObservationTests(unittest.TestCase):
         self.assertEqual(observation.app, "notepad.exe")
         self.assertEqual(
             observation.state["window"],
-            {"title": "无标题 - 记事本", "process": "notepad.exe", "pid": 4321},
+            {"hwnd": 1234, "title": "无标题 - 记事本", "process": "notepad.exe", "pid": 4321},
         )
         self.assertEqual(observation.state["screen"], {"width": 1280, "height": 800})
 

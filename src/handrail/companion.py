@@ -35,6 +35,9 @@ class Device:
     scopes: list[str] = field(default_factory=list)
     nonces: dict[str, int] = field(default_factory=dict)
     submissions: dict[str, tuple[str, str]] = field(default_factory=dict)
+    live_tasks: set[str] = field(default_factory=set)
+    last_preview: float = 0
+    last_activity: float = field(default_factory=time.monotonic)
 
     def public(self, now):
         return dict(id=self.id, name=self.name, fingerprint=self.key[:16], expires_at=self.expires,
@@ -48,11 +51,18 @@ class Companion:
     Sessions and identity bindings deliberately do not survive a restart.
     """
 
-    def __init__(self, plane: ControlPlane, origin: str, fingerprint: str):
-        if plane.driver.capabilities().id != "sandbox":
-            raise ValueError("手机预览仅支持 sandbox 驱动。")
+    def __init__(self, plane: ControlPlane, origin: str, fingerprint: str, *, desktop=False):
+        if desktop:
+            if plane.driver.capabilities().id != "windows-input" or not plane.driver.allowed_apps:
+                raise ValueError("需要 Windows 受控输入及明确授权的应用。")
+        elif plane.driver.capabilities().id != "sandbox":
+            raise ValueError("真实桌面需要显式选择 --mobile-desktop。")
+        self.desktop = desktop
+        self._closed = threading.Event()
+        self._monitor = None
         self.plane = plane
         self.origin = origin
+        self.relay = False
         self.fingerprint = fingerprint
         self.instance = secrets.token_hex(16)
         self.secret = secrets.token_hex(32)
@@ -65,10 +75,32 @@ class Companion:
     def online(self):
         return self.process is None or self.process.poll() is None
 
+    def _stop_live(self, d):
+        if self.plane.stream:
+            self.plane.stream.stop(d.id)
+        for task_id in d.live_tasks:
+            try:
+                self.plane.stop_task(task_id)
+            except AppError as exc:
+                if exc.code != "TASK_NOT_FOUND":
+                    raise
+        d.live_tasks.clear()
+
+    def _watch(self):
+        while not self._closed.wait(0.5):
+            with self.lock:
+                self._expire(int(time.time()))
+
     def _expire(self, now):
+        if self.plane.stream:
+            self.plane.stream.expire()
         if self.ticket and now >= self.ticket["expires_at"]:
             self.ticket = None
-        self.devices = {k: d for k, d in self.devices.items() if now < d.expires}
+        for d in list(self.devices.values()):
+            if now >= d.expires or time.monotonic() - d.last_activity >= 15 or not self.online:
+                self._stop_live(d)
+            if now >= d.expires:
+                del self.devices[d.id]
 
     def admin(self, operation, body):
         with self.lock:
@@ -90,17 +122,31 @@ class Companion:
                         "DEVICE_REVOKED", "请求已过期或设备已撤销。", 409)
                 d = self.devices[device_id]
                 if operation == "revoke":
+                    self._stop_live(d)
                     del self.devices[d.id]
                 else:
                     require(not d.scopes, "ALREADY_CONFIRMED", "设备已经授权。", 409)
                     extras = body.get("scopes", [])
-                    require(isinstance(extras, list) and len(extras) <= 2 and
-                            all(s in ("control_task", "approve_action") for s in extras))
+                    available = ["control_task", "approve_action"]
+                    if self.plane.stream:
+                        available.append("view_desktop_stream")
+                    if self.desktop:
+                        available.append("desktop_control")
+                        if self.plane.vision:
+                            available.append("view_screen_preview")
+                    require(isinstance(extras, list) and len(extras) <= len(available)
+                            and all(s in available for s in extras) and len(set(extras)) == len(extras))
+                    require("desktop_control" not in extras or "control_task" in extras,
+                            "CONTROL_REQUIRED", "请同时授予任务控制权限，确保手机可停止真实任务。")
                     d.scopes = ["view_status", "submit_task", *extras]
                     d.expires = now + 8 * 3600
             else:
                 require(operation == "list")
             return {"devices": [d.public(now) for d in self.devices.values()],
+                    "stream_enabled": bool(self.plane.stream),
+                    "stream_owner": self.plane.stream.owner if self.plane.stream else None,
+                    "desktop_apps": list(self.plane.driver.allowed_apps) if self.desktop else [],
+                    "preview_apps": self.plane.vision.apps if self.desktop and self.plane.vision else [],
                     "origin": self.origin, "online": self.online, "pairing": bool(self.ticket)}
 
     def message(self, key, body):
@@ -108,7 +154,7 @@ class Companion:
         with self.lock:
             now = int(time.time())
             self._expire(now)
-            require(self.online and body.get("instance") == self.instance,
+            require(not self._closed.is_set() and self.online and body.get("instance") == self.instance,
                     "DEVICE_REVOKED", "桌面会话已结束，请重新配对。", 401)
             nonce, issued = body.get("nonce"), body.get("issued_at")
             require(isinstance(key, str) and re.fullmatch("[a-f0-9]{64}", key))
@@ -136,13 +182,49 @@ class Companion:
             require(len(d.nonces) < (356 if op == "stop" else 256), "RATE_LIMITED", "请求过于频繁。", 429)
             d.nonces[nonce] = issued + 30
             d.seen = now
+            d.last_activity = time.monotonic()
             if op == "disconnect":
+                self._stop_live(d)
                 del self.devices[d.id]
                 return {"revoked": True}
             if op == "status":
-                return {"device": d.public(now)}
+                return {"device": d.public(now),
+                        "desktop_apps": list(self.plane.driver.allowed_apps) if "desktop_control" in d.scopes else [],
+                        "preview_apps": self.plane.vision.apps if "view_screen_preview" in d.scopes else []}
             require(d.scopes, "NOT_CONFIRMED", "等待桌面确认。", 403)
-            return self._task(d, op, body)
+            if op in ("stream_start", "stream_frame", "stream_stop"):
+                stream = self.plane.stream
+                require(stream and "view_desktop_stream" in d.scopes,
+                        "CAPABILITY_NOT_GRANTED", "未授权主屏共享。", 403)
+                if op == "stream_start":
+                    require(body.get("confirm") is True)
+                    return stream.start(d)
+                after = body.get("after", 0)
+                require(type(after) is int and after >= 0)
+                return stream.pull(d.id, body.get("stream"), after, end=op == "stream_stop")
+            if op != "preview":
+                reply = self._task(d, op, body)
+                task = reply.get("task")
+                if task and task.get("remote_desktop"):
+                    # The initial foreground app may be outside the phone's grant.
+                    reply["task"] = {k: v for k, v in task.items() if k not in ("segment_app", "checkpoint")}
+                    reply["task"]["plan"] = [{k: v for k, v in step.items() if k != "source_app"}
+                                              for step in task["plan"]]
+                    if task["status"] in ("completed", "stopped", "failed"):
+                        d.live_tasks.discard(task["id"])
+                return reply
+            require(self.desktop and "view_screen_preview" in d.scopes and self.plane.vision,
+                    "CAPABILITY_NOT_GRANTED", "未授权查看窗口。", 403)
+            require(body.get("confirm") is True)
+            require(time.monotonic() - d.last_preview >= 3, "RATE_LIMITED", "请稍后重试。", 429)
+            d.last_preview = time.monotonic()
+        # Capture must not block Stop, approval expiry or a concurrent revoke.
+        frame = self.plane.vision.capture()
+        with self.lock:
+            self._expire(int(time.time()))
+            require(self.devices.get(d.id) is d and self.online and not self._closed.is_set(),
+                    "DEVICE_REVOKED", "授权已失效，图像已丢弃。", 401)
+            return frame
 
     def _task(self, d, op, body):
         owned = {value[1] for value in d.submissions.values()}
@@ -154,13 +236,21 @@ class Companion:
             require(isinstance(key, str) and re.fullmatch("[a-f0-9]{32}", key))
             require(isinstance(goal, str) and isinstance(mode, str) and
                     not any(0xD800 <= ord(c) <= 0xDFFF for c in goal))
-            digest = hashlib.sha256(json.dumps([goal, mode]).encode()).hexdigest()
+            target = body.get("target", "sandbox")
+            require(target in ("sandbox", "desktop"))
+            real = target == "desktop"
+            require(not real or (self.desktop and "desktop_control" in d.scopes),
+                    "CAPABILITY_NOT_GRANTED", "未授权真实桌面操作。", 403)
+            digest = hashlib.sha256(json.dumps([goal, mode, target]).encode()).hexdigest()
             if key in d.submissions:
                 previous, task_id = d.submissions[key]
                 require(digest == previous, "IDEMPOTENCY_CONFLICT", "重复请求内容已变化。", 409)
                 return {"task": self.plane.get_task(task_id)}
             require(len(d.submissions) < 100, "RATE_LIMITED", "本次配对已提交 100 个任务。", 429)
-            task = self.plane.create_task(goal=goal, mode=mode, provider_id="demo", private_sandbox=True)
+            task = self.plane.create_task(goal=goal, mode=mode, provider_id="demo",
+                                          private_sandbox=not real, remote_desktop=real)
+            if real:
+                d.live_tasks.add(task["id"])
             d.submissions[key] = digest, task["id"]
         else:
             task_id = body.get("task_id")
@@ -192,6 +282,13 @@ class Companion:
         return {"task": task}
 
     def close(self):
+        self._closed.set()
+        with self.lock:
+            for device in self.devices.values():
+                self._stop_live(device)
+            self.devices.clear()
+        if self._monitor:
+            self._monitor.join(timeout=2)
         if self.process:
             self.process.stdin.close()
             try:
@@ -202,7 +299,8 @@ class Companion:
             self.process.stdout.close()
 
 
-def start_gateway(server, executable: Path, address: str, origin: str, cert: Path, key: Path):
+def start_gateway(server, executable: Path, address: str, origin: str, cert: Path, key: Path, *,
+                  desktop=False, relay=None, relay_ca=None):
     """Use a separately installed, explicitly selected executable and TLS certificate."""
     url = urlsplit(origin)
     ip = ipaddress.IPv4Address(address)
@@ -215,8 +313,10 @@ def start_gateway(server, executable: Path, address: str, origin: str, cert: Pat
         raise ValueError("手机地址必须为 https://主机名[:端口]，不能包含路径。")
     pem = cert.read_text(encoding="ascii").split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----"
     fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
-    bridge = Companion(server.plane, origin, fingerprint)
-    config = dict(Listen=f"{ip}:{url.port or 443}", Host=url.hostname if url.port in (None, 443) else url.netloc,
+    bridge = Companion(server.plane, origin, fingerprint, desktop=desktop)
+    bridge.relay = bool(relay)
+    config = dict(Relay=relay or "", RelayCA=str(relay_ca.resolve(strict=True)) if relay_ca else "",
+                  Listen=f"{ip}:{url.port or 443}", Host=url.hostname if url.port in (None, 443) else url.netloc,
                   Cert=str(cert.resolve()), Key=str(key.resolve()), Port=server.server_port, Secret=bridge.secret)
     proc = subprocess.Popen([str(executable.resolve(strict=True))], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     bridge.process = proc
@@ -229,4 +329,7 @@ def start_gateway(server, executable: Path, address: str, origin: str, cert: Pat
         bridge.close()
         raise
     server.companion = bridge
+    if desktop or server.plane.stream:
+        bridge._monitor = threading.Thread(target=bridge._watch, name="companion-lease", daemon=True)
+        bridge._monitor.start()
     return bridge

@@ -600,10 +600,12 @@ export function SettingsDialog({
                         本机回环
                       </Badge>
                       <Badge tone="amber">手机网关{system.remote_pairing === "enabled" ? "已启用" : system.remote_pairing === "offline" ? "离线" : "已关闭"}</Badge>
+                      {system.remote_transport && <Badge tone="amber">{system.remote_transport === "relay" ? "公网中继" : "局域网"}</Badge>}
+                      {system.stream_enabled && <Badge tone="red">可请求主屏共享</Badge>}
                       <Badge tone="slate">无 CORS</Badge>
                     </div>
                     {["enabled", "offline"].includes(system.remote_pairing) ? <CompanionPanel /> :
-                      <p className="mt-3">手机配对需在沙盒模式下通过 --mobile-* 启动局域网 HTTPS 网关。</p>}
+                      <p className="mt-3">使用 --mobile-* 启动 HTTPS 网关，真实桌面另需 --mobile-desktop 和应用授权。</p>}
                   </SystemCard>
 
                   <SystemCard icon={<Cpu className="size-4" aria-hidden="true" />} title="当前执行驱动">
@@ -669,7 +671,7 @@ export function SettingsDialog({
                       ；按下后立即停止所有活跃任务（只停不启，不依赖控制台在前台）。
                     </p>
                     <p className="mt-1.5 text-ink-500">
-                      真实截图、剪贴板与 macOS/Linux 驱动均未实现。Windows 受控输入默认关闭。
+                      {system.vision ? "已允许单次截取 " + system.vision.apps.join("、") + "，遮罩 " + system.vision.mask_count + " 处。" : "窗口截图与 OCR 默认关闭，可用 --capture-app 指定进程。"}
                       {system.input_control.allowed_apps?.length
                         ? `已授权启动并复核新窗口的应用有 ${system.input_control.allowed_apps.join("、")}。`
                         : "未授权启动应用，仅能操作已绑定的前台窗口。"}
@@ -683,7 +685,7 @@ export function SettingsDialog({
                         {system.credential_vault.persistent_keyring_enabled ? "可用（显式“记住密钥”才写入）" : "不可用（仅进程内存）"}
                       </li>
                       <li>存储后端：SQLite；API Key 写入数据库：{system.storage.keys_persisted_in_db ? "是" : "否"}</li>
-                      <li>保存截图：{system.storage.screenshots_persisted ? "是" : "否"}；连续音视频：否</li>
+                      <li>保存截图 {system.storage.screenshots_persisted ? "是" : "否"} · 主屏连续画面{system.stream_enabled ? "可在本机确认后共享，包含其他应用与通知" : "关闭"}</li>
                       <li>历史导出包含任务文本与审计事件，可查看、导出与清除。</li>
                     </ul>
                   </SystemCard>
@@ -742,9 +744,9 @@ export function SettingsDialog({
 
                   <SystemCard icon={<FlaskConical className="size-4" aria-hidden="true" />} title="已知缺口（基础预览）">
                     <ul className="list-disc space-y-1.5 pl-4 text-xs leading-5">
-                      <li>尚无真实桌面截图、剪贴板与 macOS AX / Linux AT-SPI 驱动；Windows UIA 只读观察与受控输入（显式启用）均为 preview。</li>
-                      <li>手机伴侣仅支持局域网沙盒任务，尚无推送或远程中继。</li>
-                      <li>本地听写入口{system.local_dictation ? "已启用，需浏览器提供中文离线识别" : "已关闭，可通过 --dictation 开启"}。尚无语音输出、连续视觉流、OCR 与 MCP Server。</li>
+                      <li>截图仅支持获准的 Windows 前台窗口，尚无剪贴板与 macOS AX / Linux AT-SPI 驱动。</li>
+                      <li>手机伴侣支持局域网和自托管公网中继，真实 Windows 任务需要电脑授权。</li>
+                      <li>本地听写入口{system.local_dictation ? "已启用，需浏览器提供中文离线识别" : "已关闭，可通过 --dictation 开启"}。尚无语音输出与 MCP Server。</li>
                       <li>尚无签名安装包；模型真实连通性需自备 Key 验证。</li>
                     </ul>
                   </SystemCard>

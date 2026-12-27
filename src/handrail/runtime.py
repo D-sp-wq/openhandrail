@@ -13,12 +13,13 @@ from __future__ import annotations
 import logging
 import platform
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
 
 from . import __version__
 from . import checkpoints
+from .workflows import parse_workflow, plan_windows
 from .domain import (
     MAX_GOAL_LENGTH,
     MAX_PLAN_STEPS,
@@ -106,6 +107,8 @@ class ControlPlane:
     ) -> None:
         self.repo = repository
         self.driver: DesktopDriver = driver or SandboxDriver()
+        self.vision = None
+        self.stream = None
         self.policy = SafetyPolicy()
         self.vault = vault or SessionVault()
         self.approval_ttl_seconds = float(approval_ttl_seconds)
@@ -557,12 +560,16 @@ class ControlPlane:
             return {"cleared": count}
 
     def create_task(self, *, goal: str, mode: str = "act", provider_id: str = "demo",
-                    private_sandbox: bool = False) -> dict[str, Any]:
-        if private_sandbox and (provider_id != "demo" or self.driver.capabilities().id != "sandbox"):
+                    private_sandbox: bool = False, remote_desktop: bool = False) -> dict[str, Any]:
+        if private_sandbox and provider_id != "demo":
             raise AppError("INVALID_DRIVER", "独立沙盒仅供演示任务使用。", status=422)
         if not isinstance(goal, str):
             raise AppError("INVALID_GOAL", "任务目标必须是文本。", status=422)
         cleaned_goal = goal.strip()
+        if remote_desktop:
+            if private_sandbox or provider_id != "demo" or self.driver.capabilities().id != "windows-input":
+                raise AppError("INVALID_DRIVER", "手机真实操作仅支持 Windows 本地受控流程。", status=403)
+            parse_workflow(cleaned_goal, self.driver.allowed_apps)
         if not 1 <= len(cleaned_goal) <= MAX_GOAL_LENGTH:
             raise AppError("INVALID_GOAL", f"任务目标长度必须在 1–{MAX_GOAL_LENGTH} 字符之间。", status=422)
         if any(ord(ch) < 32 and ch not in "\n\t" for ch in cleaned_goal):
@@ -593,7 +600,8 @@ class ControlPlane:
                 "provider_label": caps.display_name,
                 "provider_revision": self._provider_revision[provider_id],
                 "provider_model": state["model"] or caps.default_model,
-                "driver_id": self.driver.capabilities().id,
+                "driver_id": "sandbox" if private_sandbox else self.driver.capabilities().id,
+                "remote_desktop": remote_desktop,
                 "status": TaskStatus.QUEUED.value,
                 "version": 0,
                 "created_at": now,
@@ -728,6 +736,8 @@ class ControlPlane:
         in-flight input stops at its next event check.
         """
 
+        if self.stream:
+            self.stream.stop()
         with self._lock:
             tasks = self.repo.unfinished_tasks()
             for task in tasks:
@@ -922,6 +932,7 @@ class ControlPlane:
                 "mode",
                 "provider_id",
                 "provider_label",
+                "driver_id",
                 "status",
                 "version",
                 "verification",
@@ -1116,6 +1127,18 @@ class ControlPlane:
             if offset and checkpoints.frame_digest(observation) != task["checkpoint"]["frame_digest"]:
                 raise AppError("CHECKPOINT_CHANGED", "窗口、控件或应用状态与检查点不一致，未恢复执行。")
         session.driver.bind_plan(observation)
+        # Only this ephemeral planning copy carries OCR text. Never put it in
+        # checkpoints, audit payloads or the normal mobile task response.
+        vision = self.vision
+        if (vision and vision.context and task["provider_id"] != "demo"
+                and observation.app.lower() in vision.apps and session.driver is self.driver):
+            self._checkpoint(task_id, session)
+            result = vision.capture(preview=False, expected=observation.state["window"])
+            if result["status"] == "unavailable":
+                raise AppError("OCR_UNAVAILABLE", "Windows 本地 OCR 不可用，请检查语言包。", status=503)
+            observation = replace(observation,
+                                  state={**observation.state, "ocr_text": result["text"]},
+                                  untrusted_content=observation.untrusted_content + "\n" + result["text"])
         injection_flags = scan_untrusted_text(observation.untrusted_content)
         with self._lock:
             if session.stop_event.is_set():
@@ -1127,17 +1150,19 @@ class ControlPlane:
                 "observation.captured",
                 {
                     "driver_id": observation.driver_id,
-                    "app": observation.app,
+                    "app": observation.app if not task.get("remote_desktop") or offset else "desktop",
                     "step_seq": offset,
-                    "summary": observation.summary if not offset else "已检查后续规划所用的目标状态。",
+                    "summary": observation.summary if not offset and not task.get("remote_desktop") else "已复核目标状态。",
                     "element_count": len(observation.elements),
+                    "ocr_characters": len((observation.state or {}).get("ocr_text", "")),
                     "injection_flags": injection_flags,
                 },
             )
 
         self._checkpoint(task_id, session)
         try:
-            plan = provider.plan(goal, checkpoints.with_progress(observation, completed))
+            context = checkpoints.with_progress(observation, completed)
+            plan = plan_windows(goal, context) if task.get("remote_desktop") else provider.plan(goal, context)
         except AppError as exc:
             if offset and exc.code in {"PROVIDER_TIMEOUT", "PROVIDER_RATE_LIMITED", "PROVIDER_UNAVAILABLE",
                                       "PROVIDER_UNREACHABLE"}:
@@ -1160,7 +1185,7 @@ class ControlPlane:
                 raise AppError("PROVIDER_CHANGED", "规划期间模型配置已更改。")
             for index, item in enumerate(plan.steps, start=offset):
                 action = item.action.normalized()
-                decision = self.policy.evaluate(action, mode, target=session.driver.target_context(action))
+                decision = self._evaluate(task, session, action, mode)
                 decisions.append(decision)
                 plan_steps.append(
                     {
@@ -1287,10 +1312,26 @@ class ControlPlane:
                 return False
         return True
 
+    def _evaluate(self, task, session, action, mode):
+        decision = self.policy.evaluate(action, mode, target=session.driver.target_context(action))
+        if decision.prohibited:
+            return decision
+        if not task.get("remote_desktop"):
+            aliases = getattr(session.driver, "registered", {})
+            if any(s["action"].get("app") in aliases for s in task["plan"]) or action.app in aliases:
+                return PolicyDecision(PolicyAction.REQUIRE_APPROVAL, decision.risk, "approval.registered_app",
+                                      ("自定义应用操作，请核对应用、目标和内容。", *decision.reasons))
+            return decision
+        if action.type not in (ActionType.OPEN_APP, ActionType.TYPE_TEXT, ActionType.CLICK_ELEMENT):
+            raise AppError("CAPABILITY_NOT_GRANTED", "手机动作超出已授权范围。", status=403)
+        return PolicyDecision(PolicyAction.REQUIRE_APPROVAL, decision.risk, "approval.mobile_desktop",
+                              ("手机请求操作真实 Windows 桌面。请核对目标与完整内容，批准仅本步有效。",))
+
     def _offer_recovery(self, task: dict, session: _TaskSession) -> None:
         cp = task.get("checkpoint")
         if (task["status"] not in TERMINAL_STATUSES and not session.stop_event.is_set()
-                and session.driver is self.driver and not task["recovery_count"] and cp and cp["verified"]
+                and not task.get("remote_desktop") and session.driver is self.driver
+                and not task["recovery_count"] and cp and cp["verified"]
                 and cp["next_step"] == task["current_step"] < MAX_PLAN_STEPS
                 and not any(step.get("approval") for step in task["plan"])):
             task["can_recover"] = True
@@ -1331,7 +1372,7 @@ class ControlPlane:
                     self._fail_task_locked(task, "ACTION_INTEGRITY_ERROR", "计划中的动作无法通过重新校验。", step_seq=index)
                     return
                 mode = ExecutionMode(task["mode"])
-                decision = self.policy.evaluate(action, mode, target=session.driver.target_context(action))
+                decision = self._evaluate(task, session, action, mode)
                 expected_hash = action_hash(task_id, index, action)
                 step["risk"] = decision.risk.value
                 step["decision"] = decision.decision.value
@@ -1421,7 +1462,7 @@ class ControlPlane:
                     frame = session.driver.observe_after(action, task["goal"], session.stop_event)
                     checkpoints.verify_observed_target(frame, action, task["segment_app"])
                     if action.type == ActionType.OPEN_APP and frame.driver_id == "windows-input":
-                        result = ActionResult(True, True, "已复核新进程、前台窗口和 UIA 窗口身份。")
+                        result = ActionResult(True, True, "已复核目标进程、前台窗口和 UIA 窗口身份。")
                 except AppError as exc:
                     post_error = exc
                 except Exception:

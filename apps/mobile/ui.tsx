@@ -14,7 +14,7 @@ export const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" },
   panel: { backgroundColor: "white", padding: 17, borderRadius: 20, gap: 12,
     borderColor: "#e0e5dd", borderWidth: 1 },
-  button: { paddingHorizontal: 15, minHeight: 46, borderRadius: 13, alignItems: "center", justifyContent: "center" },
+  button: { paddingHorizontal: 14, paddingVertical: 9, minHeight: 48, maxWidth: "100%", borderRadius: 13, alignItems: "center", justifyContent: "center" },
   input: { padding: 13, minHeight: 50, borderRadius: 12, borderColor: "#bac9c3", borderWidth: 1,
     backgroundColor: "#fcfdfb", fontSize: 16, color: ink },
   divider: { borderTopColor: "#d9e1db", borderTopWidth: 1, paddingTop: 12, gap: 4 },

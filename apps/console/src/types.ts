@@ -14,6 +14,8 @@ export interface DriverCapabilities {
 }
 
 export interface SystemInfo {
+  vision?: { apps: string[]; mask_count: number; ocr_context: boolean } | null;
+  allowed_apps?: string[];
   name: string;
   version: string;
   runtime: string;
@@ -83,6 +85,8 @@ export interface SystemInfo {
   };
   boundary: string;
   remote_pairing: string;
+  remote_transport?: "lan" | "relay";
+  stream_enabled?: boolean;
   local_dictation?: boolean;
 }
 

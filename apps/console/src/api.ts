@@ -1,4 +1,4 @@
-import type { DeviceList, PairingQR } from "../../../packages/shared-contracts/mobile";
+import type { DeviceList, PairingQR, WindowFrame } from "../../../packages/shared-contracts/mobile";
 import type {
   ErrorEnvelope,
   ExecutionMode,
@@ -72,6 +72,9 @@ export interface ProviderConfigInput {
 }
 
 export const api = {
+  capture: (ocr: boolean) => request<WindowFrame>("/capture", {
+    method: "POST", body: jsonBody({ confirm: true, ocr }),
+  }),
   devices: () => request<DeviceList>("/companion/list"),
   pair: () => request<{ qr: PairingQR }>("/companion/pair", { method: "POST", body: "{}" }),
   manageDevice: (op: "confirm" | "revoke" | "cancel", input: { id?: string; scopes?: string[] }) =>

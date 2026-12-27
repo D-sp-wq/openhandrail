@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApprovalCard } from "./ApprovalCard";
@@ -21,6 +21,21 @@ function approval(overrides: Partial<PendingApproval> = {}): PendingApproval {
 }
 
 describe("ApprovalCard", () => {
+  it("allows switching back to the bound window or cancelling a desktop approval", () => {
+    vi.useFakeTimers();
+    try {
+      const resolve = vi.fn();
+      render(<ApprovalCard approval={approval({ rule_id: "approval.mobile_desktop" })}
+        busy={false} error={null} onResolve={resolve} />);
+      fireEvent.click(screen.getByText("3 秒后批准这一次"));
+      fireEvent.click(screen.getByText("取消倒计时"));
+      act(() => { vi.advanceTimersByTime(3100); });
+      expect(resolve).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("3 秒后批准这一次"));
+      act(() => { vi.advanceTimersByTime(3100); });
+      expect(resolve).toHaveBeenCalledWith("approve_once");
+    } finally { vi.useRealTimers(); }
+  });
   it("shows the exact action, hash and one-time decision buttons", async () => {
     const user = userEvent.setup();
     const onResolve = vi.fn();

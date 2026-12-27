@@ -1,4 +1,4 @@
-import type { Device, PairingQR } from "../shared-contracts/mobile";
+import type { DesktopFrame, Device, PairingQR, Target, WindowFrame } from "../shared-contracts/mobile";
 import type { Task, TaskEvent, TaskSummary, ExecutionMode } from "../shared-contracts/task";
 
 export type Session = Pick<PairingQR, "origin" | "instance" | "desktop" | "platform"> & {
@@ -65,12 +65,16 @@ export function mobileClient(session: Session, io: Transport) {
   return {
     fingerprint: pub.slice(0, 16),
     claim: (ticket: string, name: string) => call<{ device: Device }>("claim", { ticket, name }),
-    status: () => call<{ device: Device }>("status"),
+    status: () => call<{ device: Device; desktop_apps?: string[]; preview_apps?: string[] }>("status"),
+    preview: () => call<WindowFrame>("preview", { confirm: true }),
+    openStream: () => call<{ stream: string; interval_ms: number }>("stream_start", { confirm: true }),
+    frame: (stream: string, after: number) => call<DesktopFrame>("stream_frame", { stream, after }),
+    closeStream: (stream: string) => call("stream_stop", { stream }),
     disconnect: () => call<{ revoked: boolean }>("disconnect"),
     list: () => call<{ tasks: TaskSummary[] }>("list"),
     detail: (task_id: string, after = 0) => call<Detail>("detail", { task_id, after }),
-    submit: (goal: string, mode: ExecutionMode, idempotency_key: string) =>
-      call<{ task: Task }>("submit", { goal, mode, idempotency_key }),
+    submit: (goal: string, mode: ExecutionMode, idempotency_key: string, target: Target = "sandbox") =>
+      call<{ task: Task }>("submit", { goal, mode, idempotency_key, target }),
     command: (op: Action, task: Task) => call<{ task: Task }>(op, {
       task_id: task.id, expected_version: task.version,
       step_seq: task.pending_approval?.step_seq, action_hash: task.pending_approval?.action_hash,

@@ -83,6 +83,7 @@ class WindowsUiaObserverDriver(DesktopDriver):
             "supported": True,
             "read_only": True,
             "window": {
+                "hwnd": int(info.get("hwnd") or 0),
                 "title": title,
                 "process": process,
                 "pid": int(info.get("pid") or 0),

@@ -1,8 +1,24 @@
 # 安全模型（v0.3.0-alpha.6 与未发布增量）
 
-本文说明 v0.3.0-alpha.6 的信任边界、已实施控制与残余风险。它不是“完整桌面 Agent 安全认证”；默认驱动不控制真实桌面。Windows 上新增的 **受控输入预览**（`--driver windows-input`，默认关闭）是第一个会注入真实键鼠输入的驱动，其安全评审记录见 [ADR 0008](adr/0008-windows-controlled-input-preview.md)；已有 UI Automation 观察仍为只读 preview。Windows 上另有默认开启的**全局紧急停止热键**（`RegisterHotKey`，只停不启，评审见 [ADR 0009](adr/0009-emergency-stop-hotkey.md)）。截图、剪贴板、语音与 macOS/Linux 驱动尚未实现。
+本文说明 v0.3.0-alpha.6 的信任边界、已实施控制与残余风险。它不是“完整桌面 Agent 安全认证”；默认驱动不控制真实桌面。Windows 上新增的 **受控输入预览**（`--driver windows-input`，默认关闭）是第一个会注入真实键鼠输入的驱动，其安全评审记录见 [ADR 0008](adr/0008-windows-controlled-input-preview.md)；已有 UI Automation 观察仍为只读 preview。Windows 上另有默认开启的**全局紧急停止热键**（`RegisterHotKey`，只停不启，评审见 [ADR 0009](adr/0009-emergency-stop-hotkey.md)）。工作区新增了可选的 Windows 截图、离线 OCR 与手机受控任务。剪贴板和 macOS/Linux 驱动仍未实现。
 
 ## 资产与信任边界
+
+### 前台单帧与手机真实任务
+
+截图与输入分开授权。仅允许显式指定的 Windows 前台进程文件名，文件名不验证签名或安装路径。截图助手复核前台 HWND 与 PID，用 PrintWindow 获取客户区，不回退到整屏。控件树截断或含密码标记时拒绝。无障碍控件树可能漏报敏感内容，前后台切换仍有竞态。遮罩先于图像缩放与本地 OCR，不过滤 UIA、模型输出或任务日志。可选的 OCR 上下文以不可信数据参与规划。截图接口禁止响应缓存，程序不保存预览，无法防止终端自行留存。见 [启动方式与隐私边界](MOBILE.md)。
+
+网关默认只允许隔离沙盒。真实任务同时要求电脑启用受控输入、授权启动应用、开启手机真实桌面选项、确认设备的控制和真实桌面权限。仅接受本地限定语法，禁止远程指定模型和原始键鼠事件。逐次审批和预览各自授权。允许手机审批意味着同一设备能发起和批准任务。预览权可读取授权应用中与任务无关的窗口，撤销后无法收回已传输内容。撤销、到期、网关退出或约 15 秒未收到签名请求会请求停止真实任务，不保证回滚已经执行的动作。
+
+### 主屏共享、应用注册与外网中继
+
+主屏共享权限独立于窗口预览。手机请求后需在电脑核对公钥前缀并明确同意，确认窗口 30 秒超时。分享时持续显示停止浮窗。主屏共享可包含所有窗口、通知与密码，仅应用独立的主屏固定像素遮罩。画面传输不带音频。停止后手机或网络中的在途帧无法撤回。六秒无拉帧、五分钟到期、输入桌面变化、紧急停止和撤销设备均会终止共享。
+
+注册程序时检查本地 EXE 路径和摘要，运行时再次计算摘要。检查与进程创建之间仍有时间差，保护不了已被修改的 DLL 或可写目录。窗口绑定在当前服务进程内保存，依赖 HWND、PID、进程存活和前台控件检查。不会识别窗口内部文档切换，控件名也不能证明业务安全。自定义应用需逐步批准。禁止给不可信的手机同时开放敏感应用与自主审批。
+
+可选的 Go 中继只接收一台预先配置的电脑。电脑校验中继的 TLS 证书，中继校验电脑证书持有证明、有效期与本地登记的证书。手机使用系统信任链验证桌面域名，网关执行设备签名、归属和权限检查。中继仍可观察元数据或中断服务。仅进行了回环链路测试，公开部署前还需结合实际网络验证限流、防火墙和证书轮换。详见 [部署说明](MOBILE.md)。
+
+### 本机运行时
 
 | 资产 | 说明 |
 | --- | --- |
@@ -50,7 +66,7 @@
 
 ### 4. 停止、暂停与显式恢复
 
-- 仅 `failed + can_recover=true` 的本地执行任务可持当前版本请求一次 `recover`。条件为有已验证前缀、尚有步数、未经审批，且只发生后续规划的临时服务错误或点击/输入前的 UIA 观察超时。独立手机沙盒没有此权限。详见 [ADR 0010 状态表](adr/0010-step-observation-and-recovery.md)。
+- 仅 `failed + can_recover=true` 的本地执行任务可持当前版本请求一次 `recover`。条件为有已验证前缀、尚有步数、未经审批，且只发生后续规划的临时服务错误或点击/输入前的 UIA 观察超时。手机沙盒和手机真实桌面任务均没有此权限。详见 [ADR 0010 状态表](adr/0010-step-observation-and-recovery.md)。
 - 恢复时重新校验驱动归属、模型配置版本、前缀摘要及新观察摘要，只为剩余工作生成新计划并重新走策略和审批。普通停止与紧急停止均撤销恢复机会。部分送达、动作后超时、身份变化、用户拒绝或过期均不可恢复。
 - 策略仍硬拦截支付、不可逆删除、凭据修改。每段都预检，执行前再判；点击结合真实控件名称与 AutomationId，按键检查焦点。等待审批期间其他任务使用共享桌面会导致旧审批上下文失效。
 
@@ -103,7 +119,7 @@
 ### 10. Windows 受控输入（preview，默认关闭）
 
 - **显式选择，默认关闭。** `windows-input` 只在 `handrail serve --driver windows-input` 时启用；默认仍是 `sandbox`。非 Windows 或驱动名无效时 CLI 报错并以退出码 2 结束，不静默回退。`/api/v1/system.input_control`、`handrail doctor` 与控制台环境页如实显示是否启用；`uia_observer.enabled` 在 `windows-uia` 与 `windows-input` 下都为 `true`（两者共用只读 UIA 观察）。
-- **受限启动。** 默认仅点击、文本、按键、滚动、等待。`--allow-app` 逐个授权 `notepad` 或 `mspaint`，只运行系统目录的固定程序，拒绝模型参数、路径和 Shell。启动后只接受存活子进程的新前台窗口，核对 HWND、PID、进程名和 UIA 帧。接管既有进程、启动器转交、未得到前台均失败，不重试启动。无截图、剪贴板或 UIA 写入。
+- **受限启动。** 默认仅点击、文本、按键、滚动、等待。`--allow-app` 逐个授权 `notepad`、`charmap` 或 `mspaint`，内置别名只运行系统目录的固定程序，拒绝模型参数、路径和 Shell。启动后只接受存活子进程的新前台窗口，核对 HWND、PID、进程名和 UIA 帧。接管既有进程、启动器转交、未得到前台均失败，不重试启动。无截图、剪贴板或 UIA 写入。
 - **每个原子输入事件前复核目标。** 顺序为：检查 `cancel_event`（Stop 优先）→ 读取前台窗口并要求 `hwnd` 与 `pid` 与观察时一致且未最小化（`TARGET_WINDOW_CHANGED` / `TARGET_WINDOW_MINIMIZED`）→ 点击/输入前重新做只读 UIA 观察，按身份接受“同 ID 同身份”或“唯一身份匹配”：双方都有 `runtime_id` 时比较 runtime id（改名仍匹配、同名孪生按 runtime id 区分、runtime id 变化视为重建并拒绝），否则回退 `(role, name, automation_id)` 指纹；零匹配 `ELEMENT_CHANGED`、多匹配 `ELEMENT_AMBIGUOUS` → 移动指针后回读坐标，偏差 >1px 返回 `CURSOR_TARGET_MISMATCH` 且不点击。未成功观察过就执行返回 `OBSERVATION_REQUIRED`。
 - **可用性复核（v0.3.0-alpha.2）。** 重新观察得到的控件若 `offscreen=true` → `ELEMENT_OFFSCREEN`，`enabled=false` → `ELEMENT_DISABLED`（不点击、不发送任何输入）；动作前重新观察超时 → `OBSERVATION_TIMEOUT`（零输入、任务失败）。
 - **身份解析（v0.3.0-alpha.5）。** `windows_input.identity_matches(expected, candidate)`：双方都有非空 `runtime_id` 时只比较 runtime id（不同即视为控件被重建，即使 `(role, name, automation_id)` 相同也拒绝）；任一方缺失时回退到 `(role, name, automation_id)` 指纹。`runtime_id` 来自只读 `GetRuntimeId`，随观测进入模型上下文，但不参与安全判定；安全仍依赖前台窗口复核、身份匹配、指针回读、可用性与密码字段拒绝以及服务端策略。

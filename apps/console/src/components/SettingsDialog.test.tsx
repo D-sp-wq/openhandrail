@@ -131,7 +131,8 @@ describe("SettingsDialog", () => {
     expect(screen.getByText("硬性禁止（审批也不可绕过）")).toBeInTheDocument();
     expect(screen.getByText("支付、交易与资金转移")).toBeInTheDocument();
     expect(screen.getByText("已知缺口（基础预览）")).toBeInTheDocument();
-    expect(screen.getByText(/尚无推送或远程中继/)).toBeInTheDocument();
+    expect(screen.getByText(/手机伴侣支持局域网和自托管公网中继/)).toBeInTheDocument();
+    expect(screen.getByText(/主屏连续画面关闭/)).toBeInTheDocument();
     expect(screen.getByText(/跨重启保存：不可用（仅进程内存）/)).toBeInTheDocument();
     expect(screen.getByText("可用（preview，仅读取前台窗口控件树）")).toBeInTheDocument();
     expect(screen.getByText(/当前驱动未启用（handrail serve --driver windows-uia 显式选择）/)).toBeInTheDocument();

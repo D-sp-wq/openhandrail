@@ -141,7 +141,7 @@ export function HistorySidebar({
                   </time>
                 </div>
                 <p className="mt-1.5 line-clamp-2 text-[13px] font-medium leading-5 text-paper-50/90">
-                  {task.goal}
+                  {task.driver_id === "windows-input" && <strong>Windows · </strong>}{task.goal}
                 </p>
                 <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-paper-200/40">
                   <span className="font-mono">{shortId(task.id)}</span>
@@ -174,9 +174,9 @@ export function HistorySidebar({
         </p>
         <p className="mt-1 text-[11px] leading-5 text-paper-200/55">
           {system?.driver.real_input
-            ? "真实键鼠仅作用于已观察的前台窗口。手机伴侣不可控制真实输入。"
+            ? system.remote_pairing === "enabled" ? "手机网关在线，已授权设备可逐步控制获准应用。" : "真实键鼠仅作用于已观察的前台窗口。"
             : system?.remote_pairing === "enabled"
-              ? "局域网手机网关开启 · 仅限配对设备的沙盒任务。"
+              ? (system.remote_transport === "relay" ? "公网中继" : "局域网") + " · 沙盒任务" + (system.stream_enabled ? " · 可请求主屏共享" : "")
               : "不注入真实键鼠。手机网关未连接。"}
         </p>
       </div>

@@ -121,6 +121,7 @@ export type TaskSummary = Pick<
   | "mode"
   | "provider_id"
   | "provider_label"
+  | "driver_id"
   | "status"
   | "version"
   | "verification"

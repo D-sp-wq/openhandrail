@@ -320,6 +320,7 @@ export function TaskView({
 
         {approval ? (
           <ApprovalCard
+            key={task.id + approval.action_hash + task.version}
             approval={approval}
             busy={approvalBusy}
             error={actionError}

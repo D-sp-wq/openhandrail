@@ -138,6 +138,7 @@ class WindowsInputDriver(DesktopDriver):
         observe_timeout: float = DEFAULT_OBSERVE_TIMEOUT,
         readback_wait: float = DEFAULT_READBACK_WAIT,
         allowed_apps: tuple[str, ...] = (),
+        registered=None,
     ) -> None:
         self.max_depth = max(1, min(int(max_depth), 12))
         self.max_elements = max(1, min(int(max_elements), 200))
@@ -148,7 +149,10 @@ class WindowsInputDriver(DesktopDriver):
         self.readback_wait = max(0.0, float(readback_wait))
         if set(allowed_apps) - SYSTEM_APPS.keys():
             raise ValueError("应用不在系统应用允许列表内。")
-        self.allowed_apps = tuple(sorted(set(allowed_apps)))
+        self.registered = registered or {}
+        self.allowed_apps = tuple(sorted(set(allowed_apps) | self.registered.keys()))
+        self.app_names = {k: self.registered[k].name if k in self.registered else SYSTEM_APPS[k]
+                          for k in self.allowed_apps}
         self._launched = None
         self._lock = threading.RLock()
         self._window: dict[str, Any] | None = None
@@ -215,6 +219,7 @@ class WindowsInputDriver(DesktopDriver):
             "truncated": truncated,
             "supported_actions": list(self.capabilities().actions),
             "available_apps": list(self.allowed_apps),
+            "app_names": self.app_names,
         }
 
         display_title = title or "<无标题>"
@@ -281,7 +286,7 @@ class WindowsInputDriver(DesktopDriver):
             if launching:
                 if (self._launched is None or self._launched.poll() is not None
                         or info["pid"] != self._launched.pid
-                        or str(info.get("process", "")).lower() != SYSTEM_APPS.get(action.app)):
+                        or str(info.get("process", "")).lower() != self.app_names.get(action.app)):
                     raise InputError("TARGET_WINDOW_CHANGED", "新窗口不属于获准启动的进程。")
             if action.element_id:
                 target = locate_element(self._snapshot, info["elements"], action.element_id)
@@ -413,16 +418,19 @@ class WindowsInputDriver(DesktopDriver):
             raise InputError("APP_NOT_ALLOWED", "应用未获得本机启动授权。")
         self._check_target(window, cancel_event)
         try:
-            child = self._get_backend().launch(action.app)
+            target = self.registered.get(action.app)
+            child = target.activate(cancel_event) if target else self._get_backend().launch(action.app)
         except OSError as exc:
-            raise InputError("APP_LAUNCH_FAILED", "无法启动指定的系统应用。") from exc
+            raise InputError("APP_LAUNCH_FAILED", "无法打开已授权的应用。") from exc
         deadline = time.monotonic() + self.observe_timeout
         while not cancel_event.is_set() and time.monotonic() < deadline:
             current = self._get_backend().foreground()
             if child.poll() is not None:
                 break
-            if (current.get("pid") == child.pid and current.get("hwnd") and current["hwnd"] != window["hwnd"]
-                    and not current.get("minimized") and current.get("process", "").lower() == SYSTEM_APPS[action.app]):
+            pinned = getattr(target, "hwnd", None)
+            if (current.get("pid") == child.pid and current.get("hwnd")
+                    and (current["hwnd"] == pinned if pinned else current["hwnd"] != window["hwnd"])
+                    and not current.get("minimized") and current.get("process", "").lower() == self.app_names[action.app]):
                 with self._lock:
                     self._launched = child
                     self._window = current

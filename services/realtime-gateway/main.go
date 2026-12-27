@@ -20,6 +20,7 @@ import (
 )
 
 type config struct {
+	Relay, RelayCA                  string
 	Listen, Host, Cert, Key, Secret string
 	Port                            int
 }
@@ -99,16 +100,21 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	listener, err := net.Listen("tcp4", cfg.Listen)
+	var listener net.Listener
+	if cfg.Relay != "" {
+		listener, err = openReverse(cfg, certificate)
+	} else {
+		listener, err = net.Listen("tcp4", cfg.Listen)
+	}
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
-	client := &http.Client{Timeout: 6 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	server := &http.Server{
 		Handler:     &bridge{cfg, client, make(chan struct{}, 32)},
-		ReadTimeout: 6 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 20 * time.Second,
+		ReadTimeout: 6 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 20 * time.Second,
 		MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0),
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{certificate}},
 	}

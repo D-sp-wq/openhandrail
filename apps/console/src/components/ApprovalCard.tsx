@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, CircleAlert, Clock3, ShieldAlert, X } from "lucide-react";
 import type { PendingApproval } from "../types";
 import { formatClock, riskLabel } from "../format";
@@ -14,6 +14,23 @@ interface ApprovalCardProps {
 
 export function ApprovalCard({ approval, busy, error, onResolve }: ApprovalCardProps) {
   const [now, setNow] = useState(() => Date.now());
+  const remote = ["approval.mobile_desktop", "approval.registered_app"].includes(approval.rule_id);
+  const [waiting, setWaiting] = useState(false);
+  const pending = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(pending.current), []);
+  function approve() {
+    if (!remote) return onResolve("approve_once");
+    if (waiting) {
+      window.clearTimeout(pending.current);
+      setWaiting(false);
+      return;
+    }
+    setWaiting(true);
+    pending.current = window.setTimeout(() => {
+      setWaiting(false);
+      if (Date.now() < expiresAt) onResolve("approve_once");
+    }, 3000);
+  }
 
   useEffect(() => {
     setNow(Date.now());
@@ -68,6 +85,7 @@ export function ApprovalCard({ approval, busy, error, onResolve }: ApprovalCardP
           <p className="mt-1.5 break-words font-mono text-sm font-semibold leading-6 text-ink-950">
             {approval.action_summary}
           </p>
+          {approval.action.text && <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all text-sm">{approval.action.text}</pre>}
         </div>
 
         <div>
@@ -93,7 +111,7 @@ export function ApprovalCard({ approval, busy, error, onResolve }: ApprovalCardP
 
         <p className="text-xs leading-5 text-ink-500">
           批准只对当前步骤的精确动作生效，且仅可使用一次；动作变化、审批过期或任务停止后立即失效。
-          远程审批优先级的协议尚未启用，本机决定由桌面策略引擎再次校验。
+          桌面策略引擎会在执行前再次校验授权与目标。
         </p>
 
         {error ? (
@@ -106,14 +124,17 @@ export function ApprovalCard({ approval, busy, error, onResolve }: ApprovalCardP
           </div>
         ) : null}
 
+        {remote && <p role="status" className="text-sm font-semibold text-signal-700">
+          {waiting ? "请立即切回审批前的目标窗口，保持前台。" : "即将操作真实桌面。点击批准后有 3 秒切回原前台窗口，目标不符会停止。"}
+        </p>}
         <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-end">
-          <Button variant="secondary" disabled={busy || expired} onClick={() => onResolve("reject")}>
+          <Button variant="secondary" disabled={busy || expired || waiting} onClick={() => onResolve("reject")}>
             <X className="size-4" aria-hidden="true" />
             拒绝并终止
           </Button>
-          <Button variant="amber" disabled={busy || expired} onClick={() => onResolve("approve_once")}>
+          <Button variant="amber" disabled={busy || expired || (remote && !waiting && remaining <= 3)} onClick={approve}>
             <Check className="size-4" aria-hidden="true" />
-            批准这一次
+            {waiting ? "取消倒计时" : remote ? "3 秒后批准这一次" : "批准这一次"}
           </Button>
         </div>
       </div>

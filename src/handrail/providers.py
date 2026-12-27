@@ -387,21 +387,9 @@ class DemoProvider(ModelProvider):
         compact = " ".join(goal.strip().split())
         progress = (observation.state or {}).get("progress", {})
         offset = len(progress.get("completed", []))
-        if observation.driver_id == "windows-input":
-            match = re.fullmatch(r"打开记事本[，, ]*(?:并)?输入[：:]?[“「]([^”」\r\n\t]{1,2000})[”」]", goal.strip())
-            if match and "notepad" in (observation.state or {}).get("available_apps", []):
-                if not offset:
-                    return Plan("启动获准的记事本，再观察新窗口。", (
-                        PlanStep("打开记事本", Action.from_dict({"type": "open_app", "app": "notepad"})),
-                    ), replan=True)
-                fields = [e for e in observation.elements if e.get("role") in {"edit", "document"}
-                          and not e.get("is_password") and e.get("enabled", True) and not e.get("offscreen")]
-                if observation.app.lower() != "notepad.exe" or len(fields) != 1 or (observation.state or {}).get("truncated"):
-                    raise ProviderError("ELEMENT_AMBIGUOUS", "记事本窗口没有唯一可确认的编辑区。", status=409)
-                return Plan("在新窗口的唯一编辑区输入。", (
-                    PlanStep("输入文本", Action.from_dict({"type": "type_text", "element_id": fields[0]["id"],
-                                                          "text": match.group(1)})),
-                ))
+        if observation.driver_id == "windows-input" and goal.strip().startswith("打开"):
+            from .workflows import plan_windows
+            return plan_windows(goal, observation)
 
         # Only split the explicit demo workflow, never arbitrary message bodies.
         parts = re.fullmatch(r"(在便签写入“[^”]+”并保存草稿)，然后(给团队发送消息：.+)", compact)

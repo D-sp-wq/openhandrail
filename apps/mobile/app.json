@@ -2,7 +2,7 @@
   "expo": {
     "name": "OpenHandrail",
     "slug": "openhandrail",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "app.openhandrail.companion",
@@ -10,7 +10,10 @@
     },
     "android": {
       "package": "app.openhandrail.companion",
-      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+      "versionCode": 2,
+      "allowBackup": false,
+      "softwareKeyboardLayoutMode": "resize",
+      "blockedPermissions": ["android.permission.RECORD_AUDIO", "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.READ_EXTERNAL_STORAGE"]
     },
     "plugins": [
       ["expo-camera", { "cameraPermission": "仅用于扫描电脑生成的一次性配对码。", "recordAudioAndroid": false }],

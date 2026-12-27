@@ -64,7 +64,10 @@ def validate_segment(plan: Plan, completed: list[dict], app: str) -> None:
                         (action.type == ActionType.TYPE_TEXT and old.text == action.text)
                         or (action.type == ActionType.CLICK_ELEMENT and old.element_id == action.element_id)
                         or (action.type == ActionType.PRESS_KEY and old.key == action.key)))
-            if same or step["decision"] == "require_approval":
+            distinct = (step["rule_id"] in {"approval.mobile_desktop", "approval.registered_app"}
+                        and (action.type == ActionType.OPEN_APP or
+                             (action.type == ActionType.TYPE_TEXT and step["source_app"] != app)))
+            if same or (step["decision"] == "require_approval" and not distinct):
                 raise AppError("REPLAN_REPLAY", "后续计划可能重复已执行动作，已拒绝执行。")
 
 
