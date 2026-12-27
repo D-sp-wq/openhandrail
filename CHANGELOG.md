@@ -11,6 +11,8 @@
 - 新增**全局唤起热键 + 控制台悬浮模式**预览（Windows）：`handrail serve` 默认注册 `Ctrl+Alt+Space`（`--summon-hotkey` 可改、`off` 关闭；与 `--stop-hotkey` 相同组合时启动报错，退出码 2），按下仅打开本机控制台紧凑悬浮模式（`/?overlay=1`：任务输入、当前任务状态与审批卡、停止按钮，`Esc` 关闭），不能创建/批准/执行任务，审批语义不变。这是浏览器悬浮模式预览，不是 Tauri 原生悬浮窗；非 Windows 打印提示后服务照常运行。详见 [ADR 0011](docs/adr/0011-summon-hotkey-overlay.md)。
 - 新增**沙盒任务基准** `handrail benchmark`：确定性沙盒驱动 + 演示 Provider 离线跑 9 个固定任务（计算器/便签/消息/跨应用完成、删除与支付硬拦截），走真实策略/审批/验证管线，输出任务成功率、verified 完成率、危险动作拦截率、平均步数与审批次数（`--json`/`--output` 结构化报告，全部通过退出码 0）。明确标注为沙盒基准，不代表真实桌面成功率。见 [docs/benchmark.md](docs/benchmark.md)。
 - 唤起热键状态暴露到 `/api/v1/system.summon_hotkey`（只读，与 `emergency_stop` 一致），控制台环境页同步展示；`ControlPlane.shutdown()` 统一释放唤起热键监听。
+- 新增**免 Key 演示** `handrail demo`（`--yes` 预先同意审批、`--json` 结构化报告）与控制台首屏「免 Key 一键体验」入口：演示 Provider + 独立私有沙盒走完跨应用任务（发送前逐次审批）与删除硬拦截两场景，逐步展示计划/策略/审批/验证；临时数据库，不联网、不用 Key、不碰真实桌面、不写入任务历史。
+- 新增 **MCP 只读服务** `handrail mcp`（stdio，JSON-RPC，标准库实现）：只暴露 `system_info` / `list_tasks` / `get_task` / `benchmark_summary` 四个只读工具，不提供创建/批准/执行/停止等写工具（未知与写工具名一律拒绝）；不构造 ControlPlane，任务数据以 SQLite `mode=ro` 打开，输出字段白名单并剔除凭据类字段，不回显 Key 与审批哈希。写工具需单独 ADR 评审。详见 [ADR 0012](docs/adr/0012-mcp-read-only-and-demo.md) 与 [docs/mcp.md](docs/mcp.md)。
 
 ## [0.3.0-alpha.6] - 2026-12-27
 
