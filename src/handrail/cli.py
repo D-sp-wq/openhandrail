@@ -34,6 +34,8 @@ from .hotkey import (
     validate_hotkey_pair,
 )
 from .benchmark import format_summary, run_benchmark
+from .demo import format_demo, run_demo
+from .mcp_server import ReadOnlyStore, serve_stdio
 from .runtime import ControlPlane
 from .server import make_server, serve_forever
 from .storage import Repository
@@ -150,6 +152,20 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     benchmark.add_argument("--json", action="store_true", dest="as_json", help="输出 JSON 报告")
     benchmark.add_argument("--output", type=Path, default=None, help="把 JSON 报告写入该文件")
+
+    demo = sub.add_parser(
+        "demo", help="免 Key 演示：沙盒走完计划/策略/审批/执行/验证全闭环（不联网）"
+    )
+    demo.add_argument("--json", action="store_true", dest="as_json", help="输出 JSON 报告")
+    demo.add_argument(
+        "--yes", action="store_true",
+        help="预先同意演示中的审批（默认在终端逐次确认；非终端环境自动同意并注明）",
+    )
+
+    mcp = sub.add_parser(
+        "mcp", help="启动 MCP 只读服务（stdio）：仅观察能力/任务/基准，无写工具"
+    )
+    mcp.add_argument("--data-dir", type=Path, default=None, help="任务历史所在数据目录（只读打开）")
 
     doctor = sub.add_parser("doctor", help="输出本地能力与环境自检，不联网、不截屏")
     doctor.add_argument("--json", action="store_true", dest="as_json")
@@ -485,6 +501,35 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
     return 0 if report["metrics"]["passed_cases"] == report["metrics"]["total_cases"] else 1
 
 
+def _cmd_demo(args: argparse.Namespace) -> int:
+    interactive = sys.stdin.isatty() and not args.yes and not args.as_json
+
+    def approve(pending: dict) -> bool:
+        if not interactive:
+            return True
+        try:
+            answer = input("批准这一步吗？[y/N] ").strip().lower()
+        except EOFError:
+            return False
+        return answer in {"y", "yes"}
+
+    if args.as_json:
+        report = run_demo(approve=approve)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        if not interactive and not args.yes:
+            print("提示：非终端环境，演示审批自动同意（可用 --yes 明确预先同意）。", flush=True)
+        report = run_demo(approve=approve, emit=lambda line: print(line, flush=True))
+        print()
+        print(format_demo(report))
+    return 0 if report["passed"] else 1
+
+
+def _cmd_mcp(args: argparse.Namespace) -> int:
+    data_dir = (args.data_dir or default_data_dir()).expanduser().resolve()
+    return serve_stdio(ReadOnlyStore(data_dir / "openhandrail.db"))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -494,6 +539,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_doctor(args)
     if args.command == "benchmark":
         return _cmd_benchmark(args)
+    if args.command == "demo":
+        return _cmd_demo(args)
+    if args.command == "mcp":
+        return _cmd_mcp(args)
     parser.print_help()
     return 0
 

@@ -15,3 +15,4 @@
 | [0009](0009-emergency-stop-hotkey.md) | Windows 全局紧急停止热键（`RegisterHotKey`，独立线程消息循环，不装键盘钩子、不要管理员）：只停不启，默认 `Ctrl+Alt+Shift+Escape`（可改/关闭），注册失败如实上报；`ControlPlane.emergency_stop()` 先置位再落库停止所有活跃任务 | Accepted |
 | [0010](0010-step-observation-and-recovery.md) | 步骤间观察、受限启动、跨应用规划与一次性显式恢复 | Accepted |
 | [0011](0011-summon-hotkey-overlay.md) | 全局唤起热键与控制台悬浮模式（Windows `RegisterHotKey` + `?overlay=1` 浏览器悬浮预览）：默认 `Ctrl+Alt+Space`（可改/关闭），按下仅打开本机悬浮页、不能创建/批准/执行任务，与紧急停止热键冲突时启动报错（退出码 2） | Accepted |
+| [0012](0012-mcp-read-only-and-demo.md) | MCP 只读服务先行（stdio，四个只读工具、无写工具、SQLite 只读打开、白名单脱敏）与免 Key 演示一键闭环；写工具需单独 ADR 评审 | Accepted |

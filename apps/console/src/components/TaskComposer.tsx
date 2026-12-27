@@ -134,6 +134,29 @@ export function TaskComposer({
               </Badge>
             </div>
 
+            {!compact && !realInput ? (
+              <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-rail-500/25 bg-rail-50/70 p-3.5">
+                <Button
+                  variant="amber"
+                  disabled={busy}
+                  onClick={() =>
+                    onCreate({
+                      goal: "在便签写入“周报要点”并保存草稿，然后给团队发送消息：周报已更新",
+                      mode: "act",
+                      provider_id: "demo",
+                    })
+                  }
+                >
+                  <Play className="size-4" aria-hidden="true" />
+                  免 Key 一键体验
+                </Button>
+                <p className="min-w-0 flex-1 text-xs leading-5 text-ink-600">
+                  无需 API Key：用演示 Provider 在沙盒里走完计划、策略、逐次审批与状态验证，
+                  不联网、不碰真实桌面。发送一步会暂停等你批准。
+                </p>
+              </div>
+            ) : null}
+
             <div className="mt-5">
               <div className="mb-2 flex items-center justify-between gap-3">
                 <label htmlFor="task-goal" className="text-sm font-semibold text-ink-800">

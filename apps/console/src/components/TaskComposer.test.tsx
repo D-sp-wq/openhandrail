@@ -79,4 +79,57 @@ describe("TaskComposer", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("演示 Provider 不支持这个目标。");
     expect(screen.getByLabelText("任务目标")).toBeInTheDocument();
   });
+
+  it("starts the no-key demo in one click without an API key", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi.fn();
+    render(
+      <TaskComposer
+        providers={providersFixture}
+        driverName="确定性沙盒 (Demo Sandbox)"
+        realInput={false}
+        busy={false}
+        error={null}
+        onCreate={onCreate}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/发送一步会暂停等你批准/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /免 Key 一键体验/ }));
+    expect(onCreate).toHaveBeenCalledWith({
+      goal: "在便签写入“周报要点”并保存草稿，然后给团队发送消息：周报已更新",
+      mode: "act",
+      provider_id: "demo",
+    });
+  });
+
+  it("hides the no-key demo entry for real desktop input and compact mode", () => {
+    const { rerender } = render(
+      <TaskComposer
+        providers={providersFixture}
+        driverName="Windows 受控输入"
+        realInput
+        busy={false}
+        error={null}
+        onCreate={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /免 Key 一键体验/ })).not.toBeInTheDocument();
+
+    rerender(
+      <TaskComposer
+        providers={providersFixture}
+        driverName="确定性沙盒 (Demo Sandbox)"
+        realInput={false}
+        busy={false}
+        error={null}
+        compact
+        onCreate={vi.fn()}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /免 Key 一键体验/ })).not.toBeInTheDocument();
+  });
 });
