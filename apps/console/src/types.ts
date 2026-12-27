@@ -46,7 +46,29 @@ export interface BrowserDomInfo {
   note: string;
 }
 
+export interface WatchInfo {
+  schema: string;
+  enabled: boolean;
+  state: "idle" | "watching" | "finished";
+  spec: {
+    success_terms: string[]; failure_terms: string[];
+    timeout_seconds: number; min_interval_seconds: number;
+    max_interval_seconds: number; diff_threshold: number; allow_initial: boolean;
+  } | null;
+  started_at: string | null;
+  last_result: {
+    status: string; kind: string | null; term: string | null; app: string;
+    frames_sampled: number; frames_changed: number; ocr_reads: number;
+    masked_skips: number; executed_action: boolean; frames_persisted: boolean;
+  } | null;
+  source_available: boolean;
+  frames_persisted: boolean;
+  executes_on_hit: boolean;
+  note: string;
+}
+
 export interface SystemInfo {
+  watch?: WatchInfo;
   privacy_mask?: PrivacyMaskInfo;
   voice?: VoiceInfo;
   browser_dom?: BrowserDomInfo;

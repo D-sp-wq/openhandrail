@@ -119,6 +119,18 @@ export const systemFixture: SystemInfo = {
     audio_persisted: false,
     hint: "离线语音默认关闭；启用需显式开关与本地引擎。",
   },
+  watch: {
+    schema: "openhandrail.watch/v1",
+    enabled: false,
+    state: "idle",
+    spec: null,
+    started_at: null,
+    last_result: null,
+    source_available: false,
+    frames_persisted: false,
+    executes_on_hit: false,
+    note: "事件驱动感知 watch 默认关闭，命中只通知不执行。",
+  },
   browser_dom: {
     schema: "openhandrail.browser-dom-observation/v1",
     enabled: false,

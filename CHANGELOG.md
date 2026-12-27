@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 事件驱动感知 watch（[ADR 0016](docs/adr/0016-event-driven-watch.md)）：`handrail watch --capture-app NAME.EXE --success TEXT --failure TEXT` 声明成功/失败词后显式启动（默认关闭、不授权不采集），活动期 **100ms 一帧**自适应截帧、空闲指数退避至 800ms（`--max-interval` 可调至 2s），哈希去重+差分阈值（默认 3%）过滤噪声、变化后才 OCR，启动时已可见标签须先消失再出现才命中（`--allow-initial` 放行）；命中一次性通知（终端/控制台+本地审计）**只通知不执行**，默认 10 分钟超时，Ctrl+C/控制台停止/紧急停止/shutdown 均可停。隐私遮罩全程生效（deny/mask_all 不截不读），帧不落盘仅留哈希与命中元数据；控制台设置页新增 watch 卡片与 `/api/v1/watch` 启停接口，`wait_for_change` 管线原语预留（不接入自动执行）。借鉴 Valen-Team/open-skydive（Apache-2.0）`/watch` 与自适应截帧、ThinkFlowLab/openSkydive（Apache-2.0）`region_change` 原理自行实现，未复制代码。非实时视频监控，真实 Windows 桌面帧率/OCR 未实测。见 [docs/watch.md](docs/watch.md)。
+
 ## [0.4.0-beta.1] - 2026-12-27
 
 Beta 预览（Python 包版本 `0.4.0b1`，控制台 `0.4.0-beta.1`），未代码签名/公证。汇总 v0.3.0-alpha.6 之后的八轮增量（悬浮唤起、沙盒基准与诚实指标、免 Key 演示、MCP 只读、一键安装与新手引导、Provider 验证矩阵与感知融合、长任务检查点与工作流回放、隐私遮罩/离线语音接口/浏览器 DOM 只读）并做全量回归加固。发布说明见 [docs/releases/v0.4.0-beta.1.md](docs/releases/v0.4.0-beta.1.md)。默认驱动仍是确定性沙盒，真实桌面能力全部默认关闭、显式启用；安全语义（硬性禁止不可绕过、逐次哈希审批、只停不启的紧急停止）不变。

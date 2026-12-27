@@ -4,6 +4,7 @@ import type {
   ExecutionMode,
   PrivacyMaskInfo,
   PrivacyMaskRule,
+  WatchInfo,
   ProviderInfo,
   SystemInfo,
   Task,
@@ -96,6 +97,26 @@ export const api = {
       method: "PUT", body: jsonBody(input),
     });
     return data.privacy_mask;
+  },
+
+  startWatch: async (input: {
+    success_terms: string[]; failure_terms: string[];
+  }): Promise<WatchInfo> => {
+    const data = await request<{ watch: WatchInfo }>("/watch", {
+      method: "POST",
+      body: jsonBody({
+        confirm: true, ...input,
+        min_interval_seconds: 0.1, max_interval_seconds: 0.8,
+      }),
+    });
+    return data.watch;
+  },
+
+  stopWatch: async (): Promise<WatchInfo> => {
+    const data = await request<{ watch: WatchInfo }>("/watch/stop", {
+      method: "POST", body: "{}",
+    });
+    return data.watch;
   },
 
   listProviders: async (): Promise<ProviderInfo[]> => {

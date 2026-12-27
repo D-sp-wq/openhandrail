@@ -48,6 +48,7 @@ from .privacy_mask import (
     with_suggestions,
 )
 from .voice import VoiceInputService
+from .watch import VisionWatchSource, WatchEngine, WatchService, WatchSpec, format_watch
 from .providers import CATALOG, build_provider, make_config
 from .validation import DEFAULT_KEY_ENV, format_validation, run_validation
 from .runtime import ControlPlane
@@ -267,6 +268,34 @@ def _build_parser() -> argparse.ArgumentParser:
     workflows_cmd.add_argument("--yes", action="store_true",
                                help="replay 时预先同意审批（默认终端逐次确认）")
     workflows_cmd.add_argument("--data-dir", type=Path, default=None)
+
+
+    watch_cmd = sub.add_parser(
+        "watch",
+        help="事件驱动低频感知（默认关闭）：声明成功/失败词，自适应截帧+差分，变化后才 OCR，命中只通知不执行",
+    )
+    watch_cmd.add_argument("--success", action="append", default=[], metavar="TEXT",
+                           help="成功标签文本，可重复（至少一个成功或失败标签）")
+    watch_cmd.add_argument("--failure", action="append", default=[], metavar="TEXT",
+                           help="失败标签文本，可重复")
+    watch_cmd.add_argument("--capture-app", action="append", default=[], metavar="NAME.EXE",
+                           help="显式授权截取的前台进程，可重复（仅 Windows，需截图助手）；不指定则不采集")
+    watch_cmd.add_argument("--timeout-minutes", type=float, default=10.0,
+                           help="超时分钟数（默认 10，上限 60）")
+    watch_cmd.add_argument("--min-interval", type=float, default=0.1,
+                           help="活动时截帧间隔秒（0.1–2，默认 0.1 即 100ms 一帧）")
+    watch_cmd.add_argument("--max-interval", type=float, default=0.8,
+                           help="空闲退避上限秒（默认 0.8，可调至 2）")
+    watch_cmd.add_argument("--threshold", type=float, default=0.03,
+                           help="差分变化阈值（默认 0.03；低于此视为光标/时钟噪声）")
+    watch_cmd.add_argument("--allow-initial", action="store_true",
+                           help="标签启动时已可见也命中（默认须先消失再出现，防误报）")
+    watch_cmd.add_argument("--mask-app", action="append", default=[], metavar="PATTERN=MODE",
+                           help="按应用遮罩：PATTERN=deny|mask_all|allow，可重复")
+    watch_cmd.add_argument("--mask-config", type=Path, default=None, help="隐私遮罩配置文件（JSON）")
+    watch_cmd.add_argument("--data-dir", type=Path, default=None,
+                           help="读取控制台遮罩配置并把 watch 事件写入审计（可选）")
+    watch_cmd.add_argument("--json", action="store_true", dest="as_json", help="输出 JSON 结果")
 
     doctor = sub.add_parser("doctor", help="输出本地能力与环境自检，不联网、不截屏")
     doctor.add_argument("--json", action="store_true", dest="as_json")
@@ -536,6 +565,7 @@ def _doctor_payload(data_dir: Path, web_dir: Path) -> dict[str, object]:
         "privacy_mask": MaskConfig().describe(),
         "voice": VoiceInputService(enabled=False).status(),
         "browser_dom": BrowserDomObserver(enabled=False).describe(),
+        "watch": WatchService().status(),
         "provider_validation": {
             "command": "handrail validate-provider",
             "note": (
@@ -619,6 +649,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     print("离线语音：默认关闭（接口先行、无引擎降级文字输入；handrail voice status 查看分级）")
     print("浏览器 DOM 只读观察：默认关闭（handrail observe --enable-browser-dom --dom-snapshot FILE；无点击/输入能力）")
     print("Provider 验证矩阵：handrail validate-provider（沙盒探针、脱敏报告；真实模型尚未实测）")
+    print("事件驱动 watch：默认关闭（handrail watch --capture-app NAME.EXE --success TEXT 显式启动；命中只通知不执行、帧不落盘，非实时视频监控）")
     return 0
 
 
@@ -785,6 +816,78 @@ def _resolve_mask_config(*, cli_rules: list[str], config_path: Path | None,
     return saved
 
 
+
+def _cmd_watch(args: argparse.Namespace) -> int:
+    if not args.success and not args.failure:
+        print("错误：watch 至少需要一个 --success 或 --failure 标签（用户声明的事件）。",
+              file=sys.stderr)
+        return 2
+    if not args.capture_app:
+        print(
+            "错误：watch 默认关闭、不采集。显式加 --capture-app NAME.EXE 授权前台进程后才会截帧；"
+            "命中只通知不执行（见 ADR 0016）。",
+            file=sys.stderr,
+        )
+        return 2
+    plane = None
+    try:
+        spec = WatchSpec(
+            success_terms=tuple(args.success),
+            failure_terms=tuple(args.failure),
+            timeout_seconds=args.timeout_minutes * 60,
+            min_interval_seconds=args.min_interval,
+            max_interval_seconds=args.max_interval,
+            diff_threshold=args.threshold,
+            allow_initial=args.allow_initial,
+        )
+        saved = MaskConfig()
+        audit = None
+        if args.data_dir is not None:
+            plane = _plane_for_data_dir(args)
+            saved = plane.mask_config
+            audit = plane.repo.append_audit
+        mask_config = _resolve_mask_config(
+            cli_rules=args.mask_app, config_path=args.mask_config, saved=saved
+        )
+        vision = WindowVision(args.capture_app)
+    except (ValueError, AppError) as exc:
+        message = exc.message if isinstance(exc, AppError) else str(exc)
+        print(f"错误：{message}", file=sys.stderr)
+        if plane is not None:
+            plane.shutdown(); plane.repo.close()
+        return 2
+    engine = WatchEngine(
+        VisionWatchSource(vision, mask_config), spec,
+        mask_config=mask_config, audit=audit,
+        notify=lambda payload: print(
+            f"通知：watch 命中{payload['kind']}标签「{payload['term']}」，仅通知、未执行任何动作。",
+            flush=True,
+        ),
+    )
+    print(
+        "watch 已启动（事件驱动低频感知，非实时视频监控）："
+        f"成功词 {list(spec.success_terms)}，失败词 {list(spec.failure_terms)}，"
+        f"活动期 {spec.min_interval_seconds * 1000:g}ms 一帧、空闲退避至 {spec.max_interval_seconds * 1000:g}ms，"
+        f"超时 {spec.timeout_seconds:g} 秒；Ctrl+C 停止，命中只通知不执行。",
+        flush=True,
+    )
+    try:
+        result = engine.run()
+    except KeyboardInterrupt:
+        engine.stop()
+        print("watch 已由 Ctrl+C 停止，未执行任何动作。", file=sys.stderr)
+        if plane is not None:
+            plane.shutdown(); plane.repo.close()
+        return 130
+    if plane is not None:
+        plane.shutdown(); plane.repo.close()
+    if args.as_json:
+        print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
+    else:
+        print(format_watch(result))
+    return 0 if result.status == "hit" and result.kind == "success" else 1
+
+
 def _cmd_mask(args: argparse.Namespace) -> int:
     try:
         if args.config is not None:
@@ -943,6 +1046,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_mask(args)
     if args.command == "voice":
         return _cmd_voice(args)
+    if args.command == "watch":
+        return _cmd_watch(args)
     parser.print_help()
     return 0
 

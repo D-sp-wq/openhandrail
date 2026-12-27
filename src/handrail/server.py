@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .domain import AppError, new_id
 from .runtime import ControlPlane
+from .watch import WatchSpec
 
 logger = logging.getLogger("handrail.server")
 
@@ -355,6 +356,41 @@ class HandrailHandler(BaseHTTPRequestHandler):
             )
             self._send_json(200, {"privacy_mask": updated})
             return
+
+        if resource == "watch":
+            if len(segments) == 3 and self.command == "GET":
+                self._send_json(200, {"watch": plane.watch_status()})
+                return
+            if len(segments) == 4 and segments[3] == "stop":
+                self._require_method("POST")
+                self._read_json()
+                self._send_json(200, {"watch": plane.stop_watch(by="console")})
+                return
+            if len(segments) == 3:
+                self._require_method("POST")
+                body = self._read_json()
+                if body.get("confirm") is not True:
+                    raise ApiError(
+                        422, "CONFIRMATION_REQUIRED",
+                        "启动 watch 需 confirm=true 显式确认（默认关闭、命中只通知不执行）。",
+                    )
+                numbers: dict[str, float] = {}
+                for key, default in (("timeout_seconds", 600),
+                                     ("min_interval_seconds", 0.1),
+                                     ("max_interval_seconds", 0.8)):
+                    value = body.get(key, default)
+                    if not isinstance(value, (int, float)) or isinstance(value, bool):
+                        raise ApiError(422, "INVALID_REQUEST", f"{key} 必须是数字。")
+                    numbers[key] = float(value)
+                spec = WatchSpec(
+                    success_terms=body.get("success_terms") or (),
+                    failure_terms=body.get("failure_terms") or (),
+                    allow_initial=body.get("allow_initial") is True,
+                    **numbers,
+                )
+                self._send_json(200, {"watch": plane.start_watch(spec)})
+                return
+            raise ApiError(404, "NOT_FOUND", "接口不存在。")
 
         if resource == "companion" and len(segments) == 4 and self.server.companion:
             bridge = self.server.companion

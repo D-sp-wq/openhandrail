@@ -43,6 +43,7 @@
 | 按应用隐私遮罩 | 规则 `PATTERN=deny\|mask_all\|allow`（首个命中生效）：控制台设置、`handrail mask` CLI 或 `--mask-config` JSON 配置（CLI > 文件 > 控制台保存值）；银行/密码管理器建议清单**默认不生效、确认才应用**；覆盖规划观察、OCR 上下文、截图预览、手机伴侣预览与感知融合，决策与配置变更进本地审计。见 [ADR 0015](docs/adr/0015-privacy-mask-voice-dom.md) 与 [docs/privacy-voice-dom.md](docs/privacy-voice-dom.md) |
 | 离线语音分级（接口先行） | `SpeechEngine` 可插拔本地引擎抽象，轻量/标准/高精度三级（体积为参考量级、许可证逐项核模型卡）；**默认关闭**（`handrail serve --voice`），无引擎明确降级为文字输入，不联网、不上传/落盘音频，**不打包模型权重**；悬浮模式预留语音按钮与状态，识别文本仅填草稿。`handrail voice status\|tiers` 查看。见 [docs/privacy-voice-dom.md](docs/privacy-voice-dom.md) |
 | 浏览器 DOM 只读观察 | Preview，**默认关闭**：`handrail observe --enable-browser-dom --dom-snapshot FILE` 脱敏调用方 DOM 快照（标题/可交互元素摘要，密码/验证码/支付字段剔除、输入值抹除、URL 去查询参数）；不连接浏览器，**无点击/输入/导航能力**。见 [docs/privacy-voice-dom.md](docs/privacy-voice-dom.md) |
+| 事件驱动 watch | Preview，**默认关闭**：`handrail watch --capture-app NAME.EXE --success TEXT --failure TEXT` 声明标签后显式启动，活动期 **100ms 一帧**自适应截帧、空闲退避至 800ms（可调至 2s），哈希去重+差分阈值（默认 3%），变化后才 OCR；**命中只通知、不执行任何动作**，隐私遮罩全程生效、帧不落盘，默认 10 分钟超时。控制台设置页可启停。非实时视频监控，真实 Windows 桌面未实测。借鉴 Valen/ThinkFlowLab openSkydive 原理自行实现，未复制代码。见 [ADR 0016](docs/adr/0016-event-driven-watch.md) 与 [docs/watch.md](docs/watch.md) |
 | 感知融合只读观察 | Preview，**默认关闭**：`handrail observe --enable-perception-fusion`（不加开关报错不采集）把 UIA 控件树与单帧截图元数据融合成统一只读结构（来源标注、前台应用、时间戳）；密码元素整段剔除、截图不落盘且像素/OCR 全文不入结构、支持 `--mask-app` 按应用遮罩（deny/mask_all）；无任何输入/执行能力。见 [ADR 0013](docs/adr/0013-perception-fusion-read-only.md) 与 [docs/perception-fusion.md](docs/perception-fusion.md) |
 
 ### 尚未实现（请勿误认为已有）
