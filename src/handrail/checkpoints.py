@@ -19,6 +19,7 @@ def prefix_digest(task: dict) -> str:
     return sha256_hex(canonical_json({
         "id": task["id"], "goal": task["goal"], "mode": task["mode"],
         "driver": task["driver_id"], "provider": task["provider_id"],
+        **({"revision": task["revision"]} if task.get("revision") else {}),
         "completed": task["plan"][:task["current_step"]],
     }))
 
@@ -31,7 +32,7 @@ def capture(task: dict, frame: Observation) -> dict:
         "segment_index": len(done) // MAX_PLAN_STEPS,
         "completed_steps": len(done),
         "verified_steps": verified_steps,
-        "remaining_step_budget": MAX_TASK_STEPS - len(done),
+        "remaining_step_budget": MAX_TASK_STEPS - len(done) - len(task.get("revision", {}).get("verified_steps", [])),
         "remaining_goal": task["goal"],
         "observed_at": isoformat(),
         "app": frame.app,
@@ -41,13 +42,16 @@ def capture(task: dict, frame: Observation) -> dict:
     }
 
 
-def with_progress(frame: Observation, completed: list[dict]) -> Observation:
+def with_progress(frame: Observation, completed: list[dict], prior: list[dict] | None = None) -> Observation:
     progress = {
         "completed": [{"step_seq": s["index"], "action": s["action"], "verification": s["verification"]}
                       for s in completed],
         "remaining_steps": MAX_TASK_STEPS - len(completed),
         "segment_step_limit": MAX_PLAN_STEPS,
     }
+    if prior:
+        progress["prior_verified"] = [s["action"] for s in prior]
+        progress["remaining_steps"] -= len(prior)
     return replace(frame, state={**(frame.state or {}), "progress": progress})
 
 
@@ -72,7 +76,7 @@ def validate_segment(plan: Plan, completed: list[dict], app: str) -> None:
                         or (action.type == ActionType.CLICK_ELEMENT and old.element_id == action.element_id)
                         or (action.type == ActionType.PRESS_KEY and old.key == action.key)
                         or (action.type == ActionType.CLICK_AT and old.x == action.x and old.y == action.y)))
-            distinct = ((step["rule_id"] in {"approval.mobile_desktop", "approval.registered_app"}
+            distinct = ((step["rule_id"] in {"approval.mobile_desktop", "approval.registered_app", "approval.capsule_launch"}
                          and (action.type == ActionType.OPEN_APP or
                               (action.type == ActionType.TYPE_TEXT and step["source_app"] != app)))
                         or (action.type == ActionType.CLICK_AT and not same))

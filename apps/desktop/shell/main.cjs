@@ -4,12 +4,14 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, sc
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const path = require("node:path");
-const { parseReady, sameService, capsuleBounds } = require("./policy.cjs");
+const { parseReady, sameService, capsuleBounds, desktopApps } = require("./policy.cjs");
+const { highlight, clearBorder } = require("./highlight.cjs");
 
 const icon = path.join(__dirname, "assets/icon.png");
 let backend, service, capsule, dashboard, tray, startupTimer;
 let quitting = false;
 let failure = false;
+let returnTimer;
 
 function fail(message) {
   if (quitting || failure) return;
@@ -20,6 +22,8 @@ function fail(message) {
 
 function showCapsule() {
   if (!capsule || capsule.isDestroyed() || quitting) return;
+  clearTimeout(returnTimer);
+  clearBorder();
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const bounds = capsule.getBounds();
   if (!capsule.isVisible()) capsule.setBounds(capsuleBounds(area, bounds.height, bounds));
@@ -112,7 +116,19 @@ function installUI() {
         event.senderFrame === capsule.webContents.mainFrame &&
         event.senderFrame.url === service.origin + "/?overlay=1") fn(...args);
   };
-  ipcMain.on("capsule:hide", capsuleOnly(() => capsule.hide()));
+  ipcMain.on("capsule:hide", capsuleOnly(() => {
+    clearTimeout(returnTimer);
+    clearBorder();
+    capsule.hide();
+  }));
+  ipcMain.on("capsule:yield", capsuleOnly(() => {
+    clearTimeout(returnTimer);
+    clearBorder();
+    capsule.hide();
+    returnTimer = setTimeout(() => {
+      if (!quitting && !capsule.isDestroyed()) capsule.showInactive();
+    }, 1800);
+  }));
   ipcMain.on("capsule:console", capsuleOnly(showConsole));
   ipcMain.on("capsule:resize", capsuleOnly(height => {
     if (!Number.isFinite(height) || height <= 0) return;
@@ -130,13 +146,27 @@ function installUI() {
 }
 
 function start() {
+  let apps;
+  try { apps = desktopApps(process.argv.slice(1), process.platform); }
+  catch { return fail("仅 Windows 支持 --desktop-apps=notepad,mspaint,charmap，请检查参数。"); }
+  if (apps.length) {
+    const choice = dialog.showMessageBoxSync({
+      type: "warning", buttons: ["使用沙盒", "本次允许真实桌面"], defaultId: 0, cancelId: 0,
+      message: "允许胶囊操作真实 Windows 桌面？",
+      detail: `本次允许启动、读取并高亮这些应用的控件：${apps.join("、")}。` +
+        (apps.includes("notepad") ? "允许向记事本输入文字。" : "") +
+        "每步需审批。仅在可信的单用户电脑上开启，本机其它进程也能访问回环接口。",
+    });
+    if (choice !== 1) apps = [];
+  }
   const root = path.resolve(__dirname, "../../..");
   const binary = process.platform === "win32" ? "handrail-service.exe" : "handrail-service";
   const command = app.isPackaged ? path.join(process.resourcesPath, "backend", binary)
     : process.env.HANDRAIL_PYTHON || (process.platform === "win32" ? "python" : "python3");
   backend = spawn(command, app.isPackaged ? [] : [path.join(__dirname, "backend.py")], {
     windowsHide: true, stdio: ["pipe", "pipe", "ignore"],
-    env: { ...process.env, OPENHANDRAIL_DATA_DIR: path.join(app.getPath("userData"), "control"),
+    env: { ...process.env, OPENHANDRAIL_CAPSULE_APPS: apps.join(","),
+      OPENHANDRAIL_DATA_DIR: path.join(app.getPath("userData"), "control"),
       PYTHONUTF8: "1", PYTHONPATH: app.isPackaged ? "" : path.join(root, "src") },
   });
   startupTimer = setTimeout(() => fail("本地服务启动超时，请检查 Python 和控制台构建。"), 45000);
@@ -153,6 +183,10 @@ function start() {
   createInterface({ input: backend.stdout }).on("line", line => {
     if (quitting) return;
     if (line === "summon") return showCapsule();
+    if (service && apps.length && line.startsWith('{"border":')) {
+      try { highlight(JSON.parse(line).border); } catch { clearBorder(); }
+      return;
+    }
     if (service?.ptt && capsule && (line === "talk-start" || line === "talk-end")) {
       if (line === "talk-start") showCapsule();
       capsule.webContents.send("capsule:talk", line === "talk-start");
@@ -175,6 +209,8 @@ if (!app.requestSingleInstanceLock()) {
     if (quitting) return event.preventDefault();
     quitting = true;
     clearTimeout(startupTimer);
+    clearTimeout(returnTimer);
+    clearBorder();
     tray?.destroy();
     if (!backend) return;
     event.preventDefault();

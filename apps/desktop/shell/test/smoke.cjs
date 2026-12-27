@@ -34,6 +34,38 @@ async function smoke() {
     assert.match(invalid.headers.get("permissions-policy"), /microphone=\(\)/);
     const native = await desktop.browserWindow(page);
     assert.ok(await native.evaluate(win => win.isAlwaysOnTop()));
+    if (process.platform === "win32") {
+      const result = await desktop.evaluate(async ({ app, BrowserWindow, screen }) => {
+        const fromApp = process.getBuiltinModule("node:module").createRequire(app.getAppPath() + "/main.cjs");
+        const marker = fromApp("./highlight.cjs");
+        const original = BrowserWindow.getAllWindows()[0];
+        const focus = BrowserWindow.getFocusedWindow();
+        marker.highlight(screen.dipToScreenRect(null, { x: 50, y: 60, width: 180, height: 60 }));
+        await new Promise(resolve => setTimeout(resolve, 300));
+        const borders = BrowserWindow.getAllWindows().filter(win => win !== original);
+        const rects = borders.map(win => ({ ...win.getBounds(), visible: win.isVisible(), focusable: win.isFocusable(),
+          hwnd: win.getNativeWindowHandle().readUInt32LE() }));
+        const region = fromApp("node:child_process").execFileSync("python", ["-c", `
+import ctypes as c, sys
+user, gdi = c.windll.user32, c.windll.gdi32
+h = c.c_void_p(int(sys.argv[1]))
+gdi.CreateRectRgn.restype = c.c_void_p
+r = c.c_void_p(gdi.CreateRectRgn(0, 0, 0, 0))
+assert user.GetWindowRgn(h, r) == 3  # COMPLEXREGION
+assert gdi.PtInRegion(r, 1, 1) and not gdi.PtInRegion(r, 40, 20)
+assert user.GetWindowLongW(h, -20) & 0x20  # WS_EX_TRANSPARENT
+print("ok")
+`, String(rects[0].hwnd)], { windowsHide: true, encoding: "utf8" });
+        const preserved = focus === BrowserWindow.getFocusedWindow();
+        await new Promise(resolve => setTimeout(resolve, 5000));
+        return { preserved, rects, region, remaining: BrowserWindow.getAllWindows().length };
+      });
+      assert.equal(result.preserved, true);
+      assert.equal(result.rects.length, 1);
+      assert.ok(result.rects[0].visible && !result.rects[0].focusable);
+      assert.equal(result.region.trim(), "ok");
+      assert.equal(result.remaining, 1);
+    }
     assert.equal(await page.evaluate(() => typeof window.require), "undefined");
     assert.equal(await page.evaluate(() => window.open("https://example.invalid") === null), true);
     assert.equal(await page.evaluate(async () => (await (await fetch("/api/v1/tasks")).json()).tasks.length), 0);
@@ -50,13 +82,21 @@ async function smoke() {
     await page.keyboard.press("Escape");
     await page.getByText("已停止", { exact: true }).first().waitFor();
     assert.equal(await field.inputValue(), "");
-    await field.fill("给团队发送消息：周报已更新");
+    await page.getByRole("button", { name: "改口继续" }).click();
+    await field.fill("给团队发送消息：改到周五");
+    await capture("revision");
     await field.press("Enter");
     await page.getByRole("button", { name: "批准这一次" }).click();
     await page.getByTestId("approval-card").waitFor({ state: "detached" });
     await page.getByRole("button", { name: "开始任务" }).waitFor();
     const states = await page.evaluate(async () => (await (await fetch("/api/v1/tasks")).json()).tasks.map(t => t.status));
     assert.deepEqual(states, ["completed", "stopped"]);
+    const revised = await page.evaluate(async () => {
+      const { tasks } = await (await fetch("/api/v1/tasks")).json();
+      return (await (await fetch("/api/v1/tasks/" + tasks[0].id)).json()).task;
+    });
+    assert.equal(revised.revision.verified_steps.length, 2);
+    assert.equal(revised.plan[0].action.text, "改到周五");
     await field.fill("尚未提交的草稿");
     await page.keyboard.press("Escape");
     await new Promise(resolve => setTimeout(resolve, 200));

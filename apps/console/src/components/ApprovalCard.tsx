@@ -17,7 +17,8 @@ interface ApprovalCardProps {
 
 export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact = false }: ApprovalCardProps) {
   const [now, setNow] = useState(() => Date.now());
-  const remote = ["approval.mobile_desktop", "approval.registered_app"].includes(approval.rule_id);
+  const remote = ["approval.mobile_desktop", "approval.registered_app", "approval.capsule_input"].includes(approval.rule_id)
+    || (approval.rule_id === "approval.capsule_launch" && approval.step_seq > 0);
   const clickAt = approval.action.type === "click_at";
   const [preview, setPreview] = useState<ApprovalPreview | null>(null);
   const [previewState, setPreviewState] = useState<"idle" | "loading" | "ready" | "unavailable">("idle");
@@ -44,7 +45,19 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact
       });
     return () => { cancelled = true; };
   }, [clickAt, taskId, approval.action_hash]);
-  useEffect(() => () => window.clearTimeout(pending.current), []);
+  useEffect(() => {
+    const cancel = () => {
+      window.clearTimeout(pending.current);
+      setWaiting(false);
+    };
+    const onVisibility = () => { if (document.hidden && compact) cancel(); };
+    if (busy) cancel();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.clearTimeout(pending.current);
+    };
+  }, [approval.action_hash, busy, compact]);
   function approve() {
     if (!remote) return onResolve("approve_once");
     if (waiting) {
@@ -55,7 +68,10 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact
     setWaiting(true);
     pending.current = window.setTimeout(() => {
       setWaiting(false);
-      if (Date.now() < expiresAt) onResolve("approve_once");
+      if (Date.now() < expiresAt && (!compact || !document.hidden)) {
+        if (approval.rule_id.startsWith("approval.capsule_")) window.handrailWindow?.yieldFocus();
+        onResolve("approve_once");
+      }
     }, 3000);
   }
 

@@ -203,6 +203,8 @@ flowchart LR
 
 ### M5 打断改口 + Guide 屏幕高亮（P1-5 / P1-6）
 
+**Windows Preview** 见 [ADR 0021](adr/0021-capsule-input-guide-revision.md) 和[操作示例](desktop.md)。胶囊可选启用本地系统应用启动、记事本输入、指导与演练的主屏 UIA 控件蓝框。支持按钮或 Esc 停止、核对中断的输入、重新填写目标与逐步审批。以下目标中的语音直接叫停、坐标点高亮和完整延迟测量仍待实现。
+
 - **打断改口**：Esc/停止/语音「停」→ 当前执行立即停；已执行且已验证前缀成为只读检查点；用户口述新目标 → 以新观察重新规划剩余步骤。规则：已消费的审批前缀永不复用、待审批不复活、改口后的外部副作用重新逐次审批。需扩展 ADR 0010/0014 语义或新 ADR。
 - **Guide 高亮**：`guide`/`dry_run` 下由原生置顶透明层按 `plan` 高亮当前目标元素 bbox（UIA `bounding_rectangle` 已有）或 M2 坐标点；**零输入**（测试断言 SendInput 调用为 0）；无原生壳前先在控制台截图预览中叠加高亮。
 - **验收**：打断延迟（沿用急停延迟口径）；改口后审批不复活测试；高亮只读测试；真实键鼠计数为零。
@@ -216,7 +218,7 @@ flowchart LR
 
 ### M7 生态与增强（P1-8 / P1-9 / P2）
 
-- **P1-8 MCP 本地 IPC 桥**（新 ADR 0021）：Windows 命名管道 / Unix socket，会话过期，零监听端口；写工具只允许「创建任务 / 查询状态」，不得代批；外部 Agent 看不到未共享区域。
+- **P1-8 MCP 本地 IPC 桥**（新 ADR 0022）：Windows 命名管道 / Unix socket，会话过期，零监听端口；写工具只允许「创建任务 / 查询状态」，不得代批；外部 Agent 看不到未共享区域。
 - **P1-9 watch 真机实测**：Windows 100ms 节奏帧率/CPU/OCR 命中率实测；命中后「建议任务」需用户确认才创建（仍不自动执行）。
 - **P2-10 文档工具**、**P2-11 编号/网格/point-and-speak**、**P2-12 本地 TTS 播报 → Live Voice**、**P2-13 可选第二模型核验**、**P2-14 演示视频/GIF**：各自独立 ADR/设计，按 P2 顺序排期。
 
@@ -245,7 +247,7 @@ flowchart LR
 | 原生壳 / 胶囊 / 打包 | Issue #7（Tauri 2 Spike）、Issue #10 P0 | 新 ADR 0020；ADR 0011 的浏览器悬浮页保留为降级 |
 | 打断改口 / Guide 高亮 | Issue #10 P1 感知、ADR 0010/0014 | 扩展检查点与重规划语义 |
 | 跨平台驱动 | Issue #10 P2 | macOS AX / Linux AT-SPI |
-| MCP 写桥 | Issue #10 P2、ADR 0012 | 新 ADR 0021 |
+| MCP 写桥 | Issue #10 P2、ADR 0012 | 新 ADR 0022 |
 | watch 真机与闭环 | ADR 0016（已合入） | 先补真实 Windows 实测记录 |
 | 文档工具 / Live Voice / 双脑 / 演示素材 | Issue #10 P0/P2 | 独立 ADR/设计，按 P2 排期 |
 

@@ -5,6 +5,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 // Expose fixed UI operations only. No raw ipcRenderer, file or task access.
 contextBridge.exposeInMainWorld("handrailWindow", {
   hide: () => ipcRenderer.send("capsule:hide"),
+  yieldFocus: () => ipcRenderer.send("capsule:yield"),
   console: () => ipcRenderer.send("capsule:console"),
   resize: height => ipcRenderer.send("capsule:resize", height),
   notifyApproval: () => ipcRenderer.send("capsule:approval"),

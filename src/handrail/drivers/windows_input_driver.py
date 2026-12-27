@@ -405,8 +405,12 @@ class WindowsInputDriver(DesktopDriver):
             return None
         return value if isinstance(value, str) else None
 
+    def _check_click_target(self, window: dict[str, Any], x: int, y: int) -> None:
+        """Drivers with topmost overlays can enforce hit testing before dispatch."""
+
     def _click_point(self, x: int, y: int, window: dict[str, Any], cancel_event: threading.Event) -> None:
         backend = self._get_backend()
+        self._check_click_target(window, x, y)
         backend.move_cursor(x, y)
         actual_x, actual_y = backend.cursor_pos()
         if abs(actual_x - x) > 1 or abs(actual_y - y) > 1:
@@ -415,6 +419,7 @@ class WindowsInputDriver(DesktopDriver):
                 f"鼠标指针未落在目标点 ({x}, {y})（实际 ({actual_x}, {actual_y})），已放弃点击。",
             )
         self._check_target(window, cancel_event)
+        self._check_click_target(window, actual_x, actual_y)
         backend.click()
 
     def _settle(self, window: dict[str, Any], cancel_event: threading.Event) -> None:

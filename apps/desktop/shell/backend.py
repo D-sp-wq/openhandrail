@@ -1,4 +1,4 @@
-"""Sandbox-only desktop process. The parent owns stdin for its entire lifetime."""
+"""Sandbox by default. The parent owns stdin for the lifetime of the desktop."""
 
 import ctypes
 import json
@@ -8,6 +8,8 @@ import threading
 from pathlib import Path
 
 from handrail.cli import default_data_dir, default_web_dir
+from handrail.drivers.capsule_input import CapsuleInputDriver
+from handrail.drivers.windows_input import SYSTEM_APPS
 from handrail.hotkey import EmergencyHotkey, GlobalHotkey, SummonHotkey, hotkey_supported
 from handrail.runtime import ControlPlane
 from handrail.server import make_server
@@ -40,8 +42,15 @@ def main() -> None:
     web = default_web_dir()
     if not (web / "index.html").is_file():
         raise SystemExit("Build the console before launching the desktop shell.")
-    repo = Repository(default_data_dir() / "desktop.db")
-    plane = ControlPlane(repo)
+    apps = os.environ.get("OPENHANDRAIL_CAPSULE_APPS", "")
+    driver = None
+    if apps:
+        aliases = tuple(apps.split(","))
+        if sys.platform != "win32" or not set(aliases) <= SYSTEM_APPS.keys():
+            raise SystemExit("Unsupported desktop authorization")
+        driver = CapsuleInputDriver(allowed_apps=aliases, show_border=lambda rect: emit(json.dumps({"border": rect})))
+    repo = Repository(default_data_dir() / ("controlled.db" if driver else "desktop.db"))
+    plane = ControlPlane(repo, driver=driver)
     server = None
     listener = None
     talk = None

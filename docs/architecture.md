@@ -2,7 +2,7 @@
 
 本文描述 v0.4 Beta 预览架构。默认驱动为确定性沙盒。Windows 受控输入默认关闭，全局紧急停止热键默认开启。
 
-[Electron 桌面壳](adr/0020-native-desktop-shell.md) 在 `apps/desktop/shell` 中实现。主进程管理单实例、托盘、置顶窗口和本地沙盒服务。胶囊与完整控制台共享同一个回环源，沿用 Python 的任务、审批与停止接口。浏览器悬浮模式仍可独立运行。
+[Electron 桌面壳](adr/0020-native-desktop-shell.md) 在 `apps/desktop/shell` 中实现。主进程管理单实例、托盘、置顶窗口和本地服务。服务默认为沙盒，Windows 可按 [ADR 0021](adr/0021-capsule-input-guide-revision.md) 授权真实桌面。高亮矩形由服务单向送至主进程，渲染器无权指定位置。胶囊与完整控制台共享同一个回环源，沿用 Python 的任务、审批与停止接口。浏览器悬浮模式仍可独立运行。
 
 工作区还包括 [Windows 便携启动器、Expo 手机端与 Go 网关](MOBILE.md)。局域网网关默认关闭，单独监听 HTTPS，只接受签名的手机消息。每个手机任务使用独立沙盒。控制台仍在本机回环地址提供设备管理和任务审计。
 

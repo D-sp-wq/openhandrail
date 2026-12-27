@@ -2,6 +2,8 @@
 
 状态：Preview，关联 [Issue #7](https://github.com/D-sp-wq/openhandrail/issues/7) 和 M4。
 
+[ADR 0021](0021-capsule-input-guide-revision.md) 扩展了下述首版范围，增加 Windows 可选真实桌面授权和高亮信号。
+
 ## 选型与范围
 
 [Tauri 2 的 Windows 构建前提](https://v2.tauri.app/start/prerequisites/)包括 Rust 与 MSVC 工具链。本机只有 Node、Python、WebView2 和 .NET Framework 编译器。

@@ -1,6 +1,21 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { parseReady, sameService, capsuleBounds } = require("../policy.cjs");
+const { parseReady, sameService, capsuleBounds, desktopApps, borderRects } = require("../policy.cjs");
+
+test("real input only accepts explicit built-in aliases on Windows", () => {
+  assert.deepEqual(desktopApps([], "win32"), []);
+  assert.deepEqual(desktopApps(["--desktop-apps=notepad,charmap"], "win32"), ["notepad", "charmap"]);
+  assert.throws(() => desktopApps(["--desktop-apps=notepad"], "linux"));
+  assert.throws(() => desktopApps(["--desktop-apps=custom.exe"], "win32"));
+});
+
+test("highlight is a bounded hollow frame", () => {
+  assert.deepEqual(borderRects({ x: -1, y: 0, width: 4, height: 8 }), []);
+  const edges = borderRects({ x: 15, y: 20, width: 100, height: 30 });
+  assert.equal(edges.length, 4);
+  assert.equal(edges[3].x, 112);
+  assert.equal(edges[1].y, 47);
+});
 
 test("construct only loopback URLs from a validated port", () => {
   for (const line of ["", "null", "{}", "summon", '{"port":"80"}', '{"port":0}', '{"port":65536}']) {

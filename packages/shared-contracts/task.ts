@@ -84,6 +84,10 @@ export interface PendingApproval {
 }
 
 export interface Task {
+  can_revise?: boolean;
+  input_stopping?: boolean;
+  revision_review_required?: boolean;
+  revision?: { source_task_id: string; verified_steps: Array<{ action: Action; verification: "verified" }> };
   checkpoint?: {
     next_step: number;
     app: string;

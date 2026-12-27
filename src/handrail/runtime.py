@@ -145,6 +145,7 @@ class ControlPlane:
         self._sessions: dict[str, _TaskSession] = {}
         self._private_sandboxes: dict[str, SandboxDriver] = {}
         self._last_shared_task: str | None = None
+        self._revision_source: str | None = None
         self._recovery_id: str | None = None
         self._provider_revision = {provider_id: 0 for provider_id in CATALOG}
         self._threads: set[threading.Thread] = set()
@@ -173,6 +174,8 @@ class ControlPlane:
             source_available=lambda: self.vision is not None,
         )
         self._load_persisted_mask()
+        if getattr(self.driver, "capsule_input", False):
+            self.driver.masked = lambda app: self.mask_config.decision_detail(app)["decision"] != "allow"
         self._load_persisted_providers()
         self._recover_interrupted_tasks()
 
@@ -414,6 +417,8 @@ class ControlPlane:
                 )
 
     def shutdown(self, timeout: float = 3.0) -> None:
+        if getattr(self.driver, "capsule_input", False):
+            self.driver.clear_highlight()
         self.watch.stop(by="shutdown")
         if self._summon_hotkey is not None:
             try:
@@ -803,6 +808,10 @@ class ControlPlane:
             task = self.repo.get_task(task_id)
             if task is None:
                 raise AppError("TASK_NOT_FOUND", "任务不存在。", status=404)
+            if task.get("can_revise") and self._revision_source != task_id:
+                task["can_revise"] = False
+            if task.get("input_stopping") and task_id not in self._sessions:
+                task.pop("input_stopping")
             return task
 
     def get_events(self, task_id: str, after_seq: int = 0) -> dict[str, Any]:
@@ -828,7 +837,7 @@ class ControlPlane:
 
     def create_task(self, *, goal: str, mode: str = "act", provider_id: str = "demo",
                     private_sandbox: bool = False, remote_desktop: bool = False,
-                    _workflow: dict[str, Any] | None = None) -> dict[str, Any]:
+                    _workflow: dict[str, Any] | None = None, _revision: dict | None = None) -> dict[str, Any]:
         if private_sandbox and provider_id != "demo":
             raise AppError("INVALID_DRIVER", "独立沙盒仅供演示任务使用。", status=422)
         if not isinstance(goal, str):
@@ -848,6 +857,10 @@ class ControlPlane:
             raise AppError("INVALID_MODE", "mode 必须是 act、dry_run 或 guide。", status=422) from exc
         if not isinstance(provider_id, str) or provider_id not in CATALOG:
             raise AppError("INVALID_PROVIDER", "未知的模型 Provider。", status=422)
+        if getattr(self.driver, "capsule_input", False):
+            if provider_id != "demo" or remote_desktop or private_sandbox or _workflow:
+                raise AppError("CAPSULE_LOCAL_ONLY", "真实胶囊只允许本地受控指令。", status=403)
+            self.driver.validate_goal(cleaned_goal, execution_mode)
 
         with self._lock:
             self._provider_locked(provider_id)  # validates config before creating any task
@@ -889,7 +902,10 @@ class ControlPlane:
                 "error_message": None,
                 "result_summary": "",
             }
+            if _revision:
+                task["revision"] = _revision
             self.repo.save_task(task)
+            self._revision_source = None
             self.repo.append_event(
                 task["id"],
                 "task.created",
@@ -905,6 +921,43 @@ class ControlPlane:
                 self._private_sandboxes[task["id"]] = SandboxDriver()
             self._start_worker_locked(task["id"], resume=False)
             return task
+
+    def revise_task(self, task_id: str, *, goal: str, expected_version: int, reviewed_input: bool = False) -> dict[str, Any]:
+        """Start a new plan only after the original was stopped. Never copy approvals."""
+        with self._lock:
+            source = self._require_task_locked(task_id)
+            if type(expected_version) is not int or type(reviewed_input) is not bool:
+                raise AppError("INVALID_REVISION", "改口必须提供已停止任务的版本。", status=422)
+            self._check_version(source, expected_version)
+            if (self._revision_source != task_id or source["status"] != "stopped" or not source.get("can_revise")
+                    or source["driver_id"] != self.driver.capabilities().id
+                    or source["provider_revision"] != self._provider_revision[source["provider_id"]]
+                    or self.repo.unfinished_tasks()):
+                raise AppError("REVISION_STALE", "改口上下文已变化，请核对现场后新建任务。", status=409)
+            if task_id in self._sessions:
+                raise AppError("REVISION_BUSY", "正在停止原任务，请稍后再提交改口。", status=409)
+            if source.get("revision_review_required"):
+                if not reviewed_input:
+                    raise AppError("REVISION_REVIEW_REQUIRED", "请先核对记事本中已写入的内容。", status=409)
+                self.driver.validate_interrupted_input(goal, source["plan"][source["current_step"]])
+            done = source["plan"][:source["current_step"]]
+            cp = source.get("checkpoint") or {}
+            if done and (self._last_shared_task != task_id or not cp.get("verified")
+                         or cp.get("prefix_digest") != checkpoints.prefix_digest(source)
+                         or any(s["state"] != "done" or s["verification"] != "verified" for s in done)):
+                raise AppError("REVISION_UNVERIFIED", "已执行动作尚未全部验证，请核对现场。", status=409)
+            prior = list((source.get("revision") or {}).get("verified_steps", []))
+            prior.extend({key: step[key] for key in ("action", "source_app", "decision", "rule_id", "verification")}
+                         for step in done)
+            if len(prior) >= MAX_TASK_STEPS:
+                raise AppError("STEP_BUDGET_EXCEEDED", "任务已达到总步数上限。", status=409)
+            revised = self.create_task(goal=goal, mode=source["mode"], provider_id=source["provider_id"],
+                                       _revision={"source_task_id": task_id, "verified_steps": prior})
+            self.repo.append_event(task_id, "task.revised", {"next_task_id": revised["id"],
+                                                             "reviewed_input": bool(source.get("revision_review_required"))})
+            self.repo.append_event(revised["id"], "task.revision_started",
+                                   {"source_task_id": task_id, "verified_steps": len(prior)})
+            return revised
 
     def pause_task(self, task_id: str, expected_version: int | None = None) -> dict[str, Any]:
         with self._lock:
@@ -1073,6 +1126,8 @@ class ControlPlane:
         if self.stream:
             self.stream.stop()
         self.watch.stop(by=by)
+        if getattr(self.driver, "capsule_input", False):
+            self.driver.clear_highlight()
         with self._lock:
             tasks = self.repo.unfinished_tasks()
             for task in tasks:
@@ -1148,6 +1203,21 @@ class ControlPlane:
         return status
 
     def _stop_task_locked(self, task: dict[str, Any], *, by: str, summary: str) -> None:
+        # Reserve the source while a capsule input is stopping. Only a confirmed
+        # interruption may become revisable, and only after manual review.
+        stopping_input = getattr(self.driver, "capsule_input", False) and any(
+            step["state"] == "running" and step["action"]["type"] == "type_text" for step in task["plan"])
+        if stopping_input:
+            task["input_stopping"] = True
+        task["can_revise"] = (
+            task["mode"] == "act" and not task.get("workflow") and not task.get("remote_desktop")
+            and task["id"] not in self._private_sandboxes
+            and not any(step["state"] == "failed" or
+                        (step["state"] == "running" and step["action"]["type"] != "wait")
+                        for step in task["plan"])
+            and (not task["current_step"] or bool((task.get("checkpoint") or {}).get("verified")))
+        )
+        self._revision_source = task["id"] if task["can_revise"] or stopping_input else None
         task["status"] = TaskStatus.STOPPED.value
         task["pending_approval"] = None
         self._approval_frames.pop(task["id"], None)
@@ -1583,11 +1653,14 @@ class ControlPlane:
 
         self._checkpoint(task_id, session)
         try:
-            context = checkpoints.with_progress(observation, completed)
+            prior = (task.get("revision") or {}).get("verified_steps", [])
+            context = checkpoints.with_progress(observation, completed, prior)
             if frames:
                 # 仅本次规划调用可见；不进入检查点、事件、导出或任务响应。
                 context = replace(context, frames=frames)
-            if task.get("workflow"):
+            if getattr(session.driver, "capsule_input", False):
+                plan = session.driver.plan(goal, context, mode)
+            elif task.get("workflow"):
                 plan = self._workflow_segment(task, offset)
             elif task.get("remote_desktop"):
                 plan = plan_windows(goal, context)
@@ -1598,12 +1671,14 @@ class ControlPlane:
                                       "PROVIDER_UNREACHABLE"}:
                 with self._lock:
                     task = self._require_task_locked(task_id)
+                    if session.stop_event.is_set() or task["status"] == "stopped":
+                        raise _Stopped
                     self._offer_recovery(task, session)
                     self._fail_task_locked(task, exc.code, exc.message)
                 return False
             raise
         self._checkpoint(task_id, session)
-        checkpoints.validate_segment(plan, completed, observation.app)
+        checkpoints.validate_segment(plan, prior + completed, observation.app)
 
         with self._lock:
             task = self.repo.get_task(task_id)
@@ -1700,6 +1775,9 @@ class ControlPlane:
                 )
 
             if mode != ExecutionMode.ACT:
+                if (not blocked and mask_detail["decision"] == "allow"
+                        and getattr(session.driver, "capsule_input", False) and plan_steps):
+                    session.driver.highlight(plan_steps[0]["action"], observation)
                 for step, decision in zip(plan_steps, decisions):
                     step["state"] = (
                         StepState.PLANNED.value
@@ -1711,7 +1789,10 @@ class ControlPlane:
                         if mode == ExecutionMode.DRY_RUN
                         else "指导模式：请用户自行按此步骤操作。"
                     )
-                    if decision.prohibited:
+                    if (not decision.prohibited and getattr(session.driver, "capsule_input", False)
+                            and step["action"]["type"] == "click_element"):
+                        step["result_summary"] = "仅定位控件，未点击。切换窗口或 5 秒后取消高亮。"
+                    elif decision.prohibited:
                         step["result_summary"] += " 该动作在“执行”模式下会被硬性拦截。"
                     elif decision.requires_approval:
                         step["result_summary"] += " 该动作在“执行”模式下需要逐次审批。"
@@ -1762,6 +1843,13 @@ class ControlPlane:
         decision = self.policy.evaluate(action, mode, target=session.driver.target_context(action))
         if decision.prohibited:
             return decision
+        if getattr(session.driver, "capsule_input", False):
+            if action.type not in (ActionType.OPEN_APP, ActionType.TYPE_TEXT) and mode == ExecutionMode.ACT:
+                raise AppError("CAPSULE_LOCAL_ONLY", "真实胶囊不支持此动作。", status=403)
+            launch = action.type == ActionType.OPEN_APP
+            return PolicyDecision(PolicyAction.REQUIRE_APPROVAL, decision.risk,
+                                  "approval.capsule_launch" if launch else "approval.capsule_input",
+                                  ("即将操作真实 Windows 桌面，请核对应用和内容。", *decision.reasons))
         if not task.get("remote_desktop"):
             aliases = getattr(session.driver, "registered", {})
             if any(s["action"].get("app") in aliases for s in task["plan"]) or action.app in aliases:
@@ -1970,6 +2058,12 @@ class ControlPlane:
                 if task["status"] == TaskStatus.STOPPED.value:
                     # Stop won the race. Preserve the stop status; only record
                     # what already happened so the audit trail stays accurate.
+                    if (task.pop("input_stopping", False) and not result.executed and error_code == "STOPPED"
+                            and self._revision_source == task_id
+                            and (not index or (task.get("checkpoint") or {}).get("verified"))):
+                        task["can_revise"] = True
+                        task["revision_review_required"] = True
+                        task["result_summary"] = result.summary
                     self._persist_locked(task)
                     return
                 if not result.executed:

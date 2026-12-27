@@ -165,7 +165,7 @@ export default function App() {
   // Cursor-based polling while a task can still make progress on the server.
   useEffect(() => {
     if (view !== "task" || !activeTaskId || !activeTask) return;
-    if (isTerminal(activeTask.status) && !activeTask.can_recover) return;
+    if (isTerminal(activeTask.status) && !activeTask.can_recover && !activeTask.input_stopping) return;
 
     let cancelled = false;
     let timer: number | undefined;
@@ -182,7 +182,7 @@ export default function App() {
           setEvents((previous) => [...previous, ...eventPage.events]);
           eventCursorRef.current = Math.max(eventCursorRef.current, eventPage.next_cursor);
         }
-        if (isTerminal(task.status) && !task.can_recover) {
+        if (isTerminal(task.status) && !task.can_recover && !task.input_stopping) {
           void refreshTasks();
           return;
         }
@@ -196,7 +196,7 @@ export default function App() {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [view, activeTaskId, activeTask?.status, activeTask?.can_recover, refreshTasks]);
+  }, [view, activeTaskId, activeTask?.status, activeTask?.can_recover, activeTask?.input_stopping, refreshTasks]);
 
   useEffect(() => {
     if (view === "task" && activeTask) {
@@ -224,11 +224,13 @@ export default function App() {
     window.scrollTo(0, 0);
   };
 
-  const handleCreate = async (input: { goal: string; mode: ExecutionMode; provider_id: string }) => {
+  const handleCreate = async (input: { goal: string; mode: ExecutionMode; provider_id: string }, source?: Task, reviewed?: boolean) => {
     setBusyAction("create");
     setComposerError(null);
     try {
-      const task = await api.createTask(input);
+      // A stopped wait may finish writing its cancellation record after Stop returns.
+      const stopped = source?.plan.some(step => step.state === "running") ? await api.getTask(source.id) : source;
+      const task = stopped ? await api.reviseTask(stopped, input.goal, reviewed) : await api.createTask(input);
       setView("task");
       setActiveTaskId(task.id);
       eventCursorRef.current = 0;
@@ -238,6 +240,7 @@ export default function App() {
       return true;
     } catch (error) {
       setComposerError(errorMessage(error));
+      if (source) await reloadActiveTask(source.id);
       return false;
     } finally {
       setBusyAction(null);

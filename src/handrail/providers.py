@@ -417,7 +417,21 @@ class DemoProvider(ModelProvider):
             plan = Plan("保存便签后打开消息，发送前等待审批。", note.steps + message.steps)
         else:
             plan = self._demo_plan(compact)
-        remaining = plan.steps[offset:]
+        steps = plan.steps
+        prior = progress.get("prior_verified", [])
+        if prior and steps and observation.driver_id == "sandbox":
+            # A revised goal is independent of the original plan. Skip a
+            # verified launch only if its app is still the observed one.
+            first = steps[0].action
+            if (first.type == "open_app" and first.app == observation.app and first.app in ("messages", "notes")
+                    and any(a.get("app") == first.app for a in prior)):
+                steps = steps[1:]
+                if steps and steps[0].action.type == "type_text":
+                    target = steps[0].action
+                    if any(e.get("id") == target.element_id and e.get("value") == target.text
+                           for e in observation.elements):
+                        steps = steps[1:]
+        remaining = steps[offset:]
         if offset and remaining and remaining[0].action.element_id:
             if not any(e["id"] == remaining[0].action.element_id for e in observation.elements):
                 raise ProviderError("ELEMENT_NOT_FOUND", "新窗口中未找到演示计划的目标控件。", status=409)

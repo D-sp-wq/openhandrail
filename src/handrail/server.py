@@ -606,6 +606,15 @@ class HandrailHandler(BaseHTTPRequestHandler):
                 extra_headers={"Cache-Control": "no-store"},
             )
             return
+        if len(segments) == 5 and segments[4] == "revise":
+            self._require_method("POST")
+            body = self._read_json()
+            if set(body) - {"reviewed_input"} != {"goal", "expected_version"}:
+                raise ApiError(422, "INVALID_REVISION", "改口需要新目标和已停止任务的版本。")
+            task = plane.revise_task(task_id, goal=body["goal"], expected_version=body["expected_version"],
+                                     reviewed_input=body.get("reviewed_input", False))
+            self._send_json(201, {"task": task})
+            return
         if len(segments) == 5 and segments[4] == "control":
             self._require_method("POST")
             body = self._read_json()

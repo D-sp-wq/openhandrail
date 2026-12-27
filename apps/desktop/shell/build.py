@@ -1,4 +1,4 @@
-"""Freeze the sandbox service with its same-origin console on the build host."""
+"""Freeze the desktop service with its same-origin console on the build host."""
 
 import importlib.util
 import os

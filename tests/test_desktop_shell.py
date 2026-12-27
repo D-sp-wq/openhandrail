@@ -42,7 +42,7 @@ class DesktopShellTests(unittest.TestCase):
                 patch.object(backend, "default_data_dir", return_value=root),
                 patch.object(backend, "default_web_dir", return_value=root),
                 patch.object(backend, "hotkey_supported", return_value=False),
-                patch.dict(backend.os.environ, OPENHANDRAIL_DESKTOP_VOICE_MODEL=""),
+                patch.dict(backend.os.environ, OPENHANDRAIL_DESKTOP_VOICE_MODEL="", OPENHANDRAIL_CAPSULE_APPS=""),
                 patch.object(sys, "stdin") as channel,
                 redirect_stdout(output),
             ):

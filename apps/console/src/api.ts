@@ -171,6 +171,13 @@ export const api = {
     return data.task;
   },
 
+  reviseTask: async (task: Task, goal: string, reviewed?: boolean): Promise<Task> => {
+    const data = await request<{ task: Task }>(`/tasks/${encodeURIComponent(task.id)}/revise`, {
+      method: "POST", body: jsonBody({ goal, expected_version: task.version, reviewed_input: reviewed }),
+    });
+    return data.task;
+  },
+
   controlTask: async (
     taskId: string,
     command: "pause" | "resume" | "stop" | "recover",
