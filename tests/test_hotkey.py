@@ -29,17 +29,23 @@ from handrail.domain import (
 from handrail.drivers.base import DesktopDriver
 from handrail.hotkey import (
     DEFAULT_HOTKEY,
+    DEFAULT_SUMMON_HOTKEY,
     IS_WINDOWS,
     MOD_ALT,
     MOD_CONTROL,
     MOD_NOREPEAT,
     MOD_SHIFT,
     EmergencyHotkey,
+    GlobalHotkey,
     HotkeyError,
+    SummonHotkey,
     hotkey_supported,
+    open_overlay,
+    overlay_url,
     parse_hotkey,
     parse_hotkey_setting,
     probe_hotkey,
+    validate_hotkey_pair,
 )
 from handrail.runtime import ControlPlane
 from handrail.storage import Repository
@@ -173,6 +179,65 @@ class HotkeyParsingTests(unittest.TestCase):
         self.assertEqual(hotkey_supported(), IS_WINDOWS)
 
 
+class SummonHotkeyTests(unittest.TestCase):
+    def test_default_summon_spec_and_display(self) -> None:
+        self.assertEqual(DEFAULT_SUMMON_HOTKEY, "ctrl+alt+space")
+        hk = SummonHotkey()
+        self.assertEqual(hk.hotkey.spec, "ctrl+alt+space")
+        self.assertEqual(hk.hotkey.display, "Ctrl+Alt+Space")
+        self.assertEqual(hk.hotkey.win32_vk, 0x20)
+        self.assertNotEqual(hk.hotkey.spec, parse_hotkey(DEFAULT_HOTKEY).spec)
+        self.assertIsInstance(hk, GlobalHotkey)
+        self.assertIsInstance(EmergencyHotkey(), GlobalHotkey)
+
+    def test_summon_setting_off_and_custom(self) -> None:
+        self.assertIsNone(parse_hotkey_setting("off"))
+        parsed = parse_hotkey_setting("Alt+Ctrl+Space")
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed.spec, DEFAULT_SUMMON_HOTKEY)
+        with self.assertRaises(HotkeyError):
+            SummonHotkey("space")
+
+    def test_conflicting_pair_is_rejected_after_normalization(self) -> None:
+        with self.assertRaises(HotkeyError) as ctx:
+            validate_hotkey_pair(parse_hotkey("alt+ctrl+space"), parse_hotkey(DEFAULT_SUMMON_HOTKEY))
+        self.assertEqual(ctx.exception.code, "HOTKEY_CONFLICT")
+        self.assertIn("不能相同", ctx.exception.message)
+        # 默认组合互不冲突；任一关闭（None）也不冲突。
+        validate_hotkey_pair(parse_hotkey(DEFAULT_HOTKEY), parse_hotkey(DEFAULT_SUMMON_HOTKEY))
+        validate_hotkey_pair(None, parse_hotkey(DEFAULT_SUMMON_HOTKEY))
+        validate_hotkey_pair(parse_hotkey(DEFAULT_HOTKEY), None)
+        validate_hotkey_pair(None, None)
+
+    def test_open_overlay_only_opens_the_loopback_overlay_url(self) -> None:
+        opened: list[str] = []
+        url = open_overlay(8787, opener=opened.append)
+        self.assertEqual(url, "http://127.0.0.1:8787/?overlay=1")
+        self.assertEqual(opened, [url])
+        self.assertEqual(overlay_url(9001), "http://127.0.0.1:9001/?overlay=1")
+
+    def test_summon_trigger_opens_overlay_and_records_status(self) -> None:
+        opened: list[str] = []
+        hk = SummonHotkey(on_trigger=lambda: open_overlay(8787, opener=opened.append))
+        hk.trigger()
+        self.assertEqual(opened, ["http://127.0.0.1:8787/?overlay=1"])
+        status = hk.status()
+        self.assertEqual(status["hotkey"], DEFAULT_SUMMON_HOTKEY)
+        self.assertEqual(status["hotkey_label"], "Ctrl+Alt+Space")
+        self.assertEqual(status["trigger_count"], 1)
+        self.assertIsNone(status["error_message"])
+        hk.stop()
+
+    def test_summon_callback_failure_is_contained(self) -> None:
+        def boom() -> None:
+            raise RuntimeError("boom")
+
+        hk = SummonHotkey(on_trigger=boom)
+        hk.trigger()  # must not raise
+        self.assertIn("唤起悬浮窗回调", hk.status()["error_message"])
+        self.assertNotIn("boom", hk.status()["error_message"])
+
+
 class EmergencyHotkeyStateTests(unittest.TestCase):
     def test_trigger_records_and_calls_the_callback(self) -> None:
         calls: list[float] = []
@@ -243,6 +308,16 @@ class NonWindowsHotkeyTests(unittest.TestCase):
         self.assertFalse(status["supported"])
         self.assertFalse(status["enabled"])
         self.assertEqual(status["error_code"], "UNSUPPORTED_PLATFORM")
+        hk.stop()
+
+    def test_summon_start_reports_unsupported_platform(self) -> None:
+        hk = SummonHotkey()
+        self.assertFalse(hk.start(0.1))
+        status = hk.status()
+        self.assertFalse(status["supported"])
+        self.assertFalse(status["enabled"])
+        self.assertEqual(status["error_code"], "UNSUPPORTED_PLATFORM")
+        self.assertIn("唤起热键", status["error_message"])
         hk.stop()
 
     def test_probe_reports_unsupported_platform(self) -> None:
@@ -455,6 +530,29 @@ class HotkeyCliTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("热键", stderr.getvalue())
 
+    def test_parser_defaults_to_the_documented_summon_hotkey_and_accepts_off(self) -> None:
+        parser = _build_parser()
+        self.assertEqual(parser.parse_args(["serve"]).summon_hotkey, DEFAULT_SUMMON_HOTKEY)
+        self.assertEqual(parser.parse_args(["serve", "--summon-hotkey", "off"]).summon_hotkey, "off")
+        self.assertEqual(
+            parser.parse_args(["serve", "--summon-hotkey", "ctrl+alt+f9"]).summon_hotkey,
+            "ctrl+alt+f9",
+        )
+
+    def test_serve_rejects_invalid_or_conflicting_summon_hotkey_before_starting(self) -> None:
+        for argv in (
+            ["serve", "--summon-hotkey", "ctrl"],
+            ["serve", "--summon-hotkey", DEFAULT_HOTKEY],
+            ["serve", "--stop-hotkey", DEFAULT_SUMMON_HOTKEY],
+            ["serve", "--stop-hotkey", "alt+ctrl+space", "--summon-hotkey", "ctrl+alt+space"],
+        ):
+            with self.subTest(argv=argv):
+                stderr = io.StringIO()
+                with redirect_stderr(stderr):
+                    code = main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn("热键", stderr.getvalue())
+
     def test_doctor_payload_reports_emergency_stop_capability(self) -> None:
         payload = _doctor_payload(Path("."), Path("."))
         emergency = payload["emergency_stop"]
@@ -465,6 +563,14 @@ class HotkeyCliTests(unittest.TestCase):
         if not IS_WINDOWS:
             self.assertFalse(emergency["default_hotkey_available"])
             self.assertEqual(emergency["error_code"], "UNSUPPORTED_PLATFORM")
+        summon = payload["summon_hotkey"]
+        self.assertEqual(summon["supported"], IS_WINDOWS)
+        self.assertEqual(summon["default_hotkey"], DEFAULT_SUMMON_HOTKEY)
+        self.assertEqual(summon["default_hotkey_label"], "Ctrl+Alt+Space")
+        self.assertIn("overlay=1", summon["note"])
+        if not IS_WINDOWS:
+            self.assertFalse(summon["default_hotkey_available"])
+            self.assertEqual(summon["error_code"], "UNSUPPORTED_PLATFORM")
 
 
 # ---------------------------------------------------------------------------

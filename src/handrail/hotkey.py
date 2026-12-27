@@ -1,10 +1,16 @@
-"""Global emergency-stop hotkey (Windows ``RegisterHotKey``).
+"""Global hotkeys (Windows ``RegisterHotKey``): emergency stop and summon.
 
-A local, deny-only safety control: pressing the hotkey invokes
-``ControlPlane.emergency_stop()``, which stops every active task immediately.
-The hotkey can never start, resume, approve or type anything.
+Two local controls share one listener implementation:
 
-Design notes (full review: ``docs/adr/0009-emergency-stop-hotkey.md``):
+* Emergency stop (deny-only): pressing the hotkey invokes
+  ``ControlPlane.emergency_stop()``, which stops every active task
+  immediately. It can never start, resume, approve or type anything
+  (``docs/adr/0009-emergency-stop-hotkey.md``).
+* Summon: pressing the hotkey only opens the local console overlay page
+  (``http://127.0.0.1:<port>/?overlay=1``) in the default browser. It can
+  never create, approve or execute a task; every action still happens
+  through the console UI and its existing approval flow
+  (``docs/adr/0011-summon-hotkey-overlay.md``).
 
 * ``user32.RegisterHotKey(NULL, id, mods | MOD_NOREPEAT, vk)`` is registered on
   a dedicated thread that owns the message loop; ``WM_HOTKEY`` is delivered to
@@ -27,6 +33,7 @@ import ctypes
 import logging
 import sys
 import threading
+import webbrowser
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -38,6 +45,7 @@ logger = logging.getLogger("handrail.hotkey")
 IS_WINDOWS = sys.platform == "win32"
 
 DEFAULT_HOTKEY = "ctrl+alt+shift+escape"
+DEFAULT_SUMMON_HOTKEY = "ctrl+alt+space"
 OFF_VALUES = frozenset({"off", "none", "disabled"})
 
 # Win32 constants (RegisterHotKey / message loop).
@@ -54,6 +62,7 @@ ERROR_HOTKEY_ALREADY_REGISTERED = 1409
 # Per-thread hotkey ids (hwnd is NULL, so ids only need to be unique per thread;
 # the probe uses a different id so it can never be confused with a listener).
 _LISTENER_HOTKEY_ID = 0x4A52
+_SUMMON_HOTKEY_ID = 0x4A54
 _PROBE_HOTKEY_ID = 0x4A53
 
 MODIFIER_ORDER = ("ctrl", "alt", "shift")
@@ -182,16 +191,53 @@ def parse_hotkey_setting(value: str) -> Hotkey | None:
     return parse_hotkey(value)
 
 
-def _registration_failure(error_code: int) -> tuple[str, str]:
+def _registration_failure(
+    error_code: int, fallback: str = "仍可从控制台停止任务"
+) -> tuple[str, str]:
     if error_code == ERROR_HOTKEY_ALREADY_REGISTERED:
         return (
             "HOTKEY_ALREADY_REGISTERED",
-            "该组合键已被其他程序注册占用（Win32 1409）；未注册全局热键，仍可从控制台停止任务。",
+            f"该组合键已被其他程序注册占用（Win32 1409）；未注册全局热键，{fallback}。",
         )
     return (
         "HOTKEY_REGISTRATION_FAILED",
-        f"RegisterHotKey 失败（Win32 错误 {error_code}）；未注册全局热键，仍可从控制台停止任务。",
+        f"RegisterHotKey 失败（Win32 错误 {error_code}）；未注册全局热键，{fallback}。",
     )
+
+
+def validate_hotkey_pair(stop: Hotkey | None, summon: Hotkey | None) -> None:
+    """Refuse identical stop/summon combinations before either is registered.
+
+    The two controls must never share one combination: a press could not be
+    attributed to a single intent, and the second ``RegisterHotKey`` would
+    fail with Win32 1409 anyway. Either side may be ``None`` (disabled).
+    """
+
+    if stop is not None and summon is not None and stop.spec == summon.spec:
+        raise HotkeyError(
+            "HOTKEY_CONFLICT",
+            f"紧急停止热键与唤起热键不能相同（均为 {stop.display}）；"
+            "请用 --stop-hotkey 或 --summon-hotkey 改成不同组合，或用 off 关闭其一。",
+        )
+
+
+def overlay_url(port: int) -> str:
+    """Loopback console overlay URL opened by the summon hotkey."""
+
+    return f"http://127.0.0.1:{int(port)}/?overlay=1"
+
+
+def open_overlay(port: int, opener: Callable[[str], Any] | None = None) -> str:
+    """Open the local overlay page; the summon hotkey's only effect.
+
+    This never creates, approves or executes a task: it hands one loopback
+    URL to the default browser (``webbrowser.open`` unless a test injects an
+    opener) and returns that URL.
+    """
+
+    url = overlay_url(port)
+    (opener or webbrowser.open)(url)
+    return url
 
 
 if IS_WINDOWS:  # pragma: no cover - Windows-only ctypes bindings
@@ -227,12 +273,31 @@ if IS_WINDOWS:  # pragma: no cover - Windows-only ctypes bindings
         return int(kernel32.GetCurrentThreadId())
 
 
-class EmergencyHotkey:
-    """Register one global hotkey on Windows and call ``on_trigger`` when pressed."""
+class GlobalHotkey:
+    """Register one global hotkey on Windows and call ``on_trigger`` when pressed.
 
-    def __init__(self, hotkey: str | Hotkey = DEFAULT_HOTKEY, on_trigger: Callable[[], Any] | None = None) -> None:
+    Shared listener for the emergency-stop and summon controls. The callback
+    is fixed at construction; subclasses pin down what a press may do.
+    """
+
+    def __init__(
+        self,
+        hotkey: str | Hotkey,
+        on_trigger: Callable[[], Any] | None = None,
+        *,
+        label: str = "全局热键",
+        fallback: str = "仍可从控制台停止任务",
+        thread_name: str = "handrail-hotkey",
+        hotkey_id: int = _LISTENER_HOTKEY_ID,
+        callback_error_message: str = "热键回调执行失败；详情见本地日志。",
+    ) -> None:
         self.hotkey = parse_hotkey(hotkey) if isinstance(hotkey, str) else hotkey
         self._on_trigger = on_trigger
+        self._label = label
+        self._fallback = fallback
+        self._thread_name = thread_name
+        self._hotkey_id = hotkey_id
+        self._callback_error_message = callback_error_message
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._thread_id = 0
@@ -256,10 +321,10 @@ class EmergencyHotkey:
             self._callback_error = None
             if not IS_WINDOWS:
                 self._error_code = "UNSUPPORTED_PLATFORM"
-                self._error_message = "全局紧急停止热键当前仅支持 Windows。"
+                self._error_message = f"{self._label}当前仅支持 Windows。"
                 return False
             self._ready.clear()
-            thread = threading.Thread(target=self._listen, name="handrail-hotkey", daemon=True)
+            thread = threading.Thread(target=self._listen, name=self._thread_name, daemon=True)
             self._thread = thread
             thread.start()
         self._ready.wait(wait_timeout)
@@ -303,9 +368,9 @@ class EmergencyHotkey:
         try:
             callback()
         except Exception:
-            logger.exception("Emergency hotkey callback failed")
+            logger.exception("Global hotkey callback failed (%s)", self._label)
             with self._lock:
-                self._callback_error = "紧急停止回调执行失败；详情见本地日志。"
+                self._callback_error = self._callback_error_message
         else:
             with self._lock:
                 self._callback_error = None
@@ -335,13 +400,13 @@ class EmergencyHotkey:
         registered = bool(
             user32.RegisterHotKey(
                 None,
-                _LISTENER_HOTKEY_ID,
+                self._hotkey_id,
                 self.hotkey.win32_modifiers | MOD_NOREPEAT,
                 self.hotkey.win32_vk,
             )
         )
         if not registered:
-            code, message = _registration_failure(int(ctypes.get_last_error()))
+            code, message = _registration_failure(int(ctypes.get_last_error()), self._fallback)
             with self._lock:
                 self._active = False
                 self._error_code = code
@@ -356,12 +421,47 @@ class EmergencyHotkey:
                 result = int(user32.GetMessageW(ctypes.byref(msg), None, 0, 0))
                 if result <= 0:  # 0 = WM_QUIT, -1 = error
                     break
-                if int(msg.message) == WM_HOTKEY and int(msg.wParam) == _LISTENER_HOTKEY_ID:
+                if int(msg.message) == WM_HOTKEY and int(msg.wParam) == self._hotkey_id:
                     self.trigger()
         finally:
-            user32.UnregisterHotKey(None, _LISTENER_HOTKEY_ID)
+            user32.UnregisterHotKey(None, self._hotkey_id)
             with self._lock:
                 self._active = False
+
+
+class EmergencyHotkey(GlobalHotkey):
+    """Deny-only emergency stop: a press can only stop tasks, never start one."""
+
+    def __init__(self, hotkey: str | Hotkey = DEFAULT_HOTKEY, on_trigger: Callable[[], Any] | None = None) -> None:
+        super().__init__(
+            hotkey,
+            on_trigger,
+            label="全局紧急停止热键",
+            fallback="仍可从控制台停止任务",
+            thread_name="handrail-hotkey",
+            hotkey_id=_LISTENER_HOTKEY_ID,
+            callback_error_message="紧急停止回调执行失败；详情见本地日志。",
+        )
+
+
+class SummonHotkey(GlobalHotkey):
+    """Summon overlay: a press only opens the local console overlay page.
+
+    The callback is wired by the CLI to ``open_overlay(port)``; this class
+    itself has no access to the control plane, so it cannot create, approve
+    or execute a task.
+    """
+
+    def __init__(self, hotkey: str | Hotkey = DEFAULT_SUMMON_HOTKEY, on_trigger: Callable[[], Any] | None = None) -> None:
+        super().__init__(
+            hotkey,
+            on_trigger,
+            label="全局唤起热键",
+            fallback="仍可手动打开本机控制台",
+            thread_name="handrail-summon-hotkey",
+            hotkey_id=_SUMMON_HOTKEY_ID,
+            callback_error_message="唤起悬浮窗回调执行失败；详情见本地日志。",
+        )
 
 
 def probe_hotkey(hotkey: str | Hotkey = DEFAULT_HOTKEY) -> dict[str, Any]:

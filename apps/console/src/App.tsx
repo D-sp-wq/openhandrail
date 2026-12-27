@@ -7,9 +7,15 @@ import { BrandMark } from "./components/BrandMark";
 import { Button } from "./components/Button";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { HistorySidebar } from "./components/HistorySidebar";
+import { OverlayView } from "./components/OverlayView";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { TaskComposer } from "./components/TaskComposer";
 import { TaskView } from "./components/TaskView";
+
+/** 紧凑悬浮模式开关：唤起热键打开 `/?overlay=1`（见 ADR 0011）。 */
+export function isOverlayMode(search: string): boolean {
+  return new URLSearchParams(search).get("overlay") === "1";
+}
 
 interface DialogState {
   tab: "providers" | "system";
@@ -17,6 +23,7 @@ interface DialogState {
 }
 
 export default function App() {
+  const [overlay] = useState(() => isOverlayMode(window.location.search));
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
@@ -63,12 +70,20 @@ export default function App() {
       setSystem(systemInfo);
       setProviders(providerList);
       setTasks(taskList);
+      if (overlay) {
+        // 悬浮模式被唤起时优先呈现进行中的任务（含等待审批），便于立即处理。
+        const current = taskList.find((task) => !isTerminal(task.status));
+        if (current) {
+          setView("task");
+          setActiveTaskId(current.id);
+        }
+      }
     } catch (error) {
       setBootError(errorMessage(error));
     } finally {
       setBooting(false);
     }
-  }, []);
+  }, [overlay]);
 
   useEffect(() => {
     void boot();
@@ -294,6 +309,22 @@ export default function App() {
           </Button>
         </div>
       </div>
+    );
+  }
+
+  if (overlay) {
+    return (
+      <OverlayView
+        providers={providers}
+        system={system}
+        task={view === "task" ? activeTask : null}
+        busyAction={busyAction}
+        composerError={composerError}
+        actionError={actionError}
+        onCreate={(input) => void handleCreate(input)}
+        onControl={(command) => void handleControl(command)}
+        onResolve={(decision) => void handleResolve(decision)}
+      />
     );
   }
 
