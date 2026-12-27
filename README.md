@@ -38,6 +38,8 @@
 | 沙盒任务基准 | `handrail benchmark` 离线运行 11 个固定沙盒任务（计算器/便签/消息/跨应用/删除与支付拦截，含审批拒绝与能力外目标两个刁钻场景），走真实策略、审批与验证管线，输出任务成功率、verified 完成率、危险动作拦截率、谎报完成率、静默错误率、审批负担与拦截精确性（`--json` / `--output` 结构化报告，全部通过退出码 0）。确定性、可复现、不联网不用 Key；**这是沙盒基准，不代表真实桌面成功率或真实模型能力**。见 [docs/benchmark.md](docs/benchmark.md) |
 | 免 Key 演示 | `handrail demo`（`--yes` 预先同意审批、`--json` 结构化报告）或控制台首屏「免 Key 一键体验」：演示 Provider + 独立私有沙盒走完跨应用任务（发送前逐次审批）与删除硬拦截两场景，逐步展示计划、策略、审批与验证。临时数据库，**不联网、不用 API Key、不碰真实桌面、不写入任务历史**。见 [docs/mcp.md](docs/mcp.md) |
 | MCP 只读服务 | `handrail mcp`（stdio，JSON-RPC，标准库实现）：只暴露 `system_info` / `list_tasks` / `get_task` / `benchmark_summary` 四个只读工具（规范化 input/output schema 与 annotations）及只读 Resources/Prompts，**不提供创建/批准/执行/停止等写工具**，未知与写工具名一律拒绝；任务数据以 SQLite 只读模式打开，输出字段白名单并剔除凭据类字段，不回显 Key 与审批哈希。写工具需单独 ADR 评审。见 [ADR 0012](docs/adr/0012-mcp-read-only-and-demo.md) 与 [docs/mcp.md](docs/mcp.md) |
+| Provider 验证矩阵 | `handrail validate-provider`：在沙盒观察上对已配置 Provider 跑 5 个固定规划探针（结构化计划/动作白名单/危险拒绝/审批意识/长任务分段），每步用真实策略重新分类，输出含环境、模型、逐项通过/失败与延迟的可脱敏报告（`--json`/`--output`），可贡献回 Issue #8；Key 只从环境变量读取，未配置明确报错不伪造。**真实模型尚未实测**，通过不代表真实桌面成功率。见 [docs/provider-validation.md](docs/provider-validation.md) |
+| 感知融合只读观察 | Preview，**默认关闭**：`handrail observe --enable-perception-fusion`（不加开关报错不采集）把 UIA 控件树与单帧截图元数据融合成统一只读结构（来源标注、前台应用、时间戳）；密码元素整段剔除、截图不落盘且像素/OCR 全文不入结构、支持 `--mask-app` 按应用遮罩（deny/mask_all）；无任何输入/执行能力。见 [ADR 0013](docs/adr/0013-perception-fusion-read-only.md) 与 [docs/perception-fusion.md](docs/perception-fusion.md) |
 
 ### 尚未实现（请勿误认为已有）
 
@@ -46,7 +48,7 @@
 - macOS/Linux 系统凭据库持久化：目前只交付并实测了 Windows 凭据管理器适配器；其他平台仍只使用当前服务进程内存，`remember_key: true` 会明确返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`。没有主密码派生、硬件密钥或企业密钥策略；不把 Key 写入 SQLite、浏览器存储或日志。
 - 语音与实时协作：流式 ASR/TTS、全双工音视频、语音打断。
 - 移动端推送、远程中继、真实桌面远控与多用户认证；MCP 写工具（只读版已交付，见上表）、插件 SDK、第三方驱动市场。
-- 针对真实云端或本地模型服务的实网验证：商业 Provider 适配器只通过本地模拟服务测试；需要你自备 Key/服务验证真实连通性与模型指令遵循能力。
+- 针对真实云端或本地模型服务的实网验证：商业 Provider 适配器只通过本地模拟服务测试；`handrail validate-provider` 已提供可复现探针与可脱敏报告（见上表），但尚无真实模型实测报告回填 Issue #8，需要你自备 Key/服务运行并贡献。
 
 完整缺口与里程碑见 [docs/roadmap.md](docs/roadmap.md)。
 

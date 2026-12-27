@@ -35,7 +35,11 @@ from .hotkey import (
 )
 from .benchmark import format_summary, run_benchmark
 from .demo import format_demo, run_demo
+from .domain import AppError
 from .mcp_server import ReadOnlyStore, serve_stdio
+from .perception import AppMaskRule, FusedObserver, RuleMaskPolicy
+from .providers import CATALOG, build_provider, make_config
+from .validation import DEFAULT_KEY_ENV, format_validation, run_validation
 from .runtime import ControlPlane
 from .server import make_server, serve_forever
 from .storage import Repository
@@ -166,6 +170,41 @@ def _build_parser() -> argparse.ArgumentParser:
         "mcp", help="启动 MCP 只读服务（stdio）：仅观察能力/任务/基准，无写工具"
     )
     mcp.add_argument("--data-dir", type=Path, default=None, help="任务历史所在数据目录（只读打开）")
+
+    validate = sub.add_parser(
+        "validate-provider",
+        help="Provider 验证矩阵：沙盒观察上跑固定规划探针，输出可脱敏报告（Issue #8）",
+    )
+    validate.add_argument(
+        "--provider", default="demo", choices=tuple(CATALOG),
+        help="要验证的 Provider（默认 demo，离线）",
+    )
+    validate.add_argument("--model", default=None, help="模型 ID（真实 Provider 必填）")
+    validate.add_argument("--base-url", default=None, help="Base URL（默认用目录默认值）")
+    validate.add_argument(
+        "--api-key-env", default=None, metavar="VAR",
+        help="从该环境变量读取 API Key（避免写进命令行）；默认按 Provider 取常用变量名",
+    )
+    validate.add_argument("--json", action="store_true", dest="as_json", help="输出 JSON 报告")
+    validate.add_argument("--output", type=Path, default=None, help="把 JSON 报告写入该文件")
+
+    observe = sub.add_parser(
+        "observe",
+        help="感知融合只读观察（默认关闭）：融合 UIA 控件树与截图元数据，不执行任何动作",
+    )
+    observe.add_argument(
+        "--enable-perception-fusion", action="store_true",
+        help="显式启用感知融合观察（不加此开关直接报错，默认不采集）",
+    )
+    observe.add_argument(
+        "--capture-app", action="append", default=[], metavar="NAME.EXE",
+        help="允许单帧截图元数据的前台进程，可重复指定（仅 Windows，需截图助手）",
+    )
+    observe.add_argument(
+        "--mask-app", action="append", default=[], metavar="PATTERN=MODE",
+        help="按应用遮罩：PATTERN=deny|mask_all|allow，可重复指定",
+    )
+    observe.add_argument("--json", action="store_true", dest="as_json", help="输出 JSON（默认即 JSON）")
 
     doctor = sub.add_parser("doctor", help="输出本地能力与环境自检，不联网、不截屏")
     doctor.add_argument("--json", action="store_true", dest="as_json")
@@ -418,6 +457,15 @@ def _doctor_payload(data_dir: Path, web_dir: Path) -> dict[str, object]:
         },
         "emergency_stop": emergency_stop,
         "summon_hotkey": summon_hotkey_info,
+        "perception_fusion": FusedObserver(enabled=False).describe(),
+        "provider_validation": {
+            "command": "handrail validate-provider",
+            "note": (
+                "在沙盒观察上对已配置 Provider 跑固定规划探针（结构化计划/动作白名单/"
+                "危险拒绝/审批意识/长任务分段），输出可脱敏报告贡献回 Issue #8；"
+                "无 Key 时明确报错。真实模型尚未实测，见 docs/provider-validation.md。"
+            ),
+        },
         "data_dir": str(data_dir),
         "credential_vault": {
             "backend": vault.backend_name(),
@@ -530,6 +578,77 @@ def _cmd_mcp(args: argparse.Namespace) -> int:
     return serve_stdio(ReadOnlyStore(data_dir / "openhandrail.db"))
 
 
+def _cmd_validate_provider(args: argparse.Namespace) -> int:
+    caps = CATALOG[args.provider]
+    key_env = args.api_key_env or DEFAULT_KEY_ENV.get(args.provider)
+    api_key = os.environ.get(key_env) if key_env else None
+    if caps.requires_api_key and not api_key:
+        print(
+            f"错误：Provider {args.provider} 需要 API Key，请先设置环境变量 "
+            f"{key_env}（或用 --api-key-env 指定变量名）。未配置时不运行探针、不伪造结果。",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        config = make_config(
+            args.provider, model=args.model, base_url=args.base_url, api_key=api_key
+        )
+    except AppError as exc:
+        print(f"错误：{exc.message}", file=sys.stderr)
+        return 2
+    report = run_validation(build_provider(config))
+    if args.output is not None:
+        args.output.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        print(f"验证报告 JSON 已写入 {args.output}（已脱敏，可贴回 Issue #8）", flush=True)
+    if args.as_json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(format_validation(report))
+    return 0 if report["summary"]["all_passed"] else 1
+
+
+def _cmd_observe(args: argparse.Namespace) -> int:
+    if not args.enable_perception_fusion:
+        print(
+            "错误：感知融合观察默认关闭。显式加 --enable-perception-fusion 才会采集；"
+            "它只融合已单独授权的只读来源，不执行任何动作（见 ADR 0013）。",
+            file=sys.stderr,
+        )
+        return 2
+    rules = []
+    for raw in args.mask_app:
+        pattern, sep, mode = raw.rpartition("=")
+        if not sep or not pattern:
+            print(f"错误：--mask-app 格式应为 PATTERN=deny|mask_all|allow，收到：{raw}", file=sys.stderr)
+            return 2
+        try:
+            rules.append(AppMaskRule(pattern=pattern, mode=mode))
+        except ValueError as exc:
+            print(f"错误：{exc}", file=sys.stderr)
+            return 2
+    try:
+        driver = build_driver("windows-uia")
+        vision = WindowVision(args.capture_app) if args.capture_app else None
+    except ValueError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 2
+    observer = FusedObserver(
+        enabled=True,
+        uia_driver=driver,
+        vision=vision,
+        mask_policy=RuleMaskPolicy(tuple(rules)) if rules else None,
+    )
+    try:
+        fused = observer.observe()
+    except AppError as exc:
+        print(f"错误：{exc.message}", file=sys.stderr)
+        return 1
+    print(json.dumps(fused, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -543,6 +662,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_demo(args)
     if args.command == "mcp":
         return _cmd_mcp(args)
+    if args.command == "validate-provider":
+        return _cmd_validate_provider(args)
+    if args.command == "observe":
+        return _cmd_observe(args)
     parser.print_help()
     return 0
 
