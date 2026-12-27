@@ -18,14 +18,17 @@ from datetime import timedelta
 from typing import Any
 
 from . import __version__
+from . import checkpoints
 from .domain import (
     MAX_GOAL_LENGTH,
+    MAX_PLAN_STEPS,
     TERMINAL_STATUSES,
     Action,
     ActionType,
     ActionResult,
     AppError,
     ExecutionMode,
+    Observation,
     PolicyAction,
     StepState,
     TaskStatus,
@@ -39,7 +42,7 @@ from .domain import (
 from .drivers.base import DesktopDriver
 from .drivers.sandbox import SandboxDriver
 from .drivers.windows_probe import probe_supported
-from .drivers.windows_input_driver import ACTION_RESULT_CONTRACT, input_supported
+from .drivers.windows_input_driver import ACTION_RESULT_CONTRACT, LAUNCH_CODES, input_supported
 from .drivers.windows_uia_driver import uia_supported
 from .hotkey import DEFAULT_HOTKEY, hotkey_supported
 from .providers import (
@@ -111,6 +114,8 @@ class ControlPlane:
         self._sessions: dict[str, _TaskSession] = {}
         self._private_sandboxes: dict[str, SandboxDriver] = {}
         self._last_shared_task: str | None = None
+        self._recovery_id: str | None = None
+        self._provider_revision = {provider_id: 0 for provider_id in CATALOG}
         self._threads: set[threading.Thread] = set()
         self._emergency_hotkey: Any | None = None
         self._last_emergency_stop_at: str | None = None
@@ -229,7 +234,12 @@ class ControlPlane:
     def _recover_interrupted_tasks(self) -> None:
         now = isoformat()
         with self._lock:
-            for task in self.repo.list_tasks(limit=200):
+            for task in self.repo.unfinished_tasks(include_recovery=True):
+                if task.get("can_recover"):
+                    task["can_recover"] = False
+                    self._persist_locked(task)
+                    self.repo.append_event(task["id"], "checkpoint.invalidated", {"reason": "restart"})
+                    continue
                 if task["status"] in {s.value for s in TERMINAL_STATUSES}:
                     continue
                 task["status"] = TaskStatus.FAILED.value
@@ -253,11 +263,7 @@ class ControlPlane:
                 self._emergency_hotkey.stop()
             except Exception:  # pragma: no cover - defensive containment
                 logger.warning("Could not stop the emergency hotkey listener during shutdown")
-        active = [
-            task["id"]
-            for task in self.repo.list_tasks(limit=200)
-            if task["status"] not in {s.value for s in TERMINAL_STATUSES}
-        ]
+        active = [task["id"] for task in self.repo.unfinished_tasks()]
         for task_id in active:
             try:
                 self.stop_task(task_id)
@@ -364,6 +370,7 @@ class ControlPlane:
                         "configured": False,
                     }
                 )
+                self._provider_revision[provider_id] += 1
                 self._persist_provider_settings_locked()
                 return self._public_provider(provider_id)
             config = make_config(
@@ -389,6 +396,7 @@ class ControlPlane:
                     "configured": True,
                 }
             )
+            self._provider_revision[provider_id] += 1
             self._persist_provider_settings_locked()
             return self._public_provider(provider_id)
 
@@ -462,6 +470,7 @@ class ControlPlane:
             },
             "input_control": {
                 "supported": input_supported(),
+                "allowed_apps": list(getattr(self.driver, "allowed_apps", ())),
                 "enabled": self.driver.capabilities().id == "windows-input",
                 "real_desktop_input": bool(self.driver.capabilities().real_input),
                 "status": "preview" if input_supported() else "unavailable",
@@ -469,7 +478,9 @@ class ControlPlane:
                 if self.driver.capabilities().id == "windows-input"
                 else [],
                 "result_contract": {
-                    action: sorted(codes) for action, codes in ACTION_RESULT_CONTRACT.items()
+                    action: sorted(codes)
+                    for action, codes in {**ACTION_RESULT_CONTRACT, "open_app": LAUNCH_CODES}.items()
+                    if action in self.driver.capabilities().actions
                 }
                 if self.driver.capabilities().id == "windows-input"
                 else {},
@@ -480,7 +491,7 @@ class ControlPlane:
             "credential_vault": self._credential_vault_info(),
             "limits": {
                 "max_goal_length": MAX_GOAL_LENGTH,
-                "max_plan_steps": 8,
+                "max_plan_steps": MAX_PLAN_STEPS,
                 "max_active_tasks": MAX_ACTIVE_TASKS,
                 "approval_ttl_seconds": int(self.approval_ttl_seconds),
             },
@@ -535,18 +546,14 @@ class ControlPlane:
 
     def clear_history(self) -> dict[str, Any]:
         with self._lock:
-            active = [
-                task
-                for task in self.repo.list_tasks(limit=200)
-                if task["status"] not in {s.value for s in TERMINAL_STATUSES}
-            ]
-            if active:
+            if self.repo.unfinished_tasks():
                 raise AppError(
                     "ACTIVE_TASKS_EXIST",
                     "请先停止正在运行或等待审批的任务，再清空历史。",
                     status=409,
                 )
             count = self.repo.clear_all()
+            self._recovery_id = None
             return {"cleared": count}
 
     def create_task(self, *, goal: str, mode: str = "act", provider_id: str = "demo",
@@ -569,12 +576,7 @@ class ControlPlane:
 
         with self._lock:
             self._provider_locked(provider_id)  # validates config before creating any task
-            active = [
-                task
-                for task in self.repo.list_tasks(limit=200)
-                if task["status"] not in {s.value for s in TERMINAL_STATUSES}
-            ]
-            if len(active) >= MAX_ACTIVE_TASKS:
+            if len(self.repo.unfinished_tasks()) >= MAX_ACTIVE_TASKS:
                 raise AppError(
                     "RATE_LIMITED",
                     "活跃任务已达上限，请等待、停止或清除已有任务。",
@@ -589,6 +591,7 @@ class ControlPlane:
                 "mode": execution_mode.value,
                 "provider_id": provider_id,
                 "provider_label": caps.display_name,
+                "provider_revision": self._provider_revision[provider_id],
                 "provider_model": state["model"] or caps.default_model,
                 "driver_id": self.driver.capabilities().id,
                 "status": TaskStatus.QUEUED.value,
@@ -599,6 +602,9 @@ class ControlPlane:
                 "summary": "",
                 "plan_summary": "",
                 "current_step": 0,
+                "checkpoint": None,
+                "can_recover": False,
+                "recovery_count": 0,
                 "total_steps": 0,
                 "plan": [],
                 "pending_approval": None,
@@ -659,10 +665,52 @@ class ControlPlane:
             self.repo.append_event(task_id, "task.resumed", {"step_seq": task["current_step"]})
             return task
 
+    def _invalidate_recovery_locked(self, reason: str) -> None:
+        if not self._recovery_id:
+            return
+        task = self.repo.get_task(self._recovery_id)
+        self._recovery_id = None
+        if task and task.get("can_recover"):
+            task["can_recover"] = False
+            self._persist_locked(task)
+            self.repo.append_event(task["id"], "checkpoint.invalidated", {"reason": reason})
+
+    def recover_task(self, task_id: str, expected_version: int | None = None) -> dict[str, Any]:
+        """Authorize one new planning attempt. Never retry an execution call."""
+        with self._lock:
+            task = self._require_task_locked(task_id)
+            if type(expected_version) is not int:
+                raise AppError("TASK_VERSION_CONFLICT", "恢复必须指定当前任务版本。", status=409)
+            self._check_version(task, expected_version)
+            cp = task.get("checkpoint")
+            if (self._recovery_id != task_id or not task.get("can_recover")
+                    or task["status"] != TaskStatus.FAILED or task["recovery_count"]
+                    or not cp or not cp["verified"] or cp["next_step"] != task["current_step"]
+                    or task["pending_approval"] or task["mode"] != ExecutionMode.ACT):
+                raise AppError("TASK_NOT_RECOVERABLE", "该任务没有可恢复的检查点。", status=409)
+            if (self._last_shared_task != task_id or checkpoints.prefix_digest(task) != cp["prefix_digest"]
+                    or self._provider_revision[task["provider_id"]] != task["provider_revision"]):
+                self._invalidate_recovery_locked("context_changed")
+                raise AppError("CHECKPOINT_CHANGED", "任务或模型配置已变化，请重新发起任务。", status=409)
+            if len(self.repo.unfinished_tasks()) >= MAX_ACTIVE_TASKS:
+                raise AppError("RATE_LIMITED", "活跃任务已达上限。", status=429)
+            self._recovery_id = None
+            task.update(status=TaskStatus.QUEUED.value, recovery_count=1, can_recover=False,
+                        error_code=None, error_message=None, result_summary="", pending_approval=None)
+            task["plan"] = task["plan"][:task["current_step"]]
+            task["total_steps"] = task["current_step"]
+            self._persist_locked(task)
+            self.repo.append_event(task_id, "checkpoint.recovery_requested", {"next_step": task["current_step"]})
+            self._start_worker_locked(task_id, resume=False)
+            return task
+
     def stop_task(self, task_id: str, expected_version: int | None = None) -> dict[str, Any]:
         with self._lock:
             task = self._require_task_locked(task_id)
             self._check_version(task, expected_version)
+            if task.get("can_recover"):
+                self._invalidate_recovery_locked("stop")
+                return self._require_task_locked(task_id)
             if task["status"] in {s.value for s in TERMINAL_STATUSES}:
                 return task
             session = self._sessions.get(task_id)
@@ -681,15 +729,12 @@ class ControlPlane:
         """
 
         with self._lock:
-            tasks = [
-                task
-                for task in self.repo.list_tasks(limit=200)
-                if task["status"] not in {s.value for s in TERMINAL_STATUSES}
-            ]
+            tasks = self.repo.unfinished_tasks()
             for task in tasks:
                 session = self._sessions.get(task["id"])
                 if session is not None:
                     session.stop()
+            self._invalidate_recovery_locked("emergency_stop")
             stopped_ids: list[str] = []
             for task in tasks:
                 self._stop_task_locked(
@@ -891,7 +936,7 @@ class ControlPlane:
 
     def _sweep_expired_locked(self) -> None:
         now = utc_now()
-        for task in self.repo.list_tasks(limit=200):
+        for task in self.repo.unfinished_tasks():
             if task["status"] != TaskStatus.WAITING_APPROVAL.value:
                 continue
             pending = task.get("pending_approval") or {}
@@ -1035,17 +1080,20 @@ class ControlPlane:
                     "task.planning",
                     {"provider_id": task["provider_id"], "driver_id": task["driver_id"]},
                 )
-            elif task["status"] != TaskStatus.RUNNING.value:
+            elif task["status"] not in (TaskStatus.RUNNING.value, TaskStatus.PAUSED.value):
                 return
+            if task["provider_revision"] != self._provider_revision[task["provider_id"]]:
+                raise AppError("PROVIDER_CHANGED", "模型配置已更改，请重新发起任务。")
             provider = self._provider_locked(task["provider_id"])
 
         if not resume:
             ready = self._plan(task_id, session, provider)
             if not ready:
                 return
-        self._execute(task_id, session)
+        self._execute(task_id, session, provider)
 
-    def _plan(self, task_id: str, session: _TaskSession, provider: ModelProvider) -> bool:
+    def _plan(self, task_id: str, session: _TaskSession, provider: ModelProvider,
+              observation: Observation | None = None) -> bool:
         self._checkpoint(task_id, session)
         with self._lock:
             task = self.repo.get_task(task_id)
@@ -1054,27 +1102,53 @@ class ControlPlane:
             goal = task["goal"]
             mode = ExecutionMode(task["mode"])
 
-        # Observing a real driver may replace its target window and UIA snapshot.
-        if session.driver is self.driver and not isinstance(self.driver, SandboxDriver):
-            self._last_shared_task = task_id
-        observation = session.driver.observe(goal)
+            offset = task["current_step"]
+            completed = task["plan"][:offset]
+            if session.driver is self.driver:
+                if offset and self._last_shared_task != task_id:
+                    raise AppError("CHECKPOINT_CHANGED", "另一任务已使用此驱动。")
+                if self._recovery_id and self._recovery_id != task_id:
+                    self._invalidate_recovery_locked("driver_in_use")
+                if not isinstance(self.driver, SandboxDriver) or mode == ExecutionMode.ACT:
+                    self._last_shared_task = task_id
+        if observation is None:
+            observation = session.driver.observe(goal)
+            if offset and checkpoints.frame_digest(observation) != task["checkpoint"]["frame_digest"]:
+                raise AppError("CHECKPOINT_CHANGED", "窗口、控件或应用状态与检查点不一致，未恢复执行。")
+        session.driver.bind_plan(observation)
         injection_flags = scan_untrusted_text(observation.untrusted_content)
         with self._lock:
+            if session.stop_event.is_set():
+                raise _Stopped
+            if task["provider_revision"] != self._provider_revision[task["provider_id"]]:
+                raise AppError("PROVIDER_CHANGED", "模型配置已更改，请重新发起任务。")
             self.repo.append_event(
                 task_id,
                 "observation.captured",
                 {
                     "driver_id": observation.driver_id,
                     "app": observation.app,
-                    "summary": observation.summary,
+                    "step_seq": offset,
+                    "summary": observation.summary if not offset else "已检查后续规划所用的目标状态。",
                     "element_count": len(observation.elements),
                     "injection_flags": injection_flags,
                 },
             )
 
         self._checkpoint(task_id, session)
-        plan = provider.plan(goal, observation)
+        try:
+            plan = provider.plan(goal, checkpoints.with_progress(observation, completed))
+        except AppError as exc:
+            if offset and exc.code in {"PROVIDER_TIMEOUT", "PROVIDER_RATE_LIMITED", "PROVIDER_UNAVAILABLE",
+                                      "PROVIDER_UNREACHABLE"}:
+                with self._lock:
+                    task = self._require_task_locked(task_id)
+                    self._offer_recovery(task, session)
+                    self._fail_task_locked(task, exc.code, exc.message)
+                return False
+            raise
         self._checkpoint(task_id, session)
+        checkpoints.validate_segment(plan, completed, observation.app)
 
         with self._lock:
             task = self.repo.get_task(task_id)
@@ -1082,13 +1156,16 @@ class ControlPlane:
                 raise _Stopped
             plan_steps: list[dict[str, Any]] = []
             decisions: list[PolicyDecision] = []
-            for index, item in enumerate(plan.steps):
+            if task["provider_revision"] != self._provider_revision[task["provider_id"]]:
+                raise AppError("PROVIDER_CHANGED", "规划期间模型配置已更改。")
+            for index, item in enumerate(plan.steps, start=offset):
                 action = item.action.normalized()
-                decision = self.policy.evaluate(action, mode)
+                decision = self.policy.evaluate(action, mode, target=session.driver.target_context(action))
                 decisions.append(decision)
                 plan_steps.append(
                     {
                         "index": index,
+                        "source_app": observation.app,
                         "title": item.title,
                         "action": action.to_dict(),
                         "action_summary": action.describe(),
@@ -1106,14 +1183,17 @@ class ControlPlane:
                 )
             task["summary"] = plan.summary
             task["plan_summary"] = plan.summary
-            task["plan"] = plan_steps
-            task["total_steps"] = len(plan_steps)
-            task["current_step"] = 0
+            task["plan"] = completed + plan_steps
+            task["total_steps"] = len(task["plan"])
+            task["segment_app"] = observation.app
+            task["replan"] = plan.replan
             self._persist_locked(task)
             self.repo.append_event(
                 task_id,
-                "plan.created",
+                "plan.replanned" if offset else "plan.created",
                 {
+                    "from_step": offset,
+                    "replan": plan.replan,
                     "summary": plan.summary,
                     "step_count": len(plan_steps),
                     "steps": [
@@ -1207,13 +1287,22 @@ class ControlPlane:
                 return False
         return True
 
-    def _execute(self, task_id: str, session: _TaskSession) -> None:
+    def _offer_recovery(self, task: dict, session: _TaskSession) -> None:
+        cp = task.get("checkpoint")
+        if (task["status"] not in TERMINAL_STATUSES and not session.stop_event.is_set()
+                and session.driver is self.driver and not task["recovery_count"] and cp and cp["verified"]
+                and cp["next_step"] == task["current_step"] < MAX_PLAN_STEPS
+                and not any(step.get("approval") for step in task["plan"])):
+            task["can_recover"] = True
+            self._recovery_id = task["id"]
+
+    def _execute(self, task_id: str, session: _TaskSession, provider: ModelProvider) -> None:
         self._checkpoint(task_id, session)
         with self._lock:
             task = self.repo.get_task(task_id)
             if task is None or task["status"] in {s.value for s in TERMINAL_STATUSES}:
                 raise _Stopped
-            if task["status"] != TaskStatus.RUNNING.value:
+            if task["status"] not in (TaskStatus.RUNNING.value, TaskStatus.PAUSED.value):
                 task["status"] = TaskStatus.RUNNING.value
                 self._persist_locked(task)
                 self.repo.append_event(
@@ -1228,6 +1317,8 @@ class ControlPlane:
                 task = self.repo.get_task(task_id)
                 if task is None or task["status"] in {s.value for s in TERMINAL_STATUSES}:
                     raise _Stopped
+                if task["status"] == TaskStatus.PAUSED.value:
+                    continue
                 plan = task.get("plan", [])
                 index = int(task.get("current_step", 0))
                 if index >= len(plan):
@@ -1240,7 +1331,7 @@ class ControlPlane:
                     self._fail_task_locked(task, "ACTION_INTEGRITY_ERROR", "计划中的动作无法通过重新校验。", step_seq=index)
                     return
                 mode = ExecutionMode(task["mode"])
-                decision = self.policy.evaluate(action, mode)
+                decision = self.policy.evaluate(action, mode, target=session.driver.target_context(action))
                 expected_hash = action_hash(task_id, index, action)
                 step["risk"] = decision.risk.value
                 step["decision"] = decision.decision.value
@@ -1321,6 +1412,29 @@ class ControlPlane:
                 self._last_shared_task = task_id
             result = session.driver.execute(action, session.stop_event)
 
+            # This is outside _lock: UIA can take seconds. A successful dispatch
+            # and a failed postcondition are different facts in the audit trail.
+            frame = None
+            post_error = None
+            if result.executed and not session.stop_event.is_set():
+                try:
+                    frame = session.driver.observe_after(action, task["goal"], session.stop_event)
+                    checkpoints.verify_observed_target(frame, action, task["segment_app"])
+                    if action.type == ActionType.OPEN_APP and frame.driver_id == "windows-input":
+                        result = ActionResult(True, True, "已复核新进程、前台窗口和 UIA 窗口身份。")
+                except AppError as exc:
+                    post_error = exc
+                except Exception:
+                    post_error = AppError("OBSERVATION_FAILED", "动作后无法确认目标状态。")
+            elif result.executed:
+                post_error = AppError("STOPPED", "停止后不再复核该动作。")
+
+            # Preserve the driver's dispatch contract. The audit combines
+            # dispatch and observation without inventing a driver failure.
+            error_code = post_error.code if post_error else result.error_code
+            verified = result.verified and post_error is None
+            summary = f"动作已送达，后续复核失败：{post_error.message}" if post_error else result.summary
+
             with self._lock:
                 task = self.repo.get_task(task_id)
                 if task is None:
@@ -1330,11 +1444,19 @@ class ControlPlane:
                 semantic = session.driver.capabilities().verification == "semantic"
                 step["executed_at"] = isoformat()
                 step["verification"] = (
-                    VerificationStatus.VERIFIED.value if result.verified else VerificationStatus.UNVERIFIED.value
+                    VerificationStatus.VERIFIED.value if verified else VerificationStatus.UNVERIFIED.value
                 )
                 if result.executed:
                     step["state"] = StepState.DONE.value
-                    step["result_summary"] = result.summary
+                    step["result_summary"] = summary
+                    step["error_code"] = error_code
+                    task["current_step"] = index + 1
+                    self.repo.append_event(
+                        task_id, "observation.failed" if post_error or frame is None else "observation.checked",
+                        {"step_seq": index, "error_code": error_code,
+                         "element_count": len(frame.elements) if frame else 0,
+                         "injection_flags": scan_untrusted_text(frame.untrusted_content) if frame else []},
+                    )
                 else:
                     step["state"] = StepState.FAILED.value
                     step["error_code"] = result.error_code or "ACTION_NOT_EXECUTED"
@@ -1345,9 +1467,9 @@ class ControlPlane:
                     {
                         "step_seq": index,
                         "executed": result.executed,
-                        "verified": result.verified,
-                        "summary": result.summary,
-                        "error_code": result.error_code,
+                        "verified": verified,
+                        "summary": summary,
+                        "error_code": error_code,
                         "approval_used": approval_used,
                     },
                 )
@@ -1357,12 +1479,19 @@ class ControlPlane:
                     self._persist_locked(task)
                     return
                 if not result.executed:
+                    if (result.error_code == "OBSERVATION_TIMEOUT" and session.driver.capabilities().id == "windows-input"
+                            and action.type in (ActionType.CLICK_ELEMENT, ActionType.TYPE_TEXT)):
+                        self._offer_recovery(task, session)
+                    outcome = "未执行" if result.error_code == "OBSERVATION_TIMEOUT" else "未完成"
                     self._fail_task_locked(
                         task,
                         result.error_code or "ACTION_NOT_EXECUTED",
-                        f"第 {index + 1} 步未执行：{result.summary}",
+                        f"第 {index + 1} 步{outcome}：{result.summary}",
                         step_seq=index,
                     )
+                    return
+                if post_error or frame is None:
+                    self._fail_task_locked(task, error_code or "OBSERVATION_FAILED", summary)
                     return
                 if semantic and not result.verified:
                     self._fail_task_locked(
@@ -1372,11 +1501,23 @@ class ControlPlane:
                         step_seq=index,
                     )
                     return
-                task["current_step"] = index + 1
+                task["segment_app"] = frame.app
+                task["checkpoint"] = checkpoints.capture(task, frame)
                 self._persist_locked(task)
+                self.repo.append_event(task_id, "checkpoint.saved", task["checkpoint"])
+                more = index + 1 < len(plan)
+                replan = (action.type == ActionType.OPEN_APP and more) or (not more and task["replan"])
+                if replan and not task["checkpoint"]["verified"]:
+                    self._fail_task_locked(task, "REPLAN_UNVERIFIED", "已执行步骤尚未验证，拒绝自动重规划。")
+                    return
+                if replan and task["current_step"] >= MAX_PLAN_STEPS:
+                    self._fail_task_locked(task, "STEP_BUDGET_EXCEEDED", "任务已达到总步数上限。")
+                    return
 
             if session.stop_event.is_set():
                 raise _Stopped
+            if replan and not self._plan(task_id, session, provider, frame):
+                return
 
     def _request_approval_locked(
         self,
@@ -1437,11 +1578,11 @@ class ControlPlane:
         )
         if verifiable and all_verified:
             task["verification"] = VerificationStatus.VERIFIED.value
-            task["result_summary"] = task.get("summary") or f"已完成并验证 {len(done_steps)} 个动作。"
+            task["result_summary"] = f"已完成并验证 {len(done_steps)} 个动作。"
         else:
             task["verification"] = VerificationStatus.UNVERIFIED.value
             task["result_summary"] = (
-                (task.get("summary") or f"已执行 {len(done_steps)} 个动作。")
+                f"已执行 {len(done_steps)} 个动作。"
                 + " 注意：存在未经状态验证的动作，不视为已验证完成。"
             )
         task["status"] = TaskStatus.COMPLETED.value

@@ -2,6 +2,13 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，并使用 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased] — 步骤间复核与显式恢复
+
+- 执行后重新观察，区分动作已派发、身份复核和效果验证。切换应用或按段请求后续计划时重新校验剩余步骤，整个任务最多 8 步。
+- 新增检查点、时间线和本地控制台的恢复与放弃操作。仅允许从已验证且未经过审批的前缀显式重规划一次。停止、紧急停止和重启撤销资格。
+- 沙盒新增便签保存后切到消息并逐次审批的示例。Windows 需额外逐个授权系统应用启动，前台窗口与新进程匹配才继续。真实应用跨窗口尚待验收。
+- 正时长等待验证耗时。点击、按键、滚动仍不验证业务效果。默认驱动、网络监听和手机独立沙盒边界不变。详见 [ADR 0010](docs/adr/0010-step-observation-and-recovery.md)。
+
 ## [0.3.0-alpha.6] - 2026-12-27
 
 预发布版本（Python 包版本 `0.3.0a6`）。新增 **Windows 全局紧急停止热键**：`handrail serve` 在 Windows 上默认注册 `Ctrl+Alt+Shift+Escape`（`--stop-hotkey` 可改、`off` 关闭），基于 `RegisterHotKey` + 独立监听线程（不装键盘钩子、不建窗口、不请求管理员）；按下立即停止**所有**活跃任务（含排队、等待审批与暂停中的任务），只停不启。这是 v0.3 路线图“紧急停止与系统级快捷键的单独设计评审”的交付，评审记录见 [ADR 0009](docs/adr/0009-emergency-stop-hotkey.md)。默认驱动仍是确定性沙盒，受控输入仍需 `--driver windows-input` 显式启用。

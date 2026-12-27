@@ -15,6 +15,7 @@ from .drivers.base import DesktopDriver
 from .drivers.sandbox import SandboxDriver
 from .drivers.windows_probe import WindowsProbeDriver, probe_supported
 from .drivers.windows_input_driver import WindowsInputDriver, input_supported
+from .drivers.windows_input import SYSTEM_APPS
 from .drivers.windows_uia_driver import WindowsUiaObserverDriver, uia_supported
 from .hotkey import (
     DEFAULT_HOTKEY,
@@ -52,9 +53,11 @@ def default_web_dir() -> Path:
     return PROJECT_ROOT / "apps" / "console" / "dist"
 
 
-def build_driver(name: str) -> DesktopDriver:
+def build_driver(name: str, allowed_apps: tuple[str, ...] = ()) -> DesktopDriver:
     """Resolve an explicit driver name; never silently falls back."""
 
+    if allowed_apps and name != "windows-input":
+        raise ValueError("--allow-app 仅适用于显式启用的 windows-input。")
     if name == "sandbox":
         return SandboxDriver()
     if name == "windows-probe":
@@ -68,7 +71,7 @@ def build_driver(name: str) -> DesktopDriver:
     if name == "windows-input":
         if not input_supported():
             raise ValueError("windows-input 驱动仅在 Windows 上可用。")
-        return WindowsInputDriver()
+        return WindowsInputDriver(allowed_apps=allowed_apps)
     raise ValueError(f"未知驱动：{name}")
 
 
@@ -94,6 +97,8 @@ def _build_parser() -> argparse.ArgumentParser:
     mobile.add_argument("--mobile-cert", type=Path, help="PEM 证书链")
     mobile.add_argument("--mobile-key", type=Path, help="PEM 私钥")
     serve.add_argument("--approval-ttl", type=int, default=120, help="审批有效期（秒，30–600）")
+    serve.add_argument("--allow-app", action="append", choices=tuple(SYSTEM_APPS), default=[],
+                       help="仅 windows-input：授权启动指定系统应用，可重复指定。默认不允许启动任何应用。")
     serve.add_argument(
         "--driver",
         choices=("sandbox", "windows-probe", "windows-uia", "windows-input"),
@@ -137,7 +142,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         print(f"错误：{exc.message}", file=sys.stderr)
         return 2
     try:
-        driver = build_driver(args.driver)
+        driver = build_driver(args.driver, tuple(args.allow_app))
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2

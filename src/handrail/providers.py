@@ -305,7 +305,10 @@ def validate_plan(raw: Any) -> Plan:
                 status=502,
             ) from exc
         steps.append(PlanStep(title=title.strip(), action=action.normalized()))
-    return Plan(summary=summary.strip(), steps=tuple(steps))
+    replan = raw.get("replan", False)
+    if not isinstance(replan, bool):
+        raise ProviderError("PROVIDER_INVALID_PLAN", "replan 必须为布尔值。", status=502)
+    return Plan(summary=summary.strip(), steps=tuple(steps), replan=replan)
 
 
 class _BlockRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -382,6 +385,38 @@ class DemoProvider(ModelProvider):
 
     def plan(self, goal: str, observation: Observation) -> Plan:
         compact = " ".join(goal.strip().split())
+        progress = (observation.state or {}).get("progress", {})
+        offset = len(progress.get("completed", []))
+        if observation.driver_id == "windows-input":
+            match = re.fullmatch(r"打开记事本[，, ]*(?:并)?输入[：:]?[“「]([^”」\r\n\t]{1,2000})[”」]", goal.strip())
+            if match and "notepad" in (observation.state or {}).get("available_apps", []):
+                if not offset:
+                    return Plan("启动获准的记事本，再观察新窗口。", (
+                        PlanStep("打开记事本", Action.from_dict({"type": "open_app", "app": "notepad"})),
+                    ), replan=True)
+                fields = [e for e in observation.elements if e.get("role") in {"edit", "document"}
+                          and not e.get("is_password") and e.get("enabled", True) and not e.get("offscreen")]
+                if observation.app.lower() != "notepad.exe" or len(fields) != 1 or (observation.state or {}).get("truncated"):
+                    raise ProviderError("ELEMENT_AMBIGUOUS", "记事本窗口没有唯一可确认的编辑区。", status=409)
+                return Plan("在新窗口的唯一编辑区输入。", (
+                    PlanStep("输入文本", Action.from_dict({"type": "type_text", "element_id": fields[0]["id"],
+                                                          "text": match.group(1)})),
+                ))
+
+        # Only split the explicit demo workflow, never arbitrary message bodies.
+        parts = re.fullmatch(r"(在便签写入“[^”]+”并保存草稿)，然后(给团队发送消息：.+)", compact)
+        if parts and observation.driver_id == "sandbox":
+            note, message = (self._demo_plan(part) for part in parts.groups())
+            plan = Plan("保存便签后打开消息，发送前等待审批。", note.steps + message.steps)
+        else:
+            plan = self._demo_plan(compact)
+        remaining = plan.steps[offset:]
+        if offset and remaining and remaining[0].action.element_id:
+            if not any(e["id"] == remaining[0].action.element_id for e in observation.elements):
+                raise ProviderError("ELEMENT_NOT_FOUND", "新窗口中未找到演示计划的目标控件。", status=409)
+        return Plan(plan.summary, remaining)
+
+    def _demo_plan(self, compact: str) -> Plan:
         lower = compact.lower()
 
         if any(token in lower for token in ("便签", "草稿", "note", "draft")):

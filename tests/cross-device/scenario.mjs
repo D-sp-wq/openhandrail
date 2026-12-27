@@ -43,7 +43,7 @@ assert.equal((await io.post(signed.url, signed.body + " ", signed.headers)).stat
 assert.equal((await io.post(signed.url, signed.body, signed.headers)).status, 409);
 assert.equal((await io.post(code.origin + "/api/v1/providers", signed.body, signed.headers)).status, 403);
 const key = io.random(16);
-const goal = "给团队发送消息：跨设备测试";
+const goal = "在便签写入“跨设备测试”并保存草稿，然后给团队发送消息：跨设备测试";
 const { task } = await client.submit(goal, "act", key);
 assert.equal((await client.submit(goal, "act", key)).task.id, task.id);
 async function until(id, status) {
@@ -56,11 +56,12 @@ async function until(id, status) {
 }
 const pending = await until(task.id, "waiting_approval");
 assert.ok(pending.task.pending_approval.action_hash);
+assert.equal(pending.task.pending_approval.step_seq, 5);
 await client.command("approve_once", pending.task);
 const done = await until(task.id, "completed");
 assert.equal(done.task.verification, "verified");
 assert.equal((await client.detail(task.id, done.next_cursor)).events.length, 0);
-const other = await client.submit(goal, "act", io.random(16));
+const other = await client.submit("给团队发送消息：跨设备测试", "act", io.random(16));
 const waiting = await until(other.task.id, "waiting_approval");
 assert.equal((await client.command("stop", waiting.task)).task.status, "stopped");
 await admin("revoke", { id: device.id });

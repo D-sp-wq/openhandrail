@@ -1,4 +1,4 @@
-# 架构（v0.3.0-alpha.6）
+# 架构（v0.3.0-alpha.6 与未发布增量）
 
 本文描述**当前仓库中实际存在**的 v0.3 Alpha 预览架构，而不是最终产品蓝图。默认驱动仍是确定性沙盒；Windows 受控输入为默认关闭的预览；Windows 全局紧急停止热键默认开启（只停不启）。Tauri 桌面壳、截图感知、实时语音和插件生态属于后续里程碑，见 [roadmap.md](roadmap.md)。
 
@@ -20,7 +20,8 @@ src/handrail/
 ├─ safety.py            确定性策略引擎、硬性禁止规则、提示词封装与注入扫描
 ├─ providers.py         Provider 目录、能力声明、5 类适配器与演示 Provider、加固 HTTP 传输
 ├─ vault.py             CredentialVault 端口、WindowsCredentialVault、SessionVault（回退）
-├─ runtime.py           ControlPlane：Provider 配置、任务线程、审批、暂停/继续/停止、验证与恢复
+├─ runtime.py           ControlPlane：任务线程、规划、审批、暂停/继续/停止与显式恢复
+├─ checkpoints.py       观察和前缀摘要、后续计划预算与重复动作检查
 ├─ storage.py           SQLite Repository：任务、步骤、事件、导出
 ├─ server.py            回环 HTTP API、Host/Origin 校验、安全响应头、静态控制台
 ├─ cli.py               `handrail serve` / `handrail doctor`
@@ -32,7 +33,7 @@ src/handrail/
    ├─ windows_uia.py    Windows UIA 只读观察器（ctypes 直调 UIAutomationCore，仅读控件树；单次观察 3 秒超时）
    ├─ windows_uia_driver.py  `windows-uia` 只读驱动适配器（actions=()，execute 拒绝）
    ├─ windows_input.py  Windows SendInput 原语与纯函数（元素身份/指纹解析、边界/前台/编码/可用性校验）
-   └─ windows_input_driver.py  `windows-input` 受控输入预览驱动（显式启用；type_text 只读 ValuePattern 读回校验，其余无状态验证）
+   └─ windows_input_driver.py  `windows-input` 受控输入预览驱动（显式启用；type_text 只读 ValuePattern 读回校验，按需授权启动、焦点检查和等待计时）
 apps/console/           React 19 + TypeScript + Tailwind CSS 4 + Vite 控制台
 tests/                  Python 标准库 unittest 测试（策略、Provider、运行时、存储、服务端、探针、UIA 观察、受控输入）；可用 pytest 运行
 docs/                   架构、安全模型、路线图、ADR 与截图
@@ -53,25 +54,33 @@ flowchart LR
     CP -->|"逐次审批事件"| UI
     UI -->|"decision + step_seq + action_hash"| CP
     CP -->|"execute(action, stop_event)"| DRV
+    DRV -->|"observe_after / 目标身份与验证结果"| CP
+    CP -->|"已验证前缀 + 新观察 + 剩余预算"| PRV
     CP -->|"任务 / 步骤 / 事件"| DB["SQLite Repository"]
     CP -->|"显式记住密钥（仅持久后端）"| VAULT["CredentialVault\n(Windows Credential Manager / SessionVault)"]
 ```
 
 任务工作线程由 `ControlPlane` 管理，共享驱动同一时间只执行一个任务（`_exec_lock`）；活跃任务上限为 16。线程在步骤边界检查停止/暂停请求与审批状态，驱动 `execute` 也接收 `cancel_event`。另有一个独立的热键监听线程（`hotkey.py`）：Windows 上 `handrail serve` 默认注册 `Ctrl+Alt+Shift+Escape`，收到 `WM_HOTKEY` 后调用 `ControlPlane.emergency_stop()`，先给所有活跃会话 `stop_event.set()` 再落库停止任务（只停不启，见 [ADR 0009](adr/0009-emergency-stop-hotkey.md)）。
 
+## 步骤间观察与规划
+
+每个已派发动作后重新观察，包括最后一步。`bind_plan` 固定当前段的窗口和元素快照，普通观察不重置旧编号。动作后身份校验失败时保留 `action.completed` 的送达事实，写入 `observation.failed`，步骤 `done + unverified`，任务失败，不更新检查点。复核通过后记录 `observation.checked` 和 `checkpoint.saved`。
+
+`open_app` 后还有动作，或段尾指定 `replan=true` 时，运行时保留已执行前缀，丢弃原后缀。仅当前缀全部验证通过，才把新观察和 `state.progress.completed / remaining_steps` 发给 Provider。新段重新做全段策略预检，索引从 `current_step` 开始，写入 `plan.replanned`。8 步预算包含之前的段。首次计划与后续计划都受服务端硬拦截。演练和指导只预览首段。
+
 ## 任务状态与审批
 
-- 状态值：`queued` → `planning` → `running` ↔ `paused`，可能进入 `waiting_approval`，终态为 `completed` / `failed` / `stopped`。
+- 状态值：`queued → planning → running ↔ paused`，可能进入 `waiting_approval`，以 `completed` / `failed` / `stopped` 结束。仅 `failed + can_recover=true` 有一次显式重入 `queued → planning` 的机会。
 - 执行模式：
   - `act`：策略通过或完成一次性审批后调用驱动执行。
   - `dry_run`：生成计划与风险标注，不执行动作，以 `completed` + `verification=dry_run` 结束。
   - `guide`：输出逐步操作指导，不执行动作，以 `completed` + `verification=guide_only` 结束。
 - 审批绑定：待审批记录包含 `task_id`、`step_seq`、规范化动作哈希 `action_hash(task_id, step_seq, action)`、过期时间。`resolve_approval` 只接受当前待审批步骤的哈希；过期后清除待审批并停止推进。批准只可消费一次；执行前重新解析动作、重新运行策略并核对哈希。
-- 停止与暂停：`pause` 在步骤边界生效，`resume` 仅在执行线程仍存在时允许；`stop` 立即持久化终态、清空待审批、标记未执行步骤；运行中的等待动作通过 `stop_event` 中断。`emergency_stop()` 是同一停止路径的全局版本：先给全部非终态任务会话 `stop_event.set()`，再写 `stopped`、清待审批、把待审批/已批准步骤退回 `pending`，并写 `task.stopped {by:"emergency_hotkey"}`；没有活跃任务时为空操作，也不是闩锁。
-- 乐观并发：控制与审批接口支持可选 `expected_version`，版本不匹配返回冲突。
+- 停止与暂停：`pause` 在步骤边界生效，`resume` 仅在执行线程仍存在时允许；`stop` 立即持久化终态、清空待审批、标记未执行步骤；运行中的等待动作通过 `stop_event` 中断。`emergency_stop()` 是同一停止路径的全局版本：先给全部非终态任务会话 `stop_event.set()`，再写 `stopped`、清待审批、把待审批/已批准步骤退回 `pending`，并写 `task.stopped {by:"emergency_hotkey"}`；同时撤销可恢复失败的资格，不阻止用户之后新建任务。
+- 乐观并发与恢复：一般控制支持可选 `expected_version`。`recover` 必须提供当前版本，检查前缀摘要、配置版本与共享驱动归属，重新观察后严格比较帧摘要。只重规划尚未执行的部分。只有无审批、已验证的本地执行任务遇到限定的瞬时失败才可能恢复，状态表和错误码见 [ADR 0010](adr/0010-step-observation-and-recovery.md)。
 - 重启恢复：`ControlPlane` 启动时把未处于终态的历史任务标为 `failed`（`INTERRUPTED_BY_RESTART`），不自动重放任何动作。
 
-步骤结果只有在驱动返回 `executed=True` 且 `verified=True` 时标记 `done + verified`；沙盒驱动的语义校验失败会使任务安全失败（`STEP_VERIFICATION_FAILED`）。任务级 `verified` 的规则随驱动能力声明：`semantic`（沙盒）要求全部步骤验证通过且未验证步骤直接失败；`value_pattern`（`windows-input`）仅当所有已完成步骤都是 `verified` 时把任务记为 `verified`，否则保持 `unverified` 并附加“不视为已验证完成”；`none` 恒为 `unverified`。审批拒绝、策略禁止、模型不可用或动作执行失败都会得到明确的错误码与事件。
+步骤结果只有在派发、动作后复核与对应验证均通过时标记 `done + verified`；沙盒驱动的语义校验失败会使任务安全失败（`STEP_VERIFICATION_FAILED`）。任务级 `verified` 的规则随驱动能力声明：`semantic`（沙盒）要求全部步骤验证通过且未验证步骤直接失败；`value_pattern`（`windows-input`）仅当所有已完成步骤都是 `verified` 时把任务记为 `verified`，否则保持 `unverified` 并附加“不视为已验证完成”；`none` 恒为 `unverified`。审批拒绝、策略禁止、模型不可用或动作执行失败都会得到明确的错误码与事件。
 
 当驱动 `execute` 或 Provider 抛出 `AppError`（例如只读驱动的 `DRIVER_READ_ONLY`）时，`_fail_if_active` 会把正在运行的步骤一并标记为 `failed` 并记录错误码，避免出现“任务已失败但步骤仍是 `running`”的审计不一致。
 
@@ -82,11 +91,11 @@ flowchart LR
 | `sandbox` | 跨平台 | 否 | 活动应用、元素树、状态快照 | 6 类白名单动作 | 语义状态校验 |
 | `windows-probe` | Windows | 否 | 屏幕尺寸、前台窗口标题/矩形/PID | 无（`execute` 直接拒绝） | 无 |
 | `windows-uia`（preview） | Windows | 否 | 前台窗口 UIA 控件树：角色、名称、AutomationId、边界、密码标记、`enabled`/`offscreen`（默认深度 10 / 最多 80 控件；密码名称脱敏；单次观察 3 秒超时 → `UIA_TIMEOUT`/503） | 无（`actions=()`，`execute` 抛 `DRIVER_READ_ONLY`） | 无（`verification="none"`） |
-| `windows-input`（preview，默认关闭） | Windows | 是（显式 `--driver windows-input`） | 同 `windows-uia` 的只读 UIA 观察（含 `enabled`/`offscreen` 与 3 秒超时） | `click_element`、`type_text`、`press_key`、`scroll`、`wait`（无 `open_app`；拒绝 `enabled=false`/`offscreen=true` 的控件） | `type_text`：只读 `ValuePattern` 文本读回一致时 `verified=True`（`verification="value_pattern"`）；其余动作恒 `unverified` |
+| `windows-input`（preview，默认关闭） | Windows | 是（显式 `--driver windows-input`） | 前台窗口 UIA 观察，3 秒单次超时 | 点击、文本、按键、滚动、等待，另可逐个授权 `open_app` | `value_pattern`。文本验证追加一致，启动验证新窗口归属，正时长等待验证耗时，其余未验证 |
 
 驱动由 `handrail serve --driver sandbox|windows-probe|windows-uia|windows-input` 显式选择（默认 `sandbox`）。`windows-uia` 通过标准库 `ctypes` 直调 `UIAutomationCore` 的 Control View TreeWalker，只读取属性与只读标识（`ControlType`/`Name`/`AutomationId`/`RuntimeId`（`GetRuntimeId`，点分字符串 ≤64 字符）/`BoundingRectangle`/`IsPassword`/`IsEnabled`/`IsOffscreen`），不调用任何 UIA 写入/动作方法、不截图、不注入输入；单次观察在守护线程执行并默认 3 秒超时（`run_with_timeout`，超时抛 `UIA_TIMEOUT`，驱动映射为 HTTP 503），不可用（非 Windows）时 CLI 直接报错退出。`/api/v1/system` 的 `uia_observer` 字段报告 `supported` / `enabled` / `real_desktop_input` / `status`（当前驱动为 `windows-uia` 或 `windows-input` 时 `enabled=true`）。详见 [ADR 0007](adr/0007-windows-uia-read-only-observer.md)。
 
-`windows-input`（[ADR 0008](adr/0008-windows-controlled-input-preview.md)）在 `windows-uia` 的只读观察之上，用标准库 `ctypes` 调 `SendInput` 注入白名单动作。每个原子输入事件之前：检查停止事件 → 重新读取前台窗口（`hwnd`/`pid` 一致且未最小化）→ 点击/输入前重新观察 UIA（3 秒超时，超时 → `OBSERVATION_TIMEOUT`，零输入）并解析 `uia-<n>`：同一控件的身份优先比较 UIA RuntimeId（控件改名仍可定位；runtime id 变化视为重建并拒绝），任一方缺失时回退到 `(role, name, automation_id)` 指纹，多匹配即 `ELEMENT_AMBIGUOUS`；`offscreen=true` → `ELEMENT_OFFSCREEN`、`enabled=false` → `ELEMENT_DISABLED` → 移动指针后回读坐标（偏差 >1px 放弃点击）。`type_text` 仅接受 `edit`/`document` 控件且拒绝密码字段（`PASSWORD_FIELD_BLOCKED`），先用一次经校验的点击聚焦再逐 UTF-16 单元发送；发送前后各读一次**当前焦点控件**的只读 `ValuePattern` 文本（`read_focused_value`：指纹必须与目标一致、`is_password=false`、≤4000 字符、3 秒超时；从不 `SetValue`），`before + text == after` 时该步 `verified=True`，否则保持 `verified=False`（`mismatch` / `unavailable` 在摘要中区分），读回文本不进入摘要或事件。只有 `type_text` 使用读回；无其他 UIA 写入/动作方法、无截图、无剪贴板、无 `open_app`（全局紧急停止热键是独立监听，见下段）。任务仅在全部已完成步骤都 `verified` 时记为 `completed + verification=verified`，否则 `unverified`。`/api/v1/system` 的 `input_control` 字段报告 `supported` / `enabled` / `real_desktop_input` / `status` / `actions`，并在驱动为 `windows-input` 时给出 `result_contract`（每个对外动作声明的稳定错误码集合，来自 `windows_input_driver.ACTION_RESULT_CONTRACT`；`OBSERVATION_TIMEOUT` 只属于会在动作前重新观察的 `click_element` / `type_text`），`handrail doctor` 同样输出该状态。
+`windows-input`（[ADR 0008](adr/0008-windows-controlled-input-preview.md)）在 `windows-uia` 的只读观察之上，用标准库 `ctypes` 调 `SendInput` 注入白名单动作。每个原子输入事件之前：检查停止事件 → 重新读取前台窗口（`hwnd`/`pid` 一致且未最小化）→ 点击/输入前重新观察 UIA（3 秒超时，超时 → `OBSERVATION_TIMEOUT`，零输入）并解析 `uia-<n>`：同一控件的身份优先比较 UIA RuntimeId（控件改名仍可定位；runtime id 变化视为重建并拒绝），任一方缺失时回退到 `(role, name, automation_id)` 指纹，多匹配即 `ELEMENT_AMBIGUOUS`；`offscreen=true` → `ELEMENT_OFFSCREEN`、`enabled=false` → `ELEMENT_DISABLED` → 移动指针后回读坐标（偏差 >1px 放弃点击）。`type_text` 仅接受 `edit`/`document` 控件且拒绝密码字段（`PASSWORD_FIELD_BLOCKED`），先用一次经校验的点击聚焦再逐 UTF-16 单元发送；发送前后各读一次**当前焦点控件**的只读 `ValuePattern` 文本（`read_focused_value`：指纹必须与目标一致、`is_password=false`、≤4000 字符、3 秒超时；从不 `SetValue`），`before + text == after` 时该步 `verified=True`，否则保持 `verified=False`（`mismatch` / `unavailable` 在摘要中区分），读回文本不进入摘要或事件。只有 `type_text` 使用读回；无其他 UIA 写入/动作方法、无截图、无剪贴板。`--allow-app` 可另行授权 `notepad` 或 `mspaint`，校验启动子进程和新前台窗口（全局紧急停止热键是独立监听，见下段）。任务仅在全部已完成步骤都 `verified` 时记为 `completed + verification=verified`，否则 `unverified`。`/api/v1/system` 的 `input_control` 字段报告 `supported` / `enabled` / `real_desktop_input` / `status` / `actions` / `allowed_apps`，并在驱动为 `windows-input` 时给出 `result_contract`（每个对外动作声明的稳定错误码集合，来自 `windows_input_driver.ACTION_RESULT_CONTRACT` 与按需启用的 `LAUNCH_CODES`；`OBSERVATION_TIMEOUT` 只属于会在动作前重新观察的 `click_element` / `type_text`）。单独的动作后复核对所有动作都可能报告超时。
 
 沙盒模拟应用：`calculator`（整数四则运算）、`notes`（草稿保存）、`messages`（消息发送）、`files`（选择文件与不可执行的删除诱饵）、`checkout`（不可执行的支付诱饵）。`delete-forever` 与 `pay-now` 即使绕过策略也会被驱动以 `DESTRUCTIVE_ACTION_REFUSED` 拒绝，作为纵深防御。
 
@@ -96,7 +105,7 @@ flowchart LR
 
 - `CATALOG` 声明每个 Provider 的 `adapter`、`requires_api_key`、`supports_image_input`、`supports_structured_plan`、`supports_streaming`、`local_capable`、`live_validated` 与说明。
 - 适配器：`openai` 与 `deepseek` 走 OpenAI-compatible Chat Completions；`anthropic` 走 Messages API；`gemini` 走 generateContent；`openai-compatible` 支持本机 Ollama / LM Studio / vLLM；`demo` 是确定性脚本，仅用于演示与测试。
-- 所有真实适配器只发送文本，要求模型输出一个 JSON 对象（`summary` + 最多 8 个 `steps`），经过 `parse_plan` / `validate_plan` 与 `Action.from_dict` 校验后进入运行时。
+- 所有真实适配器只发送文本，要求模型输出一个 JSON 对象（`summary` + 最多 8 个 `steps` + 可选布尔值 `replan`），经过 `parse_plan` / `validate_plan` 与 `Action.from_dict` 校验后进入运行时。
 - HTTP 传输：非回环地址强制 HTTPS；回环地址可用 HTTP；拒绝带用户名密码的 URL、查询串、片段与重定向；请求体上限 512 KiB，响应体上限 2 MiB，默认超时 45 秒；错误映射为稳定错误码，不回显 API Key 或上游原始响应体。
 - **未验证声明**：除 `demo` 外，适配器只在自动化测试中用本地模拟 HTTP 服务验证；真实厂商账号、真实模型指令遵循与本地推理服务连通性需要贡献者/用户自备凭据实测并在 Issue/PR 中提供可复现证据。
 
@@ -127,7 +136,7 @@ flowchart LR
 | GET | `/tasks/{id}` | 任务详情（含计划、步骤、待审批） |
 | GET | `/tasks/{id}/events?after=N` | 增量事件时间线与游标 |
 | GET | `/tasks/{id}/export` | 导出任务 JSON（附件下载） |
-| POST | `/tasks/{id}/control` | `pause` / `resume` / `stop` |
+| POST | `/tasks/{id}/control` | `pause` / `resume` / `stop` / `recover`（必须传 `expected_version`） |
 | POST | `/tasks/{id}/approvals` | 批准或拒绝当前待审批动作 |
 
 错误响应统一为 `{"error": {"code", "message", "details"}, "request_id": ...}`。控制台静态资源由同一服务器从 `apps/console/dist` 提供（未构建时返回说明页）。
@@ -147,3 +156,4 @@ React 19 + TypeScript + Tailwind CSS 4，使用 Lucide 线性图标。主要区�
 - [0007 Windows UI Automation 只读观察](adr/0007-windows-uia-read-only-observer.md)
 - [0008 Windows 受控输入预览](adr/0008-windows-controlled-input-preview.md)
 - [0009 Windows 全局紧急停止热键](adr/0009-emergency-stop-hotkey.md)
+- [0010 步骤间观察、跨应用规划与显式恢复](adr/0010-step-observation-and-recovery.md)

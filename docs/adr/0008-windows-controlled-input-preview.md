@@ -1,6 +1,6 @@
 # ADR 0008：Windows 受控输入预览（`windows-input`）
 
-- 状态：Accepted
+- 状态：Accepted。动作后观察、受限启动、等待计时及恢复的现行规则见 [ADR 0010](0010-step-observation-and-recovery.md)。
 - 日期：2026-12-26
 
 ## 背景

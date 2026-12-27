@@ -9,7 +9,7 @@
 [![Status](https://img.shields.io/badge/status-v0.3%20alpha%20preview-orange.svg)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-> **v0.3.0-alpha.6 预发布版（2026-12-27）**：默认仍只运行确定性沙盒驱动，**不会读取或控制真实桌面**。Windows 上已有：显式可选的 Windows 凭据管理器持久化；需显式选择（`handrail serve --driver windows-uia`）的 UI Automation 只读观察预览；以及需显式选择（`handrail serve --driver windows-input`）的**受控输入预览**（SendInput 点击/输入/按键/滚动/等待，默认关闭；每个输入事件前复核前台窗口与控件指纹，密码字段拒绝输入）。v0.3.0-alpha.2 追加：UIA 只读观察读取 `Enabled`/`Offscreen` 并有单次 3 秒超时保护；受控输入在输入前拒绝 `enabled=false`/`offscreen=true` 的控件。v0.3.0-alpha.3 追加：`windows-input` 的 `ActionResult` 返回契约（`ACTION_RESULT_CONTRACT`，`OBSERVATION_TIMEOUT` 只属于会重新观察的 `click_element`/`type_text`）与对应回归测试。v0.3.0-alpha.4 追加：`type_text` 的只读 ValuePattern 文本读回校验（读回与 `before + text` 一致才 `verified=True`，其余动作、不可读回或不一致时仍为 `unverified`）。v0.3.0-alpha.5 追加：UIA 观察元素新增跨帧稳定的 `runtime_id`（UIA RuntimeId），`windows-input` 按 runtime id（缺失时回退指纹）定位控件——控件改名后仍可定位、同名控件可按 runtime id 区分、runtime id 变化即拒绝。v0.3.0-alpha.6 追加：**Windows 全局紧急停止热键**（`handrail serve` 默认注册 `Ctrl+Alt+Shift+Escape`，`--stop-hotkey` 可改、`off` 关闭；按下立即停止所有活跃任务，只停不启，[ADR 0009](docs/adr/0009-emergency-stop-hotkey.md)）。尚未实现：截图/OCR、剪贴板、macOS Accessibility、Linux AT-SPI、跨应用多步、全双工语音、Tauri 安装包、macOS/Linux 系统凭据库适配器、手机真机验收、MCP / 插件生态、跨网中继与多用户认证。下文只描述已经存在的功能。
+> **v0.3.0-alpha.6 预发布版（2026-12-27）**：默认仍只运行确定性沙盒驱动，**不会读取或控制真实桌面**。Windows 上已有：显式可选的 Windows 凭据管理器持久化；需显式选择（`handrail serve --driver windows-uia`）的 UI Automation 只读观察预览；以及需显式选择（`handrail serve --driver windows-input`）的**受控输入预览**（SendInput 点击/输入/按键/滚动/等待，默认关闭；每个输入事件前复核前台窗口与控件指纹，密码字段拒绝输入）。v0.3.0-alpha.2 追加：UIA 只读观察读取 `Enabled`/`Offscreen` 并有单次 3 秒超时保护；受控输入在输入前拒绝 `enabled=false`/`offscreen=true` 的控件。v0.3.0-alpha.3 追加：`windows-input` 的 `ActionResult` 返回契约（`ACTION_RESULT_CONTRACT`，`OBSERVATION_TIMEOUT` 只属于会重新观察的 `click_element`/`type_text`）与对应回归测试。v0.3.0-alpha.4 追加：`type_text` 的只读 ValuePattern 文本读回校验（读回与 `before + text` 一致才 `verified=True`，其余动作、不可读回或不一致时仍为 `unverified`）。v0.3.0-alpha.5 追加：UIA 观察元素新增跨帧稳定的 `runtime_id`（UIA RuntimeId），`windows-input` 按 runtime id（缺失时回退指纹）定位控件——控件改名后仍可定位、同名控件可按 runtime id 区分、runtime id 变化即拒绝。v0.3.0-alpha.6 追加：**Windows 全局紧急停止热键**（`handrail serve` 默认注册 `Ctrl+Alt+Shift+Escape`，`--stop-hotkey` 可改、`off` 关闭；按下立即停止所有活跃任务，只停不启，[ADR 0009](docs/adr/0009-emergency-stop-hotkey.md)）。尚未实现：截图/OCR、剪贴板、macOS Accessibility、Linux AT-SPI、通用跨应用操作、全双工语音、Tauri 安装包、macOS/Linux 系统凭据库适配器、手机真机验收、MCP / 插件生态、跨网中继与多用户认证。下文包含未发布的步骤间观察与恢复增量，详见 [ADR 0010](docs/adr/0010-step-observation-and-recovery.md)。
 
 ![OpenHandrail 控制台首页](docs/assets/console-home.png)
 
@@ -19,7 +19,7 @@
 | --- | --- |
 | 本地控制面 + Web 控制台 | Python 本地 HTTP 服务 + React 19 / TypeScript / Tailwind CSS 4 控制台；仅绑定 `127.0.0.1`，可打包为 Windows 便携程序，无常驻后台服务 |
 | 确定性沙盒驱动 | 计算器、便签、消息、文件、结账 5 个模拟应用；有真实内存状态变化，可验证动作结果；**不接触真实桌面** |
-| Agent 循环 | 观察 → 规划 → 服务端策略判定 → （必要时）逐次审批 → 执行 → 状态复核；支持多步计划（最多 8 步）。沙盒有语义状态复核；Windows 受控输入预览仅 `type_text` 有只读 ValuePattern 文本读回校验，其余动作无状态验证（结果标为 `unverified`） |
+| Agent 循环 | 观察、规划、策略、审批、执行和逐步复核。切换应用后重新规划剩余动作，整个任务最多 8 步。仅特定瞬时失败可从已验证的检查点手动恢复一次 |
 | 动作白名单 | 只有 6 类结构化动作：`open_app`、`click_element`、`type_text`、`press_key`、`scroll`、`wait`；不接受坐标、脚本、Shell 或任意新字段 |
 | 安全策略 | 服务端重新计算风险；禁止支付/资金、删除/格式化、凭据/账号安全设置类动作，**审批也无法绕过**；外部副作用与终端提交类动作逐次审批 |
 | 审批与停止 | 审批绑定任务 + 步骤 + 规范化动作哈希，一次性、默认 120 秒过期（可配置 30–600 秒）；审批后重新校验；Stop 立即生效并清空待审批；Windows 上 `handrail serve` 默认注册全局紧急停止热键（`Ctrl+Alt+Shift+Escape`，可改/关闭），按下立即停止所有活跃任务（只停不启） |
@@ -31,12 +31,12 @@
 | 环境自检 | `handrail doctor` 输出驱动、控制台、数据目录、网络边界、凭据状态、UIA 只读观察、受控输入与全局紧急停止热键支持情况，不联网、不截屏 |
 | Windows 只读探针 | Preview：仅读取屏幕尺寸与前台窗口元数据；不截图、不注入键鼠、不修改系统（`actions=()`） |
 | Windows UIA 只读观察 | Preview，**默认关闭**：`handrail serve --driver windows-uia` 显式启用；用标准库 `ctypes` 只读枚举前台窗口控件树（角色、名称、AutomationId、边界、密码标记、Enabled/Offscreen），密码字段脱敏，默认深度 10 / 最多 80 个控件，单次观察 3 秒超时（`UIA_TIMEOUT`），不调用控制模式、不截图、不注入输入、`execute` 直接拒绝 |
-| Windows 受控输入 | Preview，**默认关闭**：`handrail serve --driver windows-input` 显式启用；用标准库 `ctypes` 调 `SendInput` 执行 `click_element` / `type_text` / `press_key` / `scroll` / `wait`（不含 `open_app`）；每个原子输入事件前复核前台窗口、重新观察（3 秒超时）并用 UIA RuntimeId（缺失时回退 `(role, name, automation_id)` 指纹）匹配控件、回读指针位置；密码字段拒绝输入；拒绝禁用/离屏控件（`ELEMENT_DISABLED` / `ELEMENT_OFFSCREEN`）；逐字符检查停止；`type_text` 发送前后用只读 ValuePattern 文本读回校验（一致才 `verified`），其余动作恒为 `unverified`；不截图、不读剪贴板（全局紧急停止热键是独立监听，见下一行） |
+| Windows 受控输入 | Preview，**默认关闭**：`handrail serve --driver windows-input` 显式启用；用标准库 `ctypes` 调 `SendInput` 执行 `click_element` / `type_text` / `press_key` / `scroll` / `wait`（另可逐个授权 `open_app`）；每个原子输入事件前复核前台窗口、重新观察（3 秒超时）并用 UIA RuntimeId（缺失时回退 `(role, name, automation_id)` 指纹）匹配控件、回读指针位置；密码字段拒绝输入；拒绝禁用/离屏控件（`ELEMENT_DISABLED` / `ELEMENT_OFFSCREEN`）；逐字符检查停止；`type_text` 发送前后用只读 ValuePattern 文本读回校验（一致才 `verified`），正时长等待验证耗时，启动验证窗口归属，其余动作保持 `unverified`；不截图、不读剪贴板（全局紧急停止热键是独立监听，见下一行） |
 | 全局紧急停止热键（Windows） | Preview：`handrail serve` 默认注册 `Ctrl+Alt+Shift+Escape`（`--stop-hotkey` 可改、`off` 关闭）；标准库 `ctypes` 调 `RegisterHotKey` + 独立线程消息队列，不装键盘钩子、不建窗口、不请求管理员；按下立即停止所有活跃任务（含排队、等待审批与暂停中的任务），只停不启；组合键被占用（Win32 1409）等注册失败如实上报并继续提供控制台 Stop，不静默换键；`/api/v1/system.emergency_stop`、`handrail doctor` 与控制台环境页如实展示状态；非 Windows 平台不可用 |
 
 ### 尚未实现（请勿误认为已有）
 
-- 完整感知与跨平台输入：截图、连续帧、OCR、剪贴板、macOS Accessibility、Linux AT-SPI；Windows 受控输入只是默认关闭的 preview（仅单个前台窗口、单次观察规划、无 `open_app`、仅 `type_text` 有文本读回校验而其余动作无输入后状态验证、runtime id 稳定性仅在 Win32 控件实测、未实测多屏/混合 DPI；单次观察有 3 秒超时）。全局紧急停止热键仅 Windows，未实现 macOS/Linux 热键，锁屏/UAC 安全桌面/其它会话收不到。
+- 完整感知与跨平台输入：截图、连续帧、OCR、剪贴板、macOS Accessibility、Linux AT-SPI；Windows 受控输入只是默认关闭的 preview（受限启动待真实应用验证，点击、按键、滚动无法验证业务效果、runtime id 稳定性仅在 Win32 控件实测、未实测多屏/混合 DPI；单次观察有 3 秒超时）。全局紧急停止热键仅 Windows，未实现 macOS/Linux 热键，锁屏/UAC 安全桌面/其它会话收不到。
 - 桌面壳与分发：Tauri/Electron 桌面应用、Windows/macOS/Linux 安装包、代码签名与自动更新。
 - macOS/Linux 系统凭据库持久化：目前只交付并实测了 Windows 凭据管理器适配器；其他平台仍只使用当前服务进程内存，`remember_key: true` 会明确返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`。没有主密码派生、硬件密钥或企业密钥策略；不把 Key 写入 SQLite、浏览器存储或日志。
 - 语音与实时协作：流式 ASR/TTS、全双工音视频、语音打断。
@@ -83,7 +83,9 @@ Windows 上 `handrail serve` 会自动检测 Windows 凭据管理器。在“模
 
 Windows 上想体验只读控件树观察，可显式选择只读驱动：`handrail serve --driver windows-uia`（默认仍是 `sandbox`）。该驱动没有动作能力，`act` 模式会以 `DRIVER_READ_ONLY` 诚实失败，适合配合 `dry_run` / `guide` 或真实模型做规划验证；`--driver windows-probe` 只读取屏幕尺寸与前台窗口元数据。非 Windows 平台选择这两个驱动会直接报错退出。
 
-Windows 上还可以显式启用受控输入预览：`handrail serve --driver windows-input`。它只会对任务观察到的那一个前台窗口生效：每个原子输入事件前复核窗口与控件身份（UIA RuntimeId 优先，缺失时回退 `(role, name, automation_id)` 指纹）、回读指针位置，密码字段拒绝输入，禁用或离屏（`enabled=false`/`offscreen=true`）的控件会被拒绝，输入过程中可随时在控制台停止（逐字符检查）；`type_text` 在发送前后各读一次当前焦点控件的只读 ValuePattern 文本，读回与 `before + text` 一致才把该步标为 `verified`（其余动作、不可读回或不一致仍为 `unverified`，读回文本不写入摘要或事件）；单次观察有 3 秒超时保护（`OBSERVATION_TIMEOUT` 只属于会在动作前重新观察的 `click_element` / `type_text`）。每个动作可能返回的稳定错误码声明在 `/api/v1/system.input_control.result_contract`。它不支持 `open_app`，也不截图或读剪贴板；默认仍是 `sandbox`，非 Windows 平台选择会直接报错退出。安全评审记录与支持矩阵见 [ADR 0008](docs/adr/0008-windows-controlled-input-preview.md)。
+默认 `handrail serve` 使用确定性沙盒。选择演示模型和执行模式，输入「在便签写入“周五复盘”并保存草稿，然后给团队发送消息：周五复盘」。任务经过两次跨窗口规划，第 6 步需一次性审批。任务详情显示检查点。仅指定的瞬时失败有一次恢复机会，恢复会重新观察并只规划剩余工作。拒绝、停止、紧急停止、服务重启或动作送达后复核失败都不能恢复。
+
+Windows 受控输入需显式选择 `handrail serve --driver windows-input`。若再指定 `--allow-app notepad`，演示模型可尝试「打开记事本并输入“hello”」。只有新前台窗口属于启动的子进程，且 UIA 观察未截断并有唯一可编辑目标时才输入。程序转交、复用窗口或目标不明确时停止。`--allow-app mspaint` 可单独授权画图启动。未实测真实应用切换。手机仍只能操作独立沙盒。详情见 [安全模型](docs/security-model.md)。
 
 Windows 上 `handrail serve` 默认注册全局紧急停止热键 `Ctrl+Alt+Shift+Escape`（基于 `RegisterHotKey` 的独立监听线程，不装键盘钩子、不建窗口、不请求管理员）：即使焦点在其他应用，按下也会立即停止所有活跃任务（含排队、等待审批与暂停中的任务），只停不启。用 `--stop-hotkey ctrl+alt+shift+f9` 改成其它组合（至少一个 `ctrl` / `alt` / `shift` + 一个按键：A–Z、0–9、F1–F11、Escape、Space），用 `--stop-hotkey off` 关闭。组合键被其它程序占用（Win32 1409）时启动会打印警告且不自动换键，仍可从控制台停止任务；当前是否生效见 `/api/v1/system.emergency_stop`、`handrail doctor` 与控制台环境页。非 Windows 平台只打印提示。设计评审见 [ADR 0009](docs/adr/0009-emergency-stop-hotkey.md)。
 

@@ -525,7 +525,7 @@ class ReadOnlyDriverControlPlaneTests(unittest.TestCase):
         finally:
             plane.shutdown()
 
-    class FailOnSecondStepDriver(FakeUiaDriver):
+    class FailOnSecondStepDriver(SandboxDriver):
         """First execute succeeds; the second call raises like a read-only refusal."""
 
         def __init__(self) -> None:
@@ -536,6 +536,8 @@ class ReadOnlyDriverControlPlaneTests(unittest.TestCase):
         def execute(self, action: Action, cancel_event: threading.Event) -> ActionResult:
             self.calls += 1
             if self.calls == 1:
+                # The first step must actually change the observed application.
+                super().execute(action, cancel_event)
                 return ActionResult(executed=True, verified=True, summary="第 1 步执行成功（测试替身）。")
             raise AppError("DRIVER_READ_ONLY", self.error_message, status=400)
 

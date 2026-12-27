@@ -276,9 +276,10 @@ class PlanStep:
 class Plan:
     summary: str
     steps: tuple[PlanStep, ...]
+    replan: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {"summary": self.summary, "steps": [step.to_dict() for step in self.steps]}
+        return {"summary": self.summary, "steps": [step.to_dict() for step in self.steps], "replan": self.replan}
 
 
 @dataclass(frozen=True)

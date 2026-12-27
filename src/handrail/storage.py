@@ -100,6 +100,15 @@ class Repository:
             ).fetchall()
         return [json.loads(row["data"]) for row in rows]
 
+    def unfinished_tasks(self, *, include_recovery: bool = False) -> list[dict[str, Any]]:
+        """Active tasks and explicit recovery offers cannot age out of the history page."""
+        query = "SELECT data FROM tasks WHERE status NOT IN ('completed','failed','stopped')"
+        if include_recovery:
+            query += " OR (status='failed' AND json_extract(data, '$.can_recover')=1)"
+        with self._lock:
+            rows = self._conn.execute(query).fetchall()
+        return [json.loads(row["data"]) for row in rows]
+
     def append_event(
         self, task_id: str, event_type: str, payload: dict[str, Any] | None = None
     ) -> dict[str, Any]:

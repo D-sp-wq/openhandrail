@@ -33,6 +33,7 @@ export interface SystemInfo {
     status: string;
   };
   input_control: {
+    allowed_apps?: string[];
     supported: boolean;
     enabled: boolean;
     real_desktop_input: boolean;

@@ -16,13 +16,16 @@ can be unit-tested on any platform.
 from __future__ import annotations
 
 import ctypes
+import subprocess
 import sys
 from ctypes import wintypes
+from pathlib import Path
 from typing import Any
 
 from .windows_uia import DEFAULT_OBSERVE_TIMEOUT, _process_name, observe_foreground, read_focused_value
 
 IS_WINDOWS = sys.platform == "win32"
+SYSTEM_APPS = {"notepad": "notepad.exe", "mspaint": "mspaint.exe"}
 
 WHEEL_DELTA = 120
 
@@ -311,6 +314,17 @@ if IS_WINDOWS:  # pragma: no cover - Windows only
                 pass
 
         # ---------------------------------------------------------- metadata
+        def launch(self, app: str) -> subprocess.Popen:
+            # No PATH lookup, file association, shell, arguments or user-provided path.
+            directory = ctypes.create_unicode_buffer(32768)
+            get_system = ctypes.WinDLL("kernel32").GetSystemDirectoryW
+            get_system.argtypes = [wintypes.LPWSTR, wintypes.UINT]
+            get_system.restype = wintypes.UINT
+            if not 0 < get_system(directory, len(directory)) < len(directory):
+                raise InputError("APP_LAUNCH_FAILED", "无法确认 Windows 系统目录。")
+            exe = Path(directory.value) / SYSTEM_APPS[app]
+            return subprocess.Popen([str(exe)], cwd=directory.value, shell=False)
+
         def foreground(self) -> dict[str, Any]:
             u = self._user32
             hwnd = int(u.GetForegroundWindow() or 0)
@@ -345,6 +359,10 @@ if IS_WINDOWS:  # pragma: no cover - Windows only
 
         def observe(self, max_depth: int, max_elements: int) -> dict[str, Any]:
             return observe_foreground(max_depth=max_depth, max_elements=max_elements, timeout=self.observe_timeout)
+
+        def focused(self) -> dict[str, Any] | None:
+            from .windows_uia import read_focus
+            return read_focus(self.observe_timeout)
 
         def read_value(self, fingerprint: tuple[str, str, str]) -> str | None:
             """Read-only ValuePattern text of the focused control (if it is ``fingerprint``)."""

@@ -21,6 +21,21 @@ function renderTask(task = makeTask(), overrides: Partial<ComponentProps<typeof 
 }
 
 describe("TaskView", () => {
+  it("offers explicit recovery only after an eligible failure", async () => {
+    const onControl = vi.fn();
+    const checkpoint = { next_step: 1, app: "notes", verified: true, observed_at: "2026-12-27T01:02:03Z",
+      prefix_digest: "a", frame_digest: "b" };
+    const view = renderTask(makeTask({ status: "failed", checkpoint, can_recover: true }), { onControl });
+    expect(onControl).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "从检查点恢复并执行" }));
+    expect(onControl).toHaveBeenCalledWith("recover");
+    await userEvent.click(screen.getByRole("button", { name: "放弃恢复" }));
+    expect(onControl).toHaveBeenCalledWith("stop");
+    view.unmount();
+    renderTask(makeTask({ status: "stopped", checkpoint, can_recover: false }));
+    expect(screen.queryByRole("button", { name: /恢复并执行/ })).toBeNull();
+  });
+
   it("shows verified completion as verified and exposes export", () => {
     renderTask();
     expect(screen.getByText("已执行，并通过环境状态验证")).toBeInTheDocument();

@@ -163,7 +163,7 @@ describe("SettingsDialog", () => {
   it("marks the controlled input preview as enabled only when windows-input is the active driver", () => {
     const inputSystem = {
       ...systemFixture,
-      input_control: { ...systemFixture.input_control, enabled: true, real_desktop_input: true },
+      input_control: { ...systemFixture.input_control, enabled: true, real_desktop_input: true, allowed_apps: ["notepad"] },
       uia_observer: { ...systemFixture.uia_observer, enabled: true },
     };
     render(
@@ -177,7 +177,8 @@ describe("SettingsDialog", () => {
         onProvidersChanged={vi.fn(async () => undefined)}
       />,
     );
-    expect(screen.getByText(/已启用（真实键鼠输入开启，每步前复核窗口与控件，type_text 的文本读回校验可用）/)).toBeInTheDocument();
+    expect(screen.getByText(/已启用（真实键鼠输入开启，每步前后复核目标/)).toBeInTheDocument();
+    expect(screen.getByText(/已授权启动并复核新窗口的应用有 notepad/)).toBeInTheDocument();
   });
 
   it("labels the value-pattern readback verification of the input driver", () => {

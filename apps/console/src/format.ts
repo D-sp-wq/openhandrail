@@ -252,6 +252,12 @@ export function eventLabel(type: string): string {
     "task.created": "任务已创建",
     "task.planning": "开始规划",
     "observation.captured": "观察环境",
+    "observation.checked": "动作后复核",
+    "observation.failed": "动作后复核失败",
+    "checkpoint.saved": "记录检查点",
+    "checkpoint.recovery_requested": "用户请求恢复",
+    "checkpoint.invalidated": "已取消恢复资格",
+    "plan.replanned": "已重新规划剩余步骤",
     "plan.created": "计划已生成",
     "policy.blocked": "策略已拦截",
     "task.started": "开始执行",
@@ -285,6 +291,17 @@ export function eventDetail(event: TaskEvent): string {
       const count = payloadText(p.element_count);
       return `${payloadText(p.summary)}${count ? ` · ${count} 个控件` : ""}`;
     }
+    case "checkpoint.saved":
+      return `第 ${payloadText(p.next_step)} 步后 · ${payloadText(p.app)} · ${p.verified ? "已验证" : "含未验证步骤"}`;
+    case "checkpoint.invalidated":
+      return payloadText(p.reason);
+    case "checkpoint.recovery_requested":
+      return `保留前 ${payloadText(p.next_step)} 步，重新观察`;
+    case "observation.checked":
+      return `已检查目标 · ${payloadText(p.element_count)} 个控件`;
+    case "observation.failed":
+      return payloadText(p.error_code);
+    case "plan.replanned":
     case "plan.created": {
       const count = payloadText(p.step_count);
       return [count ? `${count} 个步骤` : "", payloadText(p.summary)].filter(Boolean).join(" · ");

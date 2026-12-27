@@ -119,6 +119,9 @@ class FakeBackend:
             "truncated": False,
         }
 
+    def focused(self):
+        return self.elements[0] if self.elements else None
+
     def read_value(self, fingerprint: tuple[str, str, str]) -> str | None:
         self.read_value_calls.append(tuple(fingerprint))
         if self.read_value_error is not None:
@@ -1178,7 +1181,7 @@ class InputDriverControlPlaneTests(unittest.TestCase):
         finally:
             plane.shutdown()
 
-    def test_observation_timeout_on_a_later_step_preserves_earlier_audit(self) -> None:
+    def test_post_click_timeout_records_delivery_without_starting_step_two(self) -> None:
         from handrail.drivers.windows_uia import UiaError
 
         driver, fake = make_driver()
@@ -1202,10 +1205,12 @@ class InputDriverControlPlaneTests(unittest.TestCase):
             plan = task["plan"]
             self.assertEqual(plan[0]["state"], "done")
             self.assertEqual(plan[0]["verification"], "unverified")
-            self.assertIsNone(plan[0]["error_code"])
-            self.assertEqual(plan[1]["state"], "failed")
-            self.assertEqual(plan[1]["error_code"], "OBSERVATION_TIMEOUT")
-            self.assertIn("第 2 步未执行：", plan[1]["result_summary"])
+            self.assertEqual(plan[0]["error_code"], "OBSERVATION_TIMEOUT")
+            self.assertIn("动作已送达", plan[0]["result_summary"])
+            self.assertEqual(plan[1]["state"], "pending")
+            self.assertIsNone(plan[1]["executed_at"])
+            self.assertFalse(task["can_recover"])
+            self.assertIsNone(task["checkpoint"])
             self.assertTrue(all(step["state"] != "running" for step in plan))
             self.assertEqual(task["current_step"], 1)
             # Only the first click's pointer move + click reached the backend.
@@ -1347,6 +1352,19 @@ class WindowsInputLiveTests(unittest.TestCase):
 
     def _edit(self, observation: Any) -> dict[str, Any]:
         return next(e for e in observation.elements if e["role"] == "edit" and not e["is_password"])
+
+    def test_live_post_action_reads_the_same_window_and_control(self) -> None:
+        driver = WindowsInputDriver()
+        original = driver.observe()
+        edit = self._edit(original)
+        action = Action.from_dict({"type": "type_text", "element_id": edit["id"], "text": "frame"})
+        cancel = threading.Event()
+        result = driver.execute(action, cancel)
+        self.assertTrue(result.verified, result.summary)
+        observed = driver.observe_after(action, "", cancel)
+        self.assertEqual(observed.state["window"]["hwnd"], self.window.hwnd)
+        self.assertEqual(self._edit(observed)["runtime_id"], edit["runtime_id"])
+        self.assertEqual(self.window.text(), "frame")
 
     def test_observe_reports_the_fixture_window_as_bound_target(self) -> None:
         driver = WindowsInputDriver()

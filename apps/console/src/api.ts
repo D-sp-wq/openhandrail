@@ -128,11 +128,12 @@ export const api = {
 
   controlTask: async (
     taskId: string,
-    command: "pause" | "resume" | "stop",
+    command: "pause" | "resume" | "stop" | "recover",
+    expectedVersion?: number,
   ): Promise<Task> => {
     const data = await request<{ task: Task }>(`/tasks/${encodeURIComponent(taskId)}/control`, {
       method: "POST",
-      body: jsonBody({ command }),
+      body: jsonBody({ command, expected_version: expectedVersion }),
     });
     return data.task;
   },

@@ -454,8 +454,10 @@ class HandrailHandler(BaseHTTPRequestHandler):
                 task = plane.resume_task(task_id, expected_version=expected_version)
             elif command == "stop":
                 task = plane.stop_task(task_id, expected_version=expected_version)
+            elif command == "recover":
+                task = plane.recover_task(task_id, expected_version=expected_version)
             else:
-                raise ApiError(422, "INVALID_COMMAND", "command 必须是 pause、resume 或 stop。")
+                raise ApiError(422, "INVALID_COMMAND", "command 必须是 pause、resume、stop 或 recover。")
             self._send_json(200, {"task": task})
             return
         if len(segments) == 5 and segments[4] == "approvals":

@@ -651,7 +651,7 @@ export function SettingsDialog({
                       </span>
                       ；当前驱动
                       {system.input_control.enabled
-                        ? "已启用（真实键鼠输入开启，每步前复核窗口与控件，type_text 的文本读回校验可用）"
+                        ? "已启用（真实键鼠输入开启，每步前后复核目标，type_text 的文本读回校验可用）"
                         : "未启用（handrail serve --driver windows-input 显式选择，默认关闭）"}
                       。
                     </p>
@@ -669,7 +669,10 @@ export function SettingsDialog({
                       ；按下后立即停止所有活跃任务（只停不启，不依赖控制台在前台）。
                     </p>
                     <p className="mt-1.5 text-ink-500">
-                      真实截图、剪贴板与 macOS/Linux 驱动均未实现；Windows 受控输入默认关闭且仅支持单个前台窗口。
+                      真实截图、剪贴板与 macOS/Linux 驱动均未实现。Windows 受控输入默认关闭。
+                      {system.input_control.allowed_apps?.length
+                        ? `已授权启动并复核新窗口的应用有 ${system.input_control.allowed_apps.join("、")}。`
+                        : "未授权启动应用，仅能操作已绑定的前台窗口。"}
                     </p>
                   </SystemCard>
 

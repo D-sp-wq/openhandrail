@@ -4,6 +4,7 @@
 
 ## 工作区新增预览
 
+- [步骤间观察与恢复](adr/0010-step-observation-and-recovery.md)已接入运行时和本地控制台。沙盒示例跨便签、消息共 6 步，在第 6 步等待审批。Windows 以替身后端测试启动、窗口身份和控件变化，尚未实测真实应用切换。
 - [便携桌面与手机伴侣](MOBILE.md)已有 Windows 便携构建、可选的浏览器本地听写、Go 局域网网关、扫码确认和设备撤销。手机端为 Expo 工程，支持独立文字与附件对话、桌面沙盒任务、前台事件轮询、逐次审批和控制。未完成真机验收、推送、中继、真实桌面远控和商店发布。
 - [20 个受控场景](../tests/test_sandbox_matrix.py)覆盖状态读回、审批、拒绝、停止、硬拦截与无副作用模式。运行 `python -m tests.test_sandbox_matrix` 输出每项五次的均值、中位数和均值的近似 95% 置信区间。计时包含 10 ms 状态轮询和脚本审批，使用内存 SQLite 与确定性演示模型，不代表真实桌面或云模型延迟。
 
@@ -12,19 +13,19 @@
 | 立项书 P0 能力 | 当前状态 | 说明 |
 | --- | --- | --- |
 | 桌面客户端：对话、状态、设置、日志 | 部分完成 | 已有本地 Web 控制台（任务、审批、历史、模型设置、环境边界）；没有 Tauri/桌面安装包 |
-| 统一平台驱动接口（截图、窗口、鼠标、键盘、滚动、剪贴板） | 部分完成 | 已有 `DesktopDriver` 抽象、确定性沙盒、Windows 只读探针（屏幕尺寸/前台窗口元数据）、Windows UIA 只读观察（`windows-uia`，`actions=()`）与 **Windows 受控输入预览**（`windows-input`：SendInput 点击/输入/按键/滚动/等待，默认关闭、需显式启用，输入前拒绝禁用/离屏控件）；无截图、剪贴板与 macOS/Linux 输入 |
+| 统一平台驱动接口（截图、窗口、鼠标、键盘、滚动、剪贴板） | 部分完成 | 已有 `DesktopDriver` 抽象、确定性沙盒、Windows 只读探针（屏幕尺寸/前台窗口元数据）、Windows UIA 只读观察（`windows-uia`，`actions=()`）与 **Windows 受控输入预览**（`windows-input`：SendInput 点击/输入/按键/滚动/等待，默认关闭、需显式启用，另可逐个授权启动系统应用，拒绝禁用/离屏控件）；无截图、剪贴板与 macOS/Linux 输入 |
 | 屏幕感知（截图 + 活动窗口/应用；Accessibility Tree） | 部分完成 | 沙盒元素树、Windows 只读窗口元数据，以及 **Windows UI Automation 只读观察预览**（前台窗口控件树：角色/名称/AutomationId/边界/密码脱敏，深度与数量上限，含 `enabled`/`offscreen` 与 3 秒观察超时，仅 `--driver windows-uia` 显式启用）；无截图、OCR、macOS AX、Linux AT-SPI |
-| Agent 循环（观察→规划→动作→状态复核，多步） | 沙盒内完成；Windows 单窗口受控输入预览 | 沙盒：完整闭环 + 最多 8 步 + 语义验证 + 失败不冒充成功。Windows：单次观察规划后对同一前台窗口执行白名单动作，每步前复核窗口/控件（按 UIA RuntimeId 优先、缺失时回退 `(role, name, automation_id)` 指纹定位），`type_text` 可在只读 ValuePattern 文本读回一致时标为 `verified`，其余结果恒为 `unverified`；无步骤间重新观察、无跨应用多步 |
+| Agent 循环（观察→规划→动作→状态复核，多步） | 沙盒已实现，Windows 部分完成 | 每步后重新观察，应用切换后重新规划剩余步骤，总计最多 8 步。仅已验证前缀的部分瞬时失败可手动恢复一次。Windows 支持受限启动、文本读回与等待计时，点击、按键和滚动保持 `unverified` |
 | 模型 Provider（OpenAI、Anthropic、Gemini、DeepSeek、OpenAI-compatible） | 部分完成 | 5 类适配器 + 演示 Provider；当前仅文本结构化规划，图像/流式能力均未实现；商业 Provider 只用本地模拟服务测试，真实连通性待自备凭据验证 |
 | 模型设置（Base URL、Key 安全保存、模型、连接测试、能力检测） | 部分完成 | Base URL/模型/连接测试/能力声明/清除密钥已有；**Windows 上已支持显式勾选“记住密钥”保存到 Windows 凭据管理器，并在重启后恢复模型/Base URL 与密钥**；macOS/Linux 仍仅进程内存，尚未实现；能力检测是静态声明 + 连通性测试，不是自动模型探针 |
 | 语音输入基础版 | 预览 | `--dictation` 显式开启本地中文听写入口，需要浏览器支持、语言包和麦克风授权。未实测录音与转写质量 |
-| 实时控制（暂停、继续、打断、停止） | 沙盒内完成；Windows 逐事件停止 + 全局紧急停止热键 | 暂停/继续/停止、审批拒绝与乐观并发已实现并测试；`windows-input` 在每个原子输入事件前检查停止（实测取消延迟 2.0–3.9 ms）；**Windows 全局紧急停止热键**（默认 `Ctrl+Alt+Shift+Escape`，`--stop-hotkey` 可改、`off` 关闭）按下立即停止所有活跃任务（含排队/等待审批/暂停，只停不启；实测热键注入→驱动取消 5.6–6.6 ms）；无语音打断，不能在执行中修改目标（需要重新规划） |
+| 实时控制（暂停、继续、打断、停止） | 沙盒内完成；Windows 逐事件停止 + 全局紧急停止热键 | 暂停/继续/停止、审批拒绝与乐观并发已实现并测试；`windows-input` 在每个原子输入事件前检查停止（旧版取消延迟 2.0–3.9 ms，新增焦点复查后待重测）；**Windows 全局紧急停止热键**（默认 `Ctrl+Alt+Shift+Escape`，`--stop-hotkey` 可改、`off` 关闭）按下立即停止所有活跃任务（含排队/等待审批/暂停，只停不启；实测热键注入→驱动取消 5.6–6.6 ms）；无语音打断，不能在执行中修改目标（需要重新规划） |
 | 安全审批（发送、提交、购买、删除、高风险命令） | 完成（当前动作模型内） | 服务端策略、硬性禁止、一次性哈希审批、TTL、审批后重校验、Stop 优先；购买/删除/凭据为不可审批绕过的硬禁止；`windows-input` 复用同一策略与审批并额外拒绝密码字段输入与禁用/离屏控件；真实桌面威胁模型见 [ADR 0008](adr/0008-windows-controlled-input-preview.md) |
 | Dry-run / Guide 模式 | 完成 | 两者均不执行动作，并标注在 `act` 下会被审批或硬拦截的步骤 |
 | 任务记录（时间线、工具调用、失败原因、验证结果） | 完成 | SQLite 任务/步骤/事件、导出 JSON、清空历史需确认、活跃任务不可清空 |
 | 基础打包（三平台安装包与签名） | 部分完成 | Windows 便携构建已验证。无原生安装程序、签名、公证或自动更新 |
 
-## v0.3.0-alpha.6 — 全局紧急停止热键（Windows RegisterHotKey）（2026-12-27，当前版本）
+## v0.3.0-alpha.6 — 全局紧急停止热键（Windows RegisterHotKey）（2026-12-27，alpha.6 基线，以下为当时状态）
 
 **目标**：补上 v0.3 路线图中“紧急停止与系统级快捷键的单独设计评审”这一安全闭环缺口——让用户在任何应用处于前台时都能立即停止所有活跃任务，而不必先切回浏览器控制台。
 
@@ -146,17 +147,17 @@
 在 v0.2 感知只读基础上，以**显式启用**方式引入受控输入（建议 Windows 先行）：
 
 - ✅（v0.3.0-alpha.1）键盘/鼠标输入驱动与前台目标校验、控件指纹复核、指针回读；强制策略点覆盖真实驱动；逐事件停止；密码字段拒绝输入。
-- 🟡（v0.3.0-alpha.2 部分）已只读 `Enabled`/`Offscreen` 并用于输入前拒绝、单次观察 3 秒超时；更细粒度验证仍未做；未验证场景保持 `unverified`。
-- ✅（v0.3.0-alpha.3）`windows-input` 的 `ActionResult` 返回契约（`ACTION_RESULT_CONTRACT`，`OBSERVATION_TIMEOUT` 仅属 `click_element`/`type_text`）与控制面回归测试；`/api/v1/system.input_control.result_contract`。
-- ✅（v0.3.0-alpha.4）`windows-input` 的 `type_text` 只读 ValuePattern 文本读回校验（`before + text == after` 才 `verified=True`，其余动作恒 `unverified`）；`verification="value_pattern"`，全部已完成步骤 `verified` 的任务才记为 `verified`。
+- 🟡 已检查 `Enabled`、`Offscreen`、焦点与密码标记，单次 UIA 调用默认 3 秒超时。动作后复查目标，仍缺少通用点击、按键和滚动效果验证。
+- ✅（v0.3.0-alpha.3）`windows-input` 的 `ActionResult` 返回契约（`ACTION_RESULT_CONTRACT`，执行前的 `OBSERVATION_TIMEOUT` 仅属 `click_element`/`type_text`）与控制面回归测试；`/api/v1/system.input_control.result_contract`。
+- ✅（v0.3.0-alpha.4）`windows-input` 的 `type_text` 只读 ValuePattern 文本读回校验（`before + text == after` 才 `verified=True`，启动和等待另有独立判据）；`verification="value_pattern"`，全部已完成步骤 `verified` 的任务才记为 `verified`。
 - ✅（v0.3.0-alpha.5）跨帧稳定的 UIA RuntimeId：观察元素新增 `runtime_id`，`windows-input` 元素定位优先按 runtime id（改名仍可定位、同名孪生可区分、runtime id 变化即拒绝），缺失时回退指纹。
-- ⬜ 步骤间重新观察 / 重规划（跨应用多步，例如先 `open_app` 再操作新窗口）；任务检查点与失败恢复。
+- 🟡 步骤间重新观察 / 重规划、任务检查点与失败恢复已实现受限版本。`open_app` 后重新读取新窗口，再生成剩余计划。仅明确授权的记事本或画图新进程允许 Windows 切换窗口。复用已有窗口、跨重启恢复、部分送达重试和通用业务目标验证均不支持。
 - ✅（v0.3.0-alpha.6）紧急停止与系统级快捷键的单独设计评审（[ADR 0009](adr/0009-emergency-stop-hotkey.md)）：Windows 全局紧急停止热键（`RegisterHotKey`，默认 `Ctrl+Alt+Shift+Escape`，`--stop-hotkey` 可改/关闭），按下停止所有活跃任务（只停不启）。
 - ⬜ 屏幕截图与隐私区域排除作为感知选项，默认不持久化；禁止连续录制默认开启。
 - ⬜ 更多真实应用实测矩阵（记事本、资源管理器、浏览器、Office）与多屏/混合 DPI 实测。
 - 仍不默认执行支付、不可逆删除、凭据修改；这些动作继续由服务端硬拦截。
 
-**准入条件对照**：专门的安全评审记录（威胁模型、权限申请、红队用例）见 [ADR 0008](adr/0008-windows-controlled-input-preview.md) ✅；Windows 实机可复现测试为 `OPENHANDRAIL_TEST_INPUT=1` 的 9 项集成测试 ✅；失败冻结/停止延迟测量见 ADR 0008 与测试断言 ✅；全局紧急停止的设计评审与实测见 [ADR 0009](adr/0009-emergency-stop-hotkey.md) ✅；文档支持矩阵见 ADR 0008 ✅。上述 ⬜ 项完成前，受控输入仍按 preview、默认关闭，不宣称达到 v0.3 退出标准。
+**准入证据**　[ADR 0008](adr/0008-windows-controlled-input-preview.md) 与 [ADR 0009](adr/0009-emergency-stop-hotkey.md) 记录原预览实测。[ADR 0010](adr/0010-step-observation-and-recovery.md) 记录本轮边界。Windows 自建窗口集成测试由 `OPENHANDRAIL_TEST_INPUT=1` 显式启用。本轮未运行真实输入，仍未达到 v0.3 退出标准。
 
 ## v0.4 — 跨平台 Alpha 与打包
 

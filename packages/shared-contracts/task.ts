@@ -81,6 +81,16 @@ export interface PendingApproval {
 }
 
 export interface Task {
+  checkpoint?: {
+    next_step: number;
+    app: string;
+    verified: boolean;
+    observed_at: string;
+    prefix_digest: string;
+    frame_digest: string;
+  } | null;
+  can_recover?: boolean;
+  recovery_count?: number;
   id: string;
   goal: string;
   mode: ExecutionMode;

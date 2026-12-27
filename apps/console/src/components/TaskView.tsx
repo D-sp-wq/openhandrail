@@ -51,7 +51,7 @@ interface TaskViewProps {
   driverName: string;
   busyAction: string | null;
   actionError: string | null;
-  onControl: (command: "pause" | "resume" | "stop") => void;
+  onControl: (command: "pause" | "resume" | "stop" | "recover") => void;
   onResolve: (decision: "approve_once" | "reject") => void;
 }
 
@@ -300,6 +300,23 @@ export function TaskView({
             <span>{controlError}</span>
           </div>
         ) : null}
+
+        {task.checkpoint && <section aria-label="任务检查点" className="rounded-2xl border border-ink-950/10 bg-white/75 p-4 text-sm text-ink-700">
+          <div className="flex flex-wrap items-center gap-2">
+            <strong>检查点 · 第 {task.checkpoint.next_step} 步后</strong>
+            <Badge tone={task.checkpoint.verified ? "green" : "amber"}>
+              {task.checkpoint.verified ? "此前步骤已验证" : "含未验证步骤"}
+            </Badge>
+            <span>{task.checkpoint.app} · {formatTime(task.checkpoint.observed_at, true)}</span>
+          </div>
+          {task.status === "failed" && task.can_recover && <>
+            <p className="my-3 leading-6">仅可恢复一次。将重新检查当前环境并规划剩余步骤，随后执行新计划。需审批的动作仍会暂停。</p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={!!busyAction} onClick={() => onControl("recover")}>从检查点恢复并执行</Button>
+              <Button size="sm" variant="secondary" disabled={!!busyAction} onClick={() => onControl("stop")}>放弃恢复</Button>
+            </div>
+          </>}
+        </section>}
 
         {approval ? (
           <ApprovalCard

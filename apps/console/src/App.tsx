@@ -107,7 +107,7 @@ export default function App() {
   // Cursor-based polling while a task can still make progress on the server.
   useEffect(() => {
     if (view !== "task" || !activeTaskId || !activeTask) return;
-    if (isTerminal(activeTask.status) || activeTask.status === "paused") return;
+    if (isTerminal(activeTask.status) && !activeTask.can_recover) return;
 
     let cancelled = false;
     let timer: number | undefined;
@@ -124,7 +124,7 @@ export default function App() {
           setEvents((previous) => [...previous, ...eventPage.events]);
           eventCursorRef.current = Math.max(eventCursorRef.current, eventPage.next_cursor);
         }
-        if (isTerminal(task.status)) {
+        if (isTerminal(task.status) && !task.can_recover) {
           void refreshTasks();
           return;
         }
@@ -138,7 +138,7 @@ export default function App() {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [view, activeTaskId, activeTask?.status, refreshTasks]);
+  }, [view, activeTaskId, activeTask?.status, activeTask?.can_recover, refreshTasks]);
 
   useEffect(() => {
     if (view === "task" && activeTask) {
@@ -192,12 +192,14 @@ export default function App() {
     }
   };
 
-  const handleControl = async (command: "pause" | "resume" | "stop") => {
+  const handleControl = async (command: "pause" | "resume" | "stop" | "recover") => {
     if (!activeTask) return;
     setBusyAction(command);
     setActionError(null);
     try {
-      const updated = await api.controlTask(activeTask.id, command);
+      const updated = command === "recover"
+        ? await api.controlTask(activeTask.id, command, activeTask.version)
+        : await api.controlTask(activeTask.id, command);
       setActiveTask(updated);
       await refreshTasks();
     } catch (error) {

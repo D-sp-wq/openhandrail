@@ -478,7 +478,9 @@ if IS_WINDOWS:  # pragma: no cover - Windows only
                     "name": self._bstr(element, _ELEM_GET_CURRENT_NAME),
                     "automation_id": self._bstr(element, _ELEM_GET_CURRENT_AUTOMATION_ID),
                     "runtime_id": self.runtime_id(element),
-                    "is_password": bool(self._int(element, _ELEM_GET_CURRENT_IS_PASSWORD)),
+                    # A failed privacy-property read must neither expose a name
+                    # nor authorize ValuePattern reads or keyboard input.
+                    "is_password": self._int(element, _ELEM_GET_CURRENT_IS_PASSWORD) != 0,
                     # A failed property read defaults to "enabled" so that a
                     # transient read error does not hide a control; the input
                     # driver still re-checks bounds, window and cursor.
@@ -638,6 +640,24 @@ if IS_WINDOWS:  # pragma: no cover - Windows only
                 "UIA_TIMEOUT",
                 f"UI Automation 观察超时（{timeout:g} 秒）：目标应用可能无响应，已放弃本次观察。",
             ) from exc
+
+    def read_focus(timeout: float = DEFAULT_OBSERVE_TIMEOUT) -> dict[str, Any] | None:
+        """Identity only. Never reads ValuePattern, even on editable fields."""
+        def read():
+            with _Session() as session:
+                element = session.focused_element()
+                if not element:
+                    return None
+                try:
+                    return session.describe(element)
+                finally:
+                    _release(element)
+        try:
+            return run_with_timeout(read, timeout)
+        except TimeoutError as exc:
+            raise UiaError("UIA_TIMEOUT", "焦点读取超时。") from exc
+        except OSError as exc:
+            raise UiaError("UIA_UNAVAILABLE", "焦点读取失败。") from exc
 
     def _read_focused_value_now(fingerprint: tuple[str, str, str], max_chars: int) -> str | None:
         with _Session() as session:

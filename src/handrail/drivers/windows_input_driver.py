@@ -10,14 +10,13 @@ cancelled. It never calls UI Automation
 write or action methods (no Invoke / SetValue / SetFocus); the only pattern
 use is the read-only ``ValuePattern.get_Value`` readback for ``type_text``.
 
-Scope of this preview: a single foreground window whose layout stays stable
-between planning and execution. ``open_app`` is not supported because the
-planner works from a single observation taken before any step runs.
+Only an explicitly allowlisted launch can change the foreground binding.
+Ordinary post-action observations never replace a plan's element identities.
 
 ``type_text`` additionally reads the focused control's UIA ``ValuePattern``
 text before and after typing (read-only ``get_Value``, never ``SetValue``,
 never password fields): a successful match marks that one step as verified;
-every other action, and every unconfirmed readback, stays unverified.
+An elapsed timer and a launched window have separate, narrow verification.
 """
 
 from __future__ import annotations
@@ -27,16 +26,19 @@ import time
 from typing import Any
 
 from ..domain import Action, ActionType, ActionResult, AppError, DriverCapabilities, Observation
+from ..safety import SafetyPolicy
 from .base import DesktopDriver
 from .windows_input import (
     EDITABLE_ROLES,
     EXTENDED_KEYS,
     IS_WINDOWS,
     KEY_VK,
+    SYSTEM_APPS,
     InputError,
     click_point,
     element_fingerprint,
     ensure_actionable,
+    identity_matches,
     locate_element,
     scroll_delta,
     utf16_units,
@@ -62,16 +64,14 @@ DEFAULT_READBACK_WAIT = 0.3
 # non-empty summary (stating partial delivery when relevant) and one of the
 # stable error codes declared below for that action.
 #
-# ``verified`` is True only for a successful ``type_text`` whose UIA
-# ValuePattern text readback equals ``before + text``; every other action,
-# and every unconfirmed readback, stays verified=False.
+# A positive wait can verify elapsed time, type_text can verify readback.
+# Only the runtime can confirm a launch after the new UIA frame is checked.
 #
 # ``OBSERVATION_TIMEOUT`` is reserved for the mandatory pre-action UIA
 # re-observation exceeding ``observe_timeout``. Only the two element-targeted
 # actions (``click_element`` / ``type_text``) re-observe, so only they can
-# return it; ``press_key`` / ``scroll`` / ``wait`` never do. ``open_app``,
-# unknown action types and non-Windows hosts are refused with
-# ``CROSS_ACTION_REJECTIONS`` instead of a per-action code.
+# return it in execute(). observe_after() is a separate check for ALL
+# dispatched steps. open_app has a contract only when explicitly enabled.
 _PRE_INPUT_CODES = frozenset(
     {
         "OBSERVATION_REQUIRED",
@@ -96,12 +96,14 @@ _OBSERVATION_CODES = frozenset(
         "CURSOR_TARGET_MISMATCH",
     }
 )
+_FOCUS_CODES = frozenset({"FOCUS_UNAVAILABLE", "FOCUS_CHANGED", "FOCUS_TIMEOUT", "PASSWORD_FIELD_BLOCKED"})
+LAUNCH_CODES = _PRE_INPUT_CODES | frozenset({"APP_LAUNCH_FAILED", "APP_WINDOW_TIMEOUT", "APP_NOT_ALLOWED"})
 ACTION_RESULT_CONTRACT: dict[str, frozenset[str]] = {
-    "click_element": _PRE_INPUT_CODES | _OBSERVATION_CODES,
+    "click_element": _PRE_INPUT_CODES | _OBSERVATION_CODES | frozenset({"POLICY_PROHIBITED"}),
     "type_text": _PRE_INPUT_CODES
     | _OBSERVATION_CODES
-    | frozenset({"INVALID_TEXT", "PASSWORD_FIELD_BLOCKED", "ELEMENT_NOT_EDITABLE"}),
-    "press_key": _PRE_INPUT_CODES | frozenset({"UNSUPPORTED_KEY"}),
+    | _FOCUS_CODES | frozenset({"INVALID_TEXT", "ELEMENT_NOT_EDITABLE", "POLICY_PROHIBITED"}),
+    "press_key": _PRE_INPUT_CODES | _FOCUS_CODES | frozenset({"UNSUPPORTED_KEY", "POLICY_PROHIBITED"}),
     "scroll": _PRE_INPUT_CODES
     | frozenset(
         {
@@ -135,6 +137,7 @@ class WindowsInputDriver(DesktopDriver):
         settle_delay: float = DEFAULT_SETTLE_DELAY,
         observe_timeout: float = DEFAULT_OBSERVE_TIMEOUT,
         readback_wait: float = DEFAULT_READBACK_WAIT,
+        allowed_apps: tuple[str, ...] = (),
     ) -> None:
         self.max_depth = max(1, min(int(max_depth), 12))
         self.max_elements = max(1, min(int(max_elements), 200))
@@ -143,6 +146,10 @@ class WindowsInputDriver(DesktopDriver):
         self.settle_delay = max(0.0, float(settle_delay))
         self.observe_timeout = float(observe_timeout)
         self.readback_wait = max(0.0, float(readback_wait))
+        if set(allowed_apps) - SYSTEM_APPS.keys():
+            raise ValueError("应用不在系统应用允许列表内。")
+        self.allowed_apps = tuple(sorted(set(allowed_apps)))
+        self._launched = None
         self._lock = threading.RLock()
         self._window: dict[str, Any] | None = None
         self._snapshot: tuple[dict[str, Any], ...] = ()
@@ -156,12 +163,12 @@ class WindowsInputDriver(DesktopDriver):
             description=(
                 "仅对任务观察到的前台窗口，用 SendInput 执行白名单动作（点击/输入/按键/滚动/等待）；"
                 "每个输入事件前复核前台窗口，元素按只读 UIA 重新观察的 runtime id（缺失时用指纹）匹配（并拒绝 offscreen/不可用控件），"
-                "密码字段拒绝输入；type_text 在可读回时用只读 ValuePattern 文本读回校验，其余动作不做状态验证；"
+                "密码字段拒绝输入；逐步复查窗口，文本用 ValuePattern 验证，正时长等待仅验证耗时；"
                 "不截图、不调用任何 UIA 写入或动作方法。"
             ),
             real_input=True,
             perception=("uia_control_tree", "foreground_window_metadata", "display_metrics"),
-            actions=ACTIONS,
+            actions=ACTIONS + (("open_app",) if self.allowed_apps else ()),
             verification="value_pattern",
             experimental=True,
         )
@@ -183,6 +190,10 @@ class WindowsInputDriver(DesktopDriver):
         except InputError as exc:
             raise AppError(exc.code, exc.message, status=400) from exc
 
+        self._launched = None
+        return self._frame(info, bind=True)
+
+    def _frame(self, info: dict[str, Any], *, bind: bool) -> Observation:
         elements = tuple(dict(item) for item in info.get("elements") or ())
         title = str(info.get("title") or "")
         process = str(info.get("process") or "")
@@ -191,20 +202,19 @@ class WindowsInputDriver(DesktopDriver):
         pid = int(info.get("pid") or 0)
         screen = info.get("screen") if isinstance(info.get("screen"), dict) else {}
         app = process or "foreground-window"
-        with self._lock:
-            self._window = {"hwnd": hwnd, "pid": pid, "title": title, "process": process}
-            self._snapshot = elements
-            self._screen = dict(screen)
+        window = {"hwnd": hwnd, "pid": pid, "title": title, "process": process,
+                  "runtime_id": (info.get("root") or {}).get("runtime_id", "")}
         state: dict[str, Any] = {
             "supported": True,
             "read_only": False,
             "real_input": True,
-            "window": {"title": title, "process": process, "pid": pid, "hwnd": hwnd},
+            "window": window,
             "target_bound": bool(hwnd),
             "screen": screen,
             "element_count": len(elements),
             "truncated": truncated,
-            "supported_actions": list(ACTIONS),
+            "supported_actions": list(self.capabilities().actions),
+            "available_apps": list(self.allowed_apps),
         }
 
         display_title = title or "<无标题>"
@@ -222,7 +232,7 @@ class WindowsInputDriver(DesktopDriver):
                 f"未读取到可暴露的 UI Automation 控件。{bound}"
             )
         untrusted = "\n".join(part for part in (title, screen_summary(list(elements), max_chars=1200)) if part)
-        return Observation(
+        observation = Observation(
             driver_id=DRIVER_ID,
             platform="windows",
             app=app,
@@ -231,6 +241,59 @@ class WindowsInputDriver(DesktopDriver):
             state=state,
             untrusted_content=untrusted[:2000],
         )
+        if bind:
+            self.bind_plan(observation)
+        return observation
+
+    def bind_plan(self, observation: Observation) -> None:
+        with self._lock:
+            self._window = dict(observation.state["window"])
+            self._snapshot = observation.elements
+            self._screen = dict(observation.state["screen"])
+
+    def target_context(self, action: Action) -> str:
+        if action.type == ActionType.PRESS_KEY:
+            return str((self._window or {}).get("process", ""))
+        target = next((e for e in self._snapshot if e["id"] == action.element_id), {})
+        return self._label(target)
+
+    @staticmethod
+    def _label(target: dict[str, Any]) -> str:
+        return " ".join(str(target.get(k) or "") for k in ("name", "automation_id", "role")).strip()
+
+    @staticmethod
+    def _verify_frame(window, info):
+        verify_foreground(window, info)
+        root = (info.get("root") or {}).get("runtime_id")
+        if window.get("runtime_id") and root and window["runtime_id"] != root:
+            raise InputError("TARGET_WINDOW_CHANGED", "窗口根控件身份已变化。")
+
+    def observe_after(self, action: Action, goal: str, cancel_event: threading.Event) -> Observation:
+        # Never call observe() here: a new foreground window must not silently
+        # become the target of an existing plan.
+        launching = action.type == ActionType.OPEN_APP
+        window = self._window or {}
+        try:
+            self._check_target(window, cancel_event)
+            info = self._fresh_elements()
+            self._verify_frame(window, info)
+            self._check_target(window, cancel_event)
+            if launching:
+                if (self._launched is None or self._launched.poll() is not None
+                        or info["pid"] != self._launched.pid
+                        or str(info.get("process", "")).lower() != SYSTEM_APPS.get(action.app)):
+                    raise InputError("TARGET_WINDOW_CHANGED", "新窗口不属于获准启动的进程。")
+            if action.element_id:
+                target = locate_element(self._snapshot, info["elements"], action.element_id)
+                ensure_actionable(target)
+                if action.type == ActionType.TYPE_TEXT and target.get("is_password"):
+                    raise InputError("PASSWORD_FIELD_BLOCKED", "动作后目标已变为密码字段。")
+                if action.type == ActionType.TYPE_TEXT:
+                    self._focus(target)
+                    self._check_target(window, cancel_event)
+            return self._frame(info, bind=launching)
+        except InputError as exc:
+            raise AppError(exc.code, exc.message, status=409) from exc
 
     # ------------------------------------------------------------- execute
     def execute(self, action: Action, cancel_event: threading.Event) -> ActionResult:
@@ -239,11 +302,11 @@ class WindowsInputDriver(DesktopDriver):
             return self._wait(action, cancel_event)
         if not IS_WINDOWS:
             return ActionResult(False, False, "Windows 受控输入仅在 Windows 上可用。", "UNSUPPORTED_PLATFORM")
-        if action_type == ActionType.OPEN_APP.value:
+        if action_type == ActionType.OPEN_APP.value and not self.allowed_apps:
             return ActionResult(
                 False,
                 False,
-                "windows-input 预览不支持 open_app：单次观察规划无法定位新打开窗口的控件；请先把目标窗口置于前台。",
+                "未通过 --allow-app 授权任何系统应用，拒绝启动。",
                 "UNSUPPORTED_ACTION",
             )
         with self._lock:
@@ -258,6 +321,8 @@ class WindowsInputDriver(DesktopDriver):
                 "OBSERVATION_REQUIRED",
             )
         try:
+            if action_type == ActionType.OPEN_APP:
+                return self._launch(action, window, cancel_event)
             if action_type == ActionType.CLICK_ELEMENT.value:
                 return self._click(action, window, snapshot, cancel_event)
             if action_type == ActionType.TYPE_TEXT.value:
@@ -295,12 +360,13 @@ class WindowsInputDriver(DesktopDriver):
             return self._get_backend().observe(self.max_depth, self.max_elements)
         except UiaError as exc:
             code = "OBSERVATION_TIMEOUT" if exc.code == "UIA_TIMEOUT" else "OBSERVATION_FAILED"
-            raise InputError(code, f"动作前重新观察失败：{exc.message}") from exc
+            raise InputError(code, f"重新观察失败：{exc.message}") from exc
         except OSError as exc:
-            raise InputError("OBSERVATION_FAILED", f"动作前重新观察失败：{exc}") from exc
+            raise InputError("OBSERVATION_FAILED", "重新观察失败。") from exc
 
     def _resolve_target(self, element_id: str, snapshot: tuple[dict[str, Any], ...]) -> tuple[dict[str, Any], int, int]:
         fresh = self._fresh_elements()
+        self._verify_frame(self._window or {}, fresh)
         element = locate_element(snapshot, fresh.get("elements") or [], element_id)
         screen = fresh.get("screen") or {}
         width = int(screen.get("width") or 0)
@@ -342,6 +408,46 @@ class WindowsInputDriver(DesktopDriver):
             time.sleep(min(0.01, remaining))
 
     # ------------------------------------------------------------ actions
+    def _launch(self, action: Action, window: dict[str, Any], cancel_event: threading.Event) -> ActionResult:
+        if action.app not in self.allowed_apps:
+            raise InputError("APP_NOT_ALLOWED", "应用未获得本机启动授权。")
+        self._check_target(window, cancel_event)
+        try:
+            child = self._get_backend().launch(action.app)
+        except OSError as exc:
+            raise InputError("APP_LAUNCH_FAILED", "无法启动指定的系统应用。") from exc
+        deadline = time.monotonic() + self.observe_timeout
+        while not cancel_event.is_set() and time.monotonic() < deadline:
+            current = self._get_backend().foreground()
+            if child.poll() is not None:
+                break
+            if (current.get("pid") == child.pid and current.get("hwnd") and current["hwnd"] != window["hwnd"]
+                    and not current.get("minimized") and current.get("process", "").lower() == SYSTEM_APPS[action.app]):
+                with self._lock:
+                    self._launched = child
+                    self._window = current
+                    self._snapshot = ()
+                return ActionResult(True, False, "已启动系统应用，等待复核新窗口。")
+            cancel_event.wait(0.05)
+        code = "STOPPED" if cancel_event.is_set() else "APP_WINDOW_TIMEOUT"
+        return ActionResult(False, False, "已请求启动，但未确认新进程的前台窗口。应用可能已打开，不重试。", code)
+
+    def _focus(self, expected: dict[str, Any] | None = None) -> dict[str, Any]:
+        try:
+            focus = self._get_backend().focused()
+        except UiaError as exc:
+            code = "FOCUS_TIMEOUT" if exc.code == "UIA_TIMEOUT" else "FOCUS_UNAVAILABLE"
+            raise InputError(code, "无法确认焦点，拒绝键盘输入。") from exc
+        if not focus:
+            raise InputError("FOCUS_UNAVAILABLE", "无法读取焦点，拒绝键盘输入。")
+        if focus.get("is_password"):
+            raise InputError("PASSWORD_FIELD_BLOCKED", "焦点为密码字段，拒绝键盘输入。")
+        if expected and not identity_matches(expected, focus):
+            raise InputError("FOCUS_CHANGED", "当前焦点与指定编辑区不一致。")
+        if expected:
+            ensure_actionable(focus)
+        return focus
+
     def _click(
         self,
         action: Action,
@@ -352,6 +458,11 @@ class WindowsInputDriver(DesktopDriver):
         self._check_target(window, cancel_event)
         element, x, y = self._resolve_target(action.element_id or "", snapshot)
         ensure_actionable(element)
+        decision = SafetyPolicy().evaluate(action, target=self._label(element))
+        if decision.prohibited:
+            raise InputError("POLICY_PROHIBITED", decision.reasons[0])
+        if decision.requires_approval and self.target_context(action) != self._label(element):
+            raise InputError("ELEMENT_CHANGED", "动作目标的审批上下文已变化。")
         self._check_target(window, cancel_event)
         self._click_point(x, y, window, cancel_event)
         label = str(element.get("name") or action.label or action.element_id)
@@ -382,6 +493,9 @@ class WindowsInputDriver(DesktopDriver):
             element, x, y = self._resolve_target(action.element_id or "", snapshot)
             if element.get("is_password"):
                 raise InputError("PASSWORD_FIELD_BLOCKED", "目标是密码字段；受控输入驱动拒绝向密码字段输入任何文本。")
+            decision = SafetyPolicy().evaluate(action, target=self._label(element))
+            if decision.prohibited:
+                raise InputError("POLICY_PROHIBITED", decision.reasons[0])
             ensure_actionable(element)
             role = str(element.get("role") or "")
             if role not in EDITABLE_ROLES:
@@ -393,6 +507,7 @@ class WindowsInputDriver(DesktopDriver):
             self._click_point(x, y, window, cancel_event)  # focus the field with one verified click
             clicked = True
             self._settle(window, cancel_event)
+            self._focus(element)
             before_value = self._read_value(element)
         except InputError as exc:
             if clicked:
@@ -405,6 +520,9 @@ class WindowsInputDriver(DesktopDriver):
         delivered = 0
         for unit in units:
             try:
+                if cancel_event.is_set():
+                    raise InputError("STOPPED", "收到停止信号，动作已中止。")
+                self._focus(element)
                 self._check_target(window, cancel_event)
             except InputError as exc:
                 return ActionResult(
@@ -452,6 +570,12 @@ class WindowsInputDriver(DesktopDriver):
         if vk is None:
             return ActionResult(False, False, f"按键 {key} 不在受控输入白名单内。", "UNSUPPORTED_KEY")
         self._check_target(window, cancel_event)
+        focus = self._focus()
+        decision = SafetyPolicy().evaluate(action, target=self._label(focus))
+        if decision.prohibited or (decision.requires_approval and
+                                   not SafetyPolicy().evaluate(action, target=self.target_context(action)).requires_approval):
+            raise InputError("POLICY_PROHIBITED", "焦点控件命中限制，拒绝按键。")
+        self._check_target(window, cancel_event)
         self._get_backend().send_key(vk, key in EXTENDED_KEYS)
         return ActionResult(True, False, f"已向前台窗口发送按键 {key}；未做状态验证。")
 
@@ -485,6 +609,9 @@ class WindowsInputDriver(DesktopDriver):
 
     def _wait(self, action: Action, cancel_event: threading.Event) -> ActionResult:
         seconds = int(action.amount or 0)
+        started = time.monotonic()
         if cancel_event.wait(seconds):
             return ActionResult(False, False, "等待被停止信号中断。", "STOPPED", None)
+        if seconds > 0 and time.monotonic() - started >= seconds:
+            return ActionResult(True, True, f"单调时钟确认已等待至少 {seconds} 秒。未判断应用是否就绪。")
         return ActionResult(True, False, f"已等待 {seconds} 秒（无状态变化）。")
