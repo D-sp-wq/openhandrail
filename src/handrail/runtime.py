@@ -39,6 +39,7 @@ from .domain import (
     StepState,
     TaskStatus,
     VerificationStatus,
+    VisionFrame,
     action_hash,
     isoformat,
     new_id,
@@ -48,11 +49,18 @@ from .domain import (
 from .drivers.base import DesktopDriver
 from .drivers.sandbox import SandboxDriver
 from .drivers.windows_probe import probe_supported
+from .drivers.windows_vision import (
+    MAX_VISION_FRAME_BYTES,
+    MAX_VISION_FRAMES_PER_TASK,
+    VISION_FRAME_MAX_EDGE,
+    build_vision_frame,
+)
 from .drivers.windows_input_driver import ACTION_RESULT_CONTRACT, LAUNCH_CODES, input_supported
 from .drivers.windows_uia_driver import uia_supported
 from .hotkey import DEFAULT_HOTKEY, DEFAULT_SUMMON_HOTKEY, hotkey_supported
 from .providers import (
     CATALOG,
+    MAX_REQUEST_BYTES,
     DemoProvider,
     ModelProvider,
     ProviderConfig,
@@ -636,6 +644,7 @@ class ControlPlane:
                 else {},
             },
             "privacy_mask": self.mask_config.describe(),
+            "vision_input": self.vision_input_info(),
             "voice": self.voice.status(),
             "browser_dom": self.browser_dom.describe(),
             "watch": self.watch.status(),
@@ -655,6 +664,45 @@ class ControlPlane:
             "boundary": "local-loopback-only",
             "remote_pairing": "disabled",
         }
+
+    def vision_input_info(self) -> dict[str, Any]:
+        """Read-only status of the opt-in vision observation input (ADR 0017)."""
+
+        vision = self.vision
+        enabled = bool(vision is not None and getattr(vision, "vision", False) is True)
+        apps = list(getattr(vision, "apps", ()) or ()) if vision is not None else []
+        return {
+            "supported": bool(uia_supported()),
+            "enabled": enabled,
+            "capture_apps": apps if enabled else [],
+            "providers_with_image_input": sorted(
+                provider_id for provider_id, caps in CATALOG.items() if caps.supports_image_input
+            ),
+            "frames_persisted": False,
+            "limits": {
+                "max_frame_edge": VISION_FRAME_MAX_EDGE,
+                "max_frame_bytes": MAX_VISION_FRAME_BYTES,
+                "max_frames_per_task": MAX_VISION_FRAMES_PER_TASK,
+                "max_request_bytes": MAX_REQUEST_BYTES,
+            },
+            "note": (
+                "视觉输入 Preview（ADR 0017），默认关闭：仅在 windows-uia / windows-input 驱动下，"
+                "同时显式指定 --vision 与 --capture-app 才采集；截图只在内存，不落盘、不进 SQLite/事件/导出；"
+                "隐私遮罩先于采集；只对声明 supports_image_input 的 Provider 附带图像；"
+                "失败/超时降级为无图规划；真实视觉模型尚未实测。"
+            ),
+        }
+
+    def _vision_frames_used(self, task_id: str) -> int:
+        """Count frames already attached across this task's planning segments."""
+
+        return sum(
+            1
+            for event in self.repo.list_events(task_id)
+            if event["type"] == "observation.captured"
+            and isinstance((event.get("payload") or {}).get("vision_frame"), dict)
+            and event["payload"]["vision_frame"].get("attached") is True
+        )
 
     def _credential_vault_info(self) -> dict[str, Any]:
         persistent = bool(self.vault.persistent)
@@ -1377,20 +1425,72 @@ class ControlPlane:
         # above is untouched and approval/policy semantics do not change.
         observation, mask_detail = apply_mask_to_observation(observation, self.mask_config)
         self.audit_mask_decision(mask_detail, surface="observation", task_id=task_id)
-        # Only this ephemeral planning copy carries OCR text. Never put it in
-        # checkpoints, audit payloads or the normal mobile task response.
+        # Only this ephemeral planning copy carries OCR text and (ADR 0017) an
+        # in-memory screenshot frame. Never put them in checkpoints, audit
+        # payloads, SQLite, exports or the normal task response; only bounded
+        # frame metadata (hash/bytes/size) goes to the event below.
         vision = self.vision
-        if (vision and vision.context and task["provider_id"] != "demo"
-                and mask_detail["decision"] == "allow"
-                and observation.app.lower() in vision.apps and session.driver is self.driver):
+        ocr_allowed = bool(
+            vision and vision.context and task["provider_id"] != "demo"
+            and mask_detail["decision"] == "allow"
+            and observation.app.lower() in vision.apps and session.driver is self.driver
+        )
+        vision_on = bool(vision is not None and getattr(vision, "vision", False) is True)
+        frame_meta: dict[str, Any] | None = None
+        frame_allowed = False
+        if vision_on:
+            if task["provider_id"] == "demo" or task.get("workflow") or task.get("remote_desktop"):
+                frame_meta = {"attached": False, "reason": "NOT_APPLICABLE"}
+            elif getattr(provider.caps, "supports_image_input", False) is not True:
+                frame_meta = {"attached": False, "reason": "PROVIDER_UNSUPPORTED"}
+            elif mask_detail["decision"] != "allow":
+                # 隐私遮罩先于采集：deny / mask_all 一律不截图（fail-closed）。
+                frame_meta = {"attached": False, "reason": "MASKED"}
+            elif observation.app.lower() not in vision.apps:
+                frame_meta = {"attached": False, "reason": "APP_NOT_AUTHORIZED"}
+            elif session.driver is not self.driver:
+                frame_meta = {"attached": False, "reason": "SHARED_DRIVER_REQUIRED"}
+            elif self._vision_frames_used(task_id) >= MAX_VISION_FRAMES_PER_TASK:
+                frame_meta = {"attached": False, "reason": "FRAME_BUDGET_EXHAUSTED"}
+            else:
+                frame_allowed = True
+        frames: tuple[VisionFrame, ...] = ()
+        ocr_scan_text = ""
+        if ocr_allowed or frame_allowed:
             self._checkpoint(task_id, session)
-            result = vision.capture(preview=False, expected=observation.state["window"])
-            if result["status"] == "unavailable":
-                raise AppError("OCR_UNAVAILABLE", "Windows 本地 OCR 不可用，请检查语言包。", status=503)
-            observation = replace(observation,
-                                  state={**observation.state, "ocr_text": result["text"]},
-                                  untrusted_content=observation.untrusted_content + "\n" + result["text"])
-        injection_flags = scan_untrusted_text(observation.untrusted_content)
+            try:
+                result = vision.capture(
+                    ocr=ocr_allowed or frame_allowed,
+                    preview=frame_allowed,
+                    expected=observation.state["window"],
+                )
+            except AppError as exc:
+                if ocr_allowed:
+                    raise
+                # 视觉截图失败/超时/窗口变化一律降级为无图规划，不失败任务（ADR 0017）。
+                result = None
+                frame_meta = {"attached": False, "reason": exc.code}
+            if result is not None:
+                ocr_text = result.get("text") if isinstance(result.get("text"), str) else ""
+                if ocr_allowed:
+                    if result["status"] == "unavailable":
+                        raise AppError("OCR_UNAVAILABLE", "Windows 本地 OCR 不可用，请检查语言包。", status=503)
+                    observation = replace(
+                        observation,
+                        state={**observation.state, "ocr_text": ocr_text},
+                        untrusted_content=observation.untrusted_content + "\n" + ocr_text,
+                    )
+                elif frame_allowed and ocr_text:
+                    # 仅用于提示注入审计标记，不进入规划上下文（未开启 --ocr-context）。
+                    ocr_scan_text = "\n" + ocr_text
+                if frame_allowed:
+                    frame, reason = build_vision_frame(result, app=observation.app)
+                    if frame is None:
+                        frame_meta = {"attached": False, "reason": reason}
+                    else:
+                        frames = (frame,)
+                        frame_meta = {"attached": True, **frame.metadata()}
+        injection_flags = scan_untrusted_text(observation.untrusted_content + ocr_scan_text)
         with self._lock:
             if session.stop_event.is_set():
                 raise _Stopped
@@ -1408,12 +1508,16 @@ class ControlPlane:
                     "ocr_characters": len((observation.state or {}).get("ocr_text", "")),
                     "injection_flags": injection_flags,
                     "mask_decision": mask_detail["decision"],
+                    "vision_frame": frame_meta,
                 },
             )
 
         self._checkpoint(task_id, session)
         try:
             context = checkpoints.with_progress(observation, completed)
+            if frames:
+                # 仅本次规划调用可见；不进入检查点、事件、导出或任务响应。
+                context = replace(context, frames=frames)
             if task.get("workflow"):
                 plan = self._workflow_segment(task, offset)
             elif task.get("remote_desktop"):

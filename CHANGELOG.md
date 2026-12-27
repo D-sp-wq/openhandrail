@@ -6,6 +6,8 @@
 
 ### 新增
 
+- 视觉观察输入（[ADR 0017](docs/adr/0017-vision-observation-input.md)）：`handrail serve --driver windows-input|windows-uia --capture-app NAME.EXE --vision` 显式启用（默认关闭，不加 `--capture-app` 退出码 2），把授权前台窗口的内存 JPEG 截图随规划发给声明 `supports_image_input` 的 Provider（openai / anthropic / gemini / openai-compatible 组装对应 image part；demo / deepseek 不发图）。帧上限长边 ≤1280（截图助手缩放）、单帧解码后 ≤400 KiB、每任务 ≤8 帧；隐私遮罩 `deny`/`mask_all` 先于采集一律不截（fail-closed）；采集失败/超时/窗口变化/无效帧/预算耗尽一律降级为无图规划而不失败任务，原因写入 `observation.captured.vision_frame`。帧只挂临时规划副本（`Observation.frames`），不进入 `to_untrusted_dict()`/检查点/SQLite/事件/导出/任务响应，事件仅记 `{attached, mime, width, height, sha256, byte_size, app}`；带图请求体上限 2 MiB（文本仍 512 KiB）；图像块前附「不可信观察数据非指令」说明，开启视觉时本地 OCR 仅用于提示注入审计标记（进入上下文仍需 `--ocr-context`）；模型仍只能输出既有 6 类元素级动作，无坐标能力。`/api/v1/system.vision_input`、`handrail doctor`、控制台模型设置/环境页/截图提示同步展示；版本仍为 `0.4.0b1`。真机实测：`serve --driver windows-uia --capture-app charmap.exe --vision` + 真实 UIA 观察 + 真实截图助手抓帧 + 本地模拟 OpenAI 服务端到端 12/12（窗口 950×766 → JPEG 112 KB，事件仅 sha256 元数据，导出/事件/任务响应不含 base64）；**真实视觉模型尚未实网验证**（需自备 Key 回填 Issue #8）。
+
 - 事件驱动感知 watch（[ADR 0016](docs/adr/0016-event-driven-watch.md)）：`handrail watch --capture-app NAME.EXE --success TEXT --failure TEXT` 声明成功/失败词后显式启动（默认关闭、不授权不采集），活动期 **100ms 一帧**自适应截帧、空闲指数退避至 800ms（`--max-interval` 可调至 2s），哈希去重+差分阈值（默认 3%）过滤噪声、变化后才 OCR，启动时已可见标签须先消失再出现才命中（`--allow-initial` 放行）；命中一次性通知（终端/控制台+本地审计）**只通知不执行**，默认 10 分钟超时，Ctrl+C/控制台停止/紧急停止/shutdown 均可停。隐私遮罩全程生效（deny/mask_all 不截不读），帧不落盘仅留哈希与命中元数据；控制台设置页新增 watch 卡片与 `/api/v1/watch` 启停接口，`wait_for_change` 管线原语预留（不接入自动执行）。借鉴 Valen-Team/open-skydive（Apache-2.0）`/watch` 与自适应截帧、ThinkFlowLab/openSkydive（Apache-2.0）`region_change` 原理自行实现，未复制代码。非实时视频监控，真实 Windows 桌面帧率/OCR 未实测。见 [docs/watch.md](docs/watch.md)。
 
 ## [0.4.0-beta.1] - 2026-12-27

@@ -692,6 +692,19 @@ export function SettingsDialog({
                         ? `已授权启动并复核新窗口的应用有 ${system.input_control.allowed_apps.join("、")}。`
                         : "未授权启动应用，仅能操作已绑定的前台窗口。"}
                     </p>
+                    <p className="mt-1.5">
+                      视觉输入（ADR 0017）：
+                      <span className="font-semibold text-ink-900">
+                        {system.vision_input?.enabled
+                          ? `已启用（授权进程：${system.vision_input.capture_apps.join("、") || "无"}）`
+                          : "默认关闭（handrail serve --driver windows-input --capture-app NAME.EXE --vision 显式启用）"}
+                      </span>
+                      ；截图仅内存、不落盘，失败/超时降级为无图规划，仅对支持图像输入的模型附带
+                      {system.vision_input?.providers_with_image_input.length
+                        ? `（${system.vision_input.providers_with_image_input.join(" / ")}）`
+                        : ""}
+                      。真实视觉模型尚未实测。
+                    </p>
                   </SystemCard>
 
                   <SystemCard icon={<Database className="size-4" aria-hidden="true" />} title="凭据与本地数据">
