@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import json
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from handrail.domain import Action, AppError, isoformat
+from handrail.domain import Action, AppError, Plan, PlanStep, isoformat
 from handrail.drivers.sandbox import SandboxDriver
+from handrail.providers import DemoProvider
 from handrail.runtime import ControlPlane
 from handrail.storage import Repository
 from handrail.vault import CredentialVault, CredentialVaultError
@@ -20,6 +23,7 @@ from tests.helpers import (
     event_types,
     new_plane,
     wait_for,
+    wait_until,
 )
 
 SECRET = "sk-runtime-secret-abcdef1234567890"
@@ -54,7 +58,6 @@ class FakePersistentVault(CredentialVault):
 class SandboxDriverTests(unittest.TestCase):
     def test_driver_refuses_destructive_action_even_if_called_directly(self) -> None:
         driver = SandboxDriver()
-        import threading
 
         cancel = threading.Event()
         self.assertTrue(driver.execute(Action.from_dict({"type": "open_app", "app": "files"}), cancel).executed)
@@ -224,6 +227,90 @@ class TaskFlowTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "NO_PENDING_APPROVAL")
         self.assertEqual(self.plane.stop_task(waiting["id"])["status"], "stopped")
         self.assertIn("task.stopped", event_types(self.plane, waiting["id"]))
+
+    def test_stop_after_approval_before_resumed_worker_runs(self) -> None:
+        task_id = self.plane.create_task(goal="给团队发送消息：周报已更新")["id"]
+        waiting = wait_for(self.plane, task_id, {"waiting_approval"})
+        index = waiting["pending_approval"]["step_seq"]
+        # Hold the execution lane so approval commits but the resumed worker cannot dispatch.
+        with self.plane._exec_lock:
+            approved = approve(self.plane, waiting)
+            self.assertEqual(approved["plan"][index]["state"], "approved_once")
+            with self.assertRaises(AppError) as ctx:
+                approve(self.plane, waiting)
+            self.assertEqual(ctx.exception.code, "NO_PENDING_APPROVAL")
+            self.plane.stop_task(task_id)
+        self._join_workers()
+        stopped = self.plane.get_task(task_id)
+        self.assertEqual(stopped["status"], "stopped")
+        self.assertIsNone(stopped["pending_approval"])
+        self.assertIsNone(stopped["plan"][index]["approval"])
+        self.assertEqual(stopped["plan"][index]["state"], "pending")
+        self.assertEqual(self.plane.driver.snapshot()["messages"]["outbox"], [])
+        self.assertEqual(event_types(self.plane, task_id).count("approval.resolved"), 1)
+
+    def _join_workers(self) -> None:
+        # A stopped task can still have a driver result in flight. Check its final audit trail.
+        with self.plane._lock:
+            workers = list(self.plane._threads)
+        for worker in workers:
+            worker.join(timeout=5)
+            self.assertFalse(worker.is_alive())
+
+    def test_pause_during_dispatch_then_stop_at_step_boundary(self) -> None:
+        dispatched = threading.Event()
+        release = threading.Event()
+        execute = self.plane.driver.execute
+
+        def hold_result(action, cancel):
+            result = execute(action, cancel)
+            dispatched.set()
+            if not release.wait(5):
+                raise AppError("TEST_GATE_TIMEOUT", "driver result was not released")
+            return result
+
+        with patch.object(self.plane.driver, "execute", hold_result):
+            task_id = self.plane.create_task(goal="用计算器计算 12 × 7")["id"]
+            try:
+                self.assertTrue(dispatched.wait(5))
+                self.plane.pause_task(task_id)
+            finally:
+                release.set()
+            wait_until(lambda: "action.completed" in event_types(self.plane, task_id))
+            self.assertEqual(self.plane.get_task(task_id)["status"], "paused")
+            self.plane.stop_task(task_id)
+            self._join_workers()
+        stopped = self.plane.get_task(task_id)
+        self.assertEqual(stopped["status"], "stopped")
+        self.assertEqual(stopped["current_step"], 1)
+        self.assertEqual(stopped["plan"][0]["state"], "done")
+        self.assertEqual(event_types(self.plane, task_id).count("action.started"), 1)
+        self.assertEqual(self.plane.driver.snapshot()["executed_count"], 1)
+
+    def test_stop_interrupts_sandbox_wait_without_starting_next_action(self) -> None:
+        entered = threading.Event()
+        driver = self.plane.driver
+        assert isinstance(driver, SandboxDriver)
+        sandbox_wait = driver._wait
+
+        def signal_wait(action, cancel):
+            entered.set()
+            return sandbox_wait(action, cancel)
+
+        plan = Plan(summary="等待后打开计算器", steps=(
+            PlanStep("等待", Action.from_dict({"type": "wait", "amount": 5})),
+            PlanStep("打开计算器", Action.from_dict({"type": "open_app", "app": "calculator"})),
+        ))
+        with patch.object(DemoProvider, "plan", return_value=plan), patch.object(driver, "_wait", signal_wait):
+            task_id = self.plane.create_task(goal=plan.summary)["id"]
+            self.assertTrue(entered.wait(5))
+            self.plane.stop_task(task_id)
+            self._join_workers()
+        stopped = self.plane.get_task(task_id)
+        self.assertEqual(stopped["status"], "stopped")
+        self.assertEqual(stopped["plan"][0]["error_code"], "STOPPED")
+        self.assertEqual(event_types(self.plane, task_id).count("action.started"), 1)
+        self.assertEqual(driver.snapshot()["executed_count"], 0)
 
     def test_pause_during_planning_blocks_actions_until_resumed(self) -> None:
         provider = GateDemoProvider()
@@ -566,14 +653,12 @@ class ProviderConfigurationTests(unittest.TestCase):
         repo = Repository(":memory:")
         now = isoformat()
         stale = {
-            "id": "task_0123456789abcdef",
             "goal": "中断的任务",
             "mode": "act",
             "provider_id": "demo",
             "provider_label": "演示 Provider",
             "provider_model": "scripted-sandbox-v1",
             "driver_id": "sandbox",
-            "status": "running",
             "version": 3,
             "created_at": now,
             "updated_at": now,
@@ -588,14 +673,24 @@ class ProviderConfigurationTests(unittest.TestCase):
             "error_message": None,
             "result_summary": "",
         }
-        repo.save_task(stale)
-        repo.append_event(stale["id"], "task.created", {})
+        tasks = {}
+        for number, status in enumerate(("queued", "planning", "running", "waiting_approval", "paused")):
+            task_id = f"task_{number:016x}"
+            task = dict(stale, id=task_id, status=status)
+            if status == "waiting_approval":
+                task["pending_approval"] = {"step_seq": 0, "action_hash": "0" * 64}
+            repo.save_task(task)
+            repo.append_event(task_id, "task.created", {})
+            tasks[task_id] = status
         plane = ControlPlane(repo)
         try:
-            recovered = plane.get_task(stale["id"])
-            self.assertEqual(recovered["status"], "failed")
-            self.assertEqual(recovered["error_code"], "INTERRUPTED_BY_RESTART")
-            self.assertIn("task.failed", event_types(plane, stale["id"]))
+            for task_id, status in tasks.items():
+                with self.subTest(status=status):
+                    recovered = plane.get_task(task_id)
+                    self.assertEqual(recovered["status"], "failed")
+                    self.assertEqual(recovered["error_code"], "INTERRUPTED_BY_RESTART")
+                    self.assertIsNone(recovered["pending_approval"])
+                    self.assertEqual(event_types(plane, task_id), ["task.created", "task.failed"])
             self.assertEqual(plane.driver.snapshot()["executed_count"], 0)
         finally:
             plane.shutdown()

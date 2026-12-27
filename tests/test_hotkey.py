@@ -49,7 +49,7 @@ from handrail.hotkey import (
 )
 from handrail.runtime import ControlPlane
 from handrail.storage import Repository
-from tests.helpers import new_plane, wait_for, wait_until
+from tests.helpers import event_types, new_plane, wait_for, wait_until
 
 LIVE_HOTKEY = os.environ.get("OPENHANDRAIL_TEST_HOTKEY") == "1"
 
@@ -341,6 +341,11 @@ class ControlPlaneEmergencyStopTests(unittest.TestCase):
             self.assertEqual(result["stopped_task_ids"], [task_id])
             self.assertIsNotNone(result["triggered_at"])
 
+            self.assertTrue(driver.finished.wait(1.0))
+            self.assertIsNotNone(driver.cancelled_at)
+            self.assertLess(driver.cancelled_at - started, 0.5)
+            # Stop sets the task status before the worker records the driver's result.
+            wait_until(lambda: "action.completed" in event_types(plane, task_id))
             task = wait_for(plane, task_id, {"stopped", "failed", "completed"})
             self.assertEqual(task["status"], "stopped")
             self.assertEqual(task["verification"], "unverified")
@@ -350,9 +355,6 @@ class ControlPlaneEmergencyStopTests(unittest.TestCase):
             self.assertEqual(task["plan"][0]["error_code"], "STOPPED")
             self.assertEqual(task["plan"][1]["state"], "pending")
 
-            self.assertTrue(driver.finished.wait(1.0))
-            self.assertIsNotNone(driver.cancelled_at)
-            self.assertLess(driver.cancelled_at - started, 0.5)
             self.assertEqual(driver.calls, ["wait"])
 
             events = plane.get_events(task_id)["events"]
