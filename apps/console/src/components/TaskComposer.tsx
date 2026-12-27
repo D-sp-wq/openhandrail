@@ -31,6 +31,8 @@ interface TaskComposerProps {
   dictation?: boolean;
   busy: boolean;
   error: string | null;
+  /** 紧凑悬浮模式：隐藏首屏文案、示例、侧栏与设置入口，只留任务输入。 */
+  compact?: boolean;
   onCreate: (input: { goal: string; mode: ExecutionMode; provider_id: string }) => void;
   onOpenSettings: (providerId: string) => void;
 }
@@ -63,6 +65,7 @@ export function TaskComposer({
   dictation,
   busy,
   error,
+  compact = false,
   onCreate,
   onOpenSettings,
 }: TaskComposerProps) {
@@ -97,9 +100,11 @@ export function TaskComposer({
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1240px] px-4 pb-16 pt-5 sm:px-6 lg:px-10 lg:pt-10">
-      <div className="grid animate-rise gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start xl:gap-12">
+    <div className={compact ? "w-full" : "mx-auto w-full max-w-[1240px] px-4 pb-16 pt-5 sm:px-6 lg:px-10 lg:pt-10"}>
+      <div className={compact ? "animate-rise" : "grid animate-rise gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start xl:gap-12"}>
         <div className="min-w-0">
+          {!compact ? (
+            <>
           <div className="inline-flex items-center gap-2.5 text-[11px] font-bold uppercase tracking-[0.24em] text-rail-700">
             <Sparkles className="size-3.5" aria-hidden="true" />
             OpenHandrail · v0.3 Alpha Preview
@@ -111,10 +116,12 @@ export function TaskComposer({
           <p className="mt-4 max-w-[650px] text-pretty text-[15px] leading-7 text-ink-700 sm:text-base">
             一个模型中立、可观察、可随时打断的开源桌面智能体基础。先看计划，再过策略，最后用环境状态复核结果——每一步都留下证据。
           </p>
+            </>
+          ) : null}
 
           <form
             onSubmit={handleSubmit}
-            className="mt-8 rounded-[1.75rem] border border-ink-950/10 bg-paper-50/95 p-5 shadow-lift backdrop-blur-sm sm:p-7"
+            className={compact ? "rounded-[1.5rem] border border-ink-950/10 bg-paper-50/95 p-4 shadow-lift backdrop-blur-sm sm:p-5" : "mt-8 rounded-[1.75rem] border border-ink-950/10 bg-paper-50/95 p-5 shadow-lift backdrop-blur-sm sm:p-7"}
             aria-label="创建新任务"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -139,7 +146,7 @@ export function TaskComposer({
               <textarea
                 id="task-goal"
                 name="goal"
-                rows={4}
+                rows={compact ? 3 : 4}
                 maxLength={2000}
                 value={goal}
                 onChange={(event) => setGoal(event.target.value)}
@@ -148,6 +155,7 @@ export function TaskComposer({
               />
               {dictation && <Dictation busy={busy} onListen={setListening}
                 onText={text => setGoal(previous => (previous + text).slice(0, 2000))} />}
+              {!compact ? (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span className="mr-1 text-xs font-medium text-ink-500">{examples.length ? "受控示例" : "未授权启动应用，请使用 --allow-app 配置"}</span>
                 {examples.map((example) => (
@@ -162,6 +170,7 @@ export function TaskComposer({
                   </button>
                 ))}
               </div>
+              ) : null}
             </div>
 
             {realInput && allowedApps.some(a => !["charmap","notepad","mspaint"].includes(a)) &&
@@ -231,10 +240,12 @@ export function TaskComposer({
                     ))}
                   </select>
                 </div>
-                <Button variant="secondary" onClick={() => onOpenSettings(providerId)}>
-                  <SlidersHorizontal className="size-4" aria-hidden="true" />
-                  模型设置
-                </Button>
+                {!compact ? (
+                  <Button variant="secondary" onClick={() => onOpenSettings(providerId)}>
+                    <SlidersHorizontal className="size-4" aria-hidden="true" />
+                    模型设置
+                  </Button>
+                ) : null}
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-500">
                 {selectedProvider?.id === "demo" ? (
@@ -263,7 +274,7 @@ export function TaskComposer({
                     <Badge tone="amber" dot>
                       未配置
                     </Badge>
-                    <span>先在“模型设置”中填写模型 ID 与凭据，再发起真实模型任务。</span>
+                    <span>{compact ? "该 Provider 未配置；请打开完整控制台的“模型设置”填写模型 ID 与凭据。" : "先在“模型设置”中填写模型 ID 与凭据，再发起真实模型任务。"}</span>
                   </>
                 )}
                 {selectedProvider && selectedProvider.id !== "demo" ? (
@@ -296,6 +307,7 @@ export function TaskComposer({
             </div>
           </form>
 
+          {!compact ? (
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 px-1 text-xs text-ink-500">
             <span className="inline-flex items-center gap-1.5">
               <span className="size-1.5 rounded-full bg-rail-500" aria-hidden="true" />
@@ -310,8 +322,10 @@ export function TaskComposer({
               默认不保存截图与连续音视频
             </span>
           </div>
+          ) : null}
         </div>
 
+        {!compact ? (
         <aside className="space-y-4 lg:sticky lg:top-8">
           <section className="relative overflow-hidden rounded-[1.75rem] bg-ink-950 p-6 text-paper-50 shadow-lift">
             <div
@@ -403,6 +417,7 @@ export function TaskComposer({
             />
           </a>
         </aside>
+        ) : null}
       </div>
     </div>
   );

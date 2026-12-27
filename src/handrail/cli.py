@@ -22,12 +22,16 @@ from .drivers.windows_vision import WindowVision
 from .drivers.windows_uia_driver import WindowsUiaObserverDriver, uia_supported
 from .hotkey import (
     DEFAULT_HOTKEY,
+    DEFAULT_SUMMON_HOTKEY,
     EmergencyHotkey,
     HotkeyError,
+    SummonHotkey,
     hotkey_supported,
+    open_overlay,
     parse_hotkey,
     parse_hotkey_setting,
     probe_hotkey,
+    validate_hotkey_pair,
 )
 from .runtime import ControlPlane
 from .server import make_server, serve_forever
@@ -129,6 +133,16 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="SPEC",
         help=f"全局紧急停止热键，例如 {DEFAULT_HOTKEY}；off 关闭；仅 Windows 生效（默认 {DEFAULT_HOTKEY}）",
     )
+    serve.add_argument(
+        "--summon-hotkey",
+        default=DEFAULT_SUMMON_HOTKEY,
+        metavar="SPEC",
+        help=(
+            f"全局唤起热键，例如 {DEFAULT_SUMMON_HOTKEY}；off 关闭；仅 Windows 生效"
+            f"（默认 {DEFAULT_SUMMON_HOTKEY}）。按下仅打开本机控制台悬浮模式，"
+            "不创建/批准/执行任务；与 --stop-hotkey 相同组合时启动报错"
+        ),
+    )
 
     doctor = sub.add_parser("doctor", help="输出本地能力与环境自检，不联网、不截屏")
     doctor.add_argument("--json", action="store_true", dest="as_json")
@@ -166,6 +180,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         return 2
     try:
         stop_hotkey = parse_hotkey_setting(args.stop_hotkey)
+        summon_hotkey = parse_hotkey_setting(args.summon_hotkey)
+        validate_hotkey_pair(stop_hotkey, summon_hotkey)
     except HotkeyError as exc:
         print(f"错误：{exc.message}", file=sys.stderr)
         return 2
@@ -226,6 +242,20 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             print(f"已启用公网中继 {args.mobile_relay}，请核对配对域名。", flush=True)
         if args.mobile_desktop:
             print("注意：可向配对设备授予真实 Windows 操作权限。", flush=True)
+    summon_controller: SummonHotkey | None = None
+    if summon_hotkey is not None:
+        if hotkey_supported():
+            # 回调只能打开本机悬浮页；不接触控制面，不能创建/批准/执行任务。
+            summon_controller = SummonHotkey(
+                summon_hotkey, on_trigger=lambda: open_overlay(bound_port)
+            )
+            summon_controller.start()
+        else:
+            print(
+                "提示：全局唤起热键当前仅 Windows 可用；"
+                f"可手动打开 http://127.0.0.1:{bound_port}/?overlay=1 使用悬浮模式。",
+                flush=True,
+            )
     print(f"OpenHandrail {__version__} 已启动：http://127.0.0.1:{bound_port}", flush=True)
     caps = driver.capabilities()
     print(
@@ -242,6 +272,17 @@ def _cmd_serve(args: argparse.Namespace) -> int:
             )
         else:
             print(f"警告：全局紧急停止热键注册失败：{hotkey_status['error_message']}", flush=True)
+    if summon_controller is not None:
+        summon_status = summon_controller.status()
+        if summon_status["enabled"]:
+            assert summon_hotkey is not None
+            print(
+                f"唤起热键：{summon_hotkey.display}（全局生效；按下打开本机控制台悬浮模式，"
+                "仅打开页面，不创建/批准/执行任务）",
+                flush=True,
+            )
+        else:
+            print(f"警告：全局唤起热键注册失败：{summon_status['error_message']}", flush=True)
     if not web_dir.exists():
         print("提示：控制台尚未构建，请运行 `npm --prefix apps/console install && npm --prefix apps/console run build`。", flush=True)
     elif args.open_browser:
@@ -254,6 +295,8 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         print("\n正在停止 OpenHandrail…", flush=True)
     finally:
+        if summon_controller is not None:
+            summon_controller.stop()
         if server.companion:
             server.companion.close()
         plane.shutdown()
@@ -287,6 +330,32 @@ def _doctor_payload(data_dir: Path, web_dir: Path) -> dict[str, object]:
             "error_code": "UNSUPPORTED_PLATFORM",
             "error_message": "全局紧急停止热键当前仅支持 Windows。",
             "note": "全局紧急停止热键当前仅支持 Windows；请使用控制台停止任务。",
+        }
+    summon_label = parse_hotkey(DEFAULT_SUMMON_HOTKEY).display
+    if hotkey_supported():
+        summon_probe = probe_hotkey(DEFAULT_SUMMON_HOTKEY)
+        summon_hotkey_info: dict[str, object] = {
+            "supported": True,
+            "default_hotkey": DEFAULT_SUMMON_HOTKEY,
+            "default_hotkey_label": summon_label,
+            "default_hotkey_available": bool(summon_probe["available"]),
+            "error_code": summon_probe["error_code"],
+            "error_message": summon_probe["error_message"],
+            "note": (
+                "全局唤起热键（Windows RegisterHotKey）：按下仅打开本机控制台悬浮模式"
+                "（/?overlay=1），不创建/批准/执行任务；handrail serve 默认注册，"
+                "--summon-hotkey off 可关闭；仅 Windows 可用。"
+            ),
+        }
+    else:
+        summon_hotkey_info = {
+            "supported": False,
+            "default_hotkey": DEFAULT_SUMMON_HOTKEY,
+            "default_hotkey_label": summon_label,
+            "default_hotkey_available": False,
+            "error_code": "UNSUPPORTED_PLATFORM",
+            "error_message": "全局唤起热键当前仅支持 Windows。",
+            "note": "全局唤起热键当前仅支持 Windows；可手动打开控制台 /?overlay=1 使用悬浮模式。",
         }
     return {
         "name": "OpenHandrail",
@@ -326,6 +395,7 @@ def _doctor_payload(data_dir: Path, web_dir: Path) -> dict[str, object]:
             "built": (web_dir / "index.html").is_file(),
         },
         "emergency_stop": emergency_stop,
+        "summon_hotkey": summon_hotkey_info,
         "data_dir": str(data_dir),
         "credential_vault": {
             "backend": vault.backend_name(),
@@ -381,6 +451,17 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             print(f"紧急停止热键：{emergency['default_hotkey_label']} 当前不可用（{emergency['error_message']}）")
     else:
         print("紧急停止热键：当前平台不支持（仅 Windows）")
+    summon = payload["summon_hotkey"]
+    if summon["supported"]:
+        if summon["default_hotkey_available"]:
+            print(
+                f"唤起热键：{summon['default_hotkey_label']} 可用"
+                "（默认；handrail serve 启动时注册，--summon-hotkey off 关闭；仅打开悬浮模式）"
+            )
+        else:
+            print(f"唤起热键：{summon['default_hotkey_label']} 当前不可用（{summon['error_message']}）")
+    else:
+        print("唤起热键：当前平台不支持（仅 Windows；可手动打开 /?overlay=1）")
     return 0
 
 
