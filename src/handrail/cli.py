@@ -206,6 +206,25 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     observe.add_argument("--json", action="store_true", dest="as_json", help="输出 JSON（默认即 JSON）")
 
+    checkpoints_cmd = sub.add_parser(
+        "checkpoints", help="列出任务检查点与恢复资格（只读，不执行/不批准）"
+    )
+    checkpoints_cmd.add_argument("--data-dir", type=Path, default=None)
+
+    workflows_cmd = sub.add_parser(
+        "workflows",
+        help="工作流模板：list 列出 / compile 从已验证任务编译 / delete 删除 / replay 沙盒回放（仍逐次审批）",
+    )
+    workflows_cmd.add_argument("action", choices=("list", "compile", "delete", "replay"))
+    workflows_cmd.add_argument("target", nargs="?", default=None,
+                               help="compile 时为 task_id；delete/replay 时为模板 id")
+    workflows_cmd.add_argument("--name", default=None, help="compile 时的模板名称")
+    workflows_cmd.add_argument("--param", action="append", default=[], metavar="VAR=TEXT",
+                               help="replay 变量替换，可重复")
+    workflows_cmd.add_argument("--yes", action="store_true",
+                               help="replay 时预先同意审批（默认终端逐次确认）")
+    workflows_cmd.add_argument("--data-dir", type=Path, default=None)
+
     doctor = sub.add_parser("doctor", help="输出本地能力与环境自检，不联网、不截屏")
     doctor.add_argument("--json", action="store_true", dest="as_json")
     doctor.add_argument("--data-dir", type=Path, default=None)
@@ -649,6 +668,85 @@ def _cmd_observe(args: argparse.Namespace) -> int:
     return 0
 
 
+def _plane_for_data_dir(args: argparse.Namespace) -> ControlPlane:
+    data_dir = (args.data_dir or default_data_dir()).expanduser().resolve()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    return ControlPlane(Repository(data_dir / "openhandrail.db"))
+
+
+def _cmd_checkpoints(args: argparse.Namespace) -> int:
+    plane = _plane_for_data_dir(args)
+    try:
+        print(json.dumps({"checkpoints": plane.list_checkpoints()},
+                         ensure_ascii=False, indent=2))
+        return 0
+    finally:
+        plane.shutdown()
+        plane.repo.close()
+
+
+def _cmd_workflows(args: argparse.Namespace) -> int:
+    import time as _time
+
+    plane = _plane_for_data_dir(args)
+    try:
+        if args.action == "list":
+            print(json.dumps({"workflows": plane.list_workflows()},
+                             ensure_ascii=False, indent=2))
+            return 0
+        if not args.target:
+            print("错误：该操作需要目标 id。", file=sys.stderr)
+            return 2
+        if args.action == "compile":
+            if not args.name:
+                print("错误：compile 需要 --name。", file=sys.stderr)
+                return 2
+            template = plane.compile_workflow(args.target, args.name)
+            print(json.dumps({"workflow": template}, ensure_ascii=False, indent=2))
+            return 0
+        if args.action == "delete":
+            print(json.dumps(plane.delete_workflow(args.target), ensure_ascii=False))
+            return 0
+        params = {}
+        for item in args.param:
+            if "=" not in item:
+                print(f"错误：--param 需为 VAR=TEXT：{item}", file=sys.stderr)
+                return 2
+            key, value = item.split("=", 1)
+            params[key] = value
+        task = plane.replay_workflow(args.target, params)
+        print("回放走同一策略/审批管线，外部副作用仍逐次审批。", flush=True)
+        deadline = _time.monotonic() + 60
+        while _time.monotonic() < deadline:
+            task = plane.get_task(task["id"])
+            if task["status"] == "waiting_approval":
+                pending = task["pending_approval"]
+                approved = args.yes or not sys.stdin.isatty()
+                if not approved:
+                    answer = input(f"批准「{pending['action_summary']}」吗？[y/N] ").strip().lower()
+                    approved = answer in {"y", "yes"}
+                plane.resolve_approval(
+                    task["id"], step_seq=pending["step_seq"],
+                    action_hash_value=pending["action_hash"],
+                    decision="approve_once" if approved else "reject",
+                )
+            elif task["status"] in {"completed", "failed", "stopped"}:
+                break
+            else:
+                _time.sleep(0.02)
+        print(json.dumps({"task_id": task["id"], "status": task["status"],
+                          "verification": task["verification"],
+                          "result_summary": task["result_summary"]},
+                         ensure_ascii=False, indent=2))
+        return 0 if task["status"] == "completed" else 1
+    except AppError as exc:
+        print(f"错误：{exc.message}", file=sys.stderr)
+        return 1
+    finally:
+        plane.shutdown()
+        plane.repo.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -666,6 +764,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_validate_provider(args)
     if args.command == "observe":
         return _cmd_observe(args)
+    if args.command == "checkpoints":
+        return _cmd_checkpoints(args)
+    if args.command == "workflows":
+        return _cmd_workflows(args)
     parser.print_help()
     return 0
 

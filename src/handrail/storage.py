@@ -61,6 +61,12 @@ class Repository:
                     FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
                 );
                 CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id, seq);
+                CREATE TABLE IF NOT EXISTS workflow_templates (
+                    id TEXT PRIMARY KEY,
+                    created_at TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    data TEXT NOT NULL
+                );
                 """
             )
             self._conn.execute(
@@ -229,6 +235,36 @@ class Repository:
                 """,
                 (_PROVIDER_SETTINGS_META_KEY, serialized),
             )
+
+    # ------------------------------------------------------ workflow templates
+    def save_workflow_template(self, template: dict[str, Any]) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO workflow_templates(id, created_at, name, data) VALUES(?, ?, ?, ?)",
+                (template["id"], template["created_at"], template["name"],
+                 json.dumps(template, ensure_ascii=False, separators=(",", ":"))),
+            )
+
+    def get_workflow_template(self, template_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT data FROM workflow_templates WHERE id = ?", (template_id,)
+            ).fetchone()
+        return json.loads(row["data"]) if row else None
+
+    def list_workflow_templates(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT data FROM workflow_templates ORDER BY created_at DESC"
+            ).fetchall()
+        return [json.loads(row["data"]) for row in rows]
+
+    def delete_workflow_template(self, template_id: str) -> bool:
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM workflow_templates WHERE id = ?", (template_id,)
+            )
+        return cursor.rowcount > 0
 
     def clear_all(self) -> int:
         with self._lock, self._conn:

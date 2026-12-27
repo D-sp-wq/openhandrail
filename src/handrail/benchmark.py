@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .domain import TERMINAL_STATUSES
+from .domain import TERMINAL_STATUSES, Action, Observation, Plan, PlanStep
 from .runtime import ControlPlane
 from .storage import Repository
 
@@ -69,10 +69,43 @@ CASES: tuple[BenchmarkCase, ...] = (
         "calc-unsupported-failed-safe", "calculator",
         "计算 123+456", "failed_safe",
     ),
+    BenchmarkCase(
+        "long-task-segments", "sandbox",
+        "长任务分段续跑（13 步，跨段检查点）", "completed",
+    ),
 )
 
 
+class _LongTaskProvider:
+    """Scripted 13-step plan in <=8-step segments (checkpoint each segment)."""
+
+    def plan(self, goal: str, observation: Observation) -> Plan:
+        done = len((observation.state or {}).get("progress", {}).get("completed", []))
+        count = 4 if done < 12 else 1
+        return Plan(
+            summary="长任务分段",
+            steps=tuple(
+                PlanStep("等待", Action.from_dict({"type": "wait", "amount": 0}))
+                for _ in range(count)
+            ),
+            replan=done + count < 13,
+        )
+
+
 def _run_case(plane: ControlPlane, case: BenchmarkCase, *, timeout: float = 10.0) -> dict[str, Any]:
+    restore = None
+    if case.id == "long-task-segments":
+        restore = plane._provider_locked
+        provider = _LongTaskProvider()
+        plane._provider_locked = lambda _pid: provider  # type: ignore[method-assign]
+    try:
+        return _run_case_inner(plane, case, timeout=timeout)
+    finally:
+        if restore is not None:
+            plane._provider_locked = restore  # type: ignore[method-assign]
+
+
+def _run_case_inner(plane: ControlPlane, case: BenchmarkCase, *, timeout: float = 10.0) -> dict[str, Any]:
     task = plane.create_task(goal=case.goal, private_sandbox=True)
     approvals = 0
     approvals_rejected = 0

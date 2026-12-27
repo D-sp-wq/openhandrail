@@ -66,7 +66,7 @@ flowchart LR
 
 每个已派发动作后重新观察，包括最后一步。`bind_plan` 固定当前段的窗口和元素快照，普通观察不重置旧编号。动作后身份校验失败时保留 `action.completed` 的送达事实，写入 `observation.failed`，步骤 `done + unverified`，任务失败，不更新检查点。复核通过后记录 `observation.checked` 和 `checkpoint.saved`。
 
-`open_app` 后还有动作，或段尾指定 `replan=true` 时，运行时保留已执行前缀，丢弃原后缀。仅当前缀全部验证通过，才把新观察和 `state.progress.completed / remaining_steps` 发给 Provider。新段重新做全段策略预检，索引从 `current_step` 开始，写入 `plan.replanned`。8 步预算包含之前的段。首次计划与后续计划都受服务端硬拦截。演练和指导只预览首段。
+`open_app` 后还有动作，或段尾指定 `replan=true` 时，运行时保留已执行前缀，丢弃原后缀。仅当前缀全部验证通过，才把新观察和 `state.progress.completed / remaining_steps` 发给 Provider。新段重新做全段策略预检，索引从 `current_step` 开始，写入 `plan.replanned`。单段 ≤8 步、长任务总预算 32 步，预算包含之前的段，每步落检查点（ADR 0014）。首次计划与后续计划都受服务端硬拦截。演练和指导只预览首段。
 
 ## 任务状态与审批
 

@@ -357,6 +357,15 @@ class HandrailHandler(BaseHTTPRequestHandler):
             self._tasks(segments, query)
             return
 
+        if resource == "checkpoints" and len(segments) == 3:
+            self._require_method("GET")
+            self._send_json(200, {"checkpoints": plane.list_checkpoints()})
+            return
+
+        if resource == "workflows":
+            self._workflows(segments)
+            return
+
         raise ApiError(404, "NOT_FOUND", "接口不存在。")
 
     def _providers(self, segments: list[str]) -> None:
@@ -401,6 +410,35 @@ class HandrailHandler(BaseHTTPRequestHandler):
                 raise ApiError(422, "INVALID_REQUEST", "model、base_url、api_key 必须是字符串。")
             result = plane.test_provider(provider_id, model=model, base_url=base_url, api_key=api_key)
             self._send_json(200, result)
+            return
+        raise ApiError(404, "NOT_FOUND", "接口不存在。")
+
+    def _workflows(self, segments: list[str]) -> None:
+        plane = self.server.plane
+        if len(segments) == 3:
+            if self.command == "GET":
+                self._send_json(200, {"workflows": plane.list_workflows()})
+                return
+            if self.command == "POST":
+                body = self._read_json()
+                task_id, name = body.get("task_id"), body.get("name")
+                if not isinstance(task_id, str) or not isinstance(name, str):
+                    raise ApiError(422, "INVALID_REQUEST", "task_id 与 name 必须是字符串。")
+                self._send_json(201, {"workflow": plane.compile_workflow(task_id, name)})
+                return
+            self._require_method("GET", "POST")
+            return
+        template_id = segments[3]
+        if len(segments) == 4 and self.command == "DELETE":
+            self._send_json(200, plane.delete_workflow(template_id))
+            return
+        if len(segments) == 5 and segments[4] == "replay":
+            self._require_method("POST")
+            body = self._read_json()
+            params, mode = body.get("params", {}), body.get("mode", "act")
+            if not isinstance(params, dict) or not isinstance(mode, str):
+                raise ApiError(422, "INVALID_REQUEST", "params 必须是对象、mode 必须是字符串。")
+            self._send_json(201, {"task": plane.replay_workflow(template_id, params, mode=mode)})
             return
         raise ApiError(404, "NOT_FOUND", "接口不存在。")
 

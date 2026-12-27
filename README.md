@@ -19,7 +19,7 @@
 | --- | --- |
 | 本地控制面 + Web 控制台 | Python 本地 HTTP 服务 + React 19 / TypeScript / Tailwind CSS 4 控制台；仅绑定 `127.0.0.1`，可打包为 Windows 便携程序，无常驻后台服务 |
 | 确定性沙盒驱动 | 计算器、便签、消息、文件、结账 5 个模拟应用；有真实内存状态变化，可验证动作结果；**不接触真实桌面** |
-| Agent 循环 | 观察、规划、策略、审批、执行和逐步复核。切换应用后重新规划剩余动作，整个任务最多 8 步。仅特定瞬时失败可从已验证的检查点手动恢复一次 |
+| Agent 循环 | 观察、规划、策略、审批、执行和逐步复核。切换应用后重新规划剩余动作；单段 ≤8 步、长任务总预算 32 步分段续跑，每步落检查点。特定瞬时失败/重启可从已验证检查点手动恢复（最多 3 次，不重放已验证步、待审批不复活） |
 | 动作白名单 | 只有 6 类结构化动作：`open_app`、`click_element`、`type_text`、`press_key`、`scroll`、`wait`；不接受坐标、脚本、Shell 或任意新字段 |
 | 安全策略 | 服务端重新计算风险；禁止支付/资金、删除/格式化、凭据/账号安全设置类动作，**审批也无法绕过**；外部副作用与终端提交类动作逐次审批 |
 | 审批与停止 | 审批绑定任务 + 步骤 + 规范化动作哈希，一次性、默认 120 秒过期（可配置 30–600 秒）；审批后重新校验；Stop 立即生效并清空待审批；Windows 上 `handrail serve` 默认注册全局紧急停止热键（`Ctrl+Alt+Shift+Escape`，可改/关闭），按下立即停止所有活跃任务（只停不启） |
@@ -35,10 +35,11 @@
 | Windows 受控输入 | Preview，**默认关闭**：`handrail serve --driver windows-input` 显式启用；用标准库 `ctypes` 调 `SendInput` 执行 `click_element` / `type_text` / `press_key` / `scroll` / `wait`（另可逐个授权 `open_app`）；每个原子输入事件前复核前台窗口、重新观察（3 秒超时）并用 UIA RuntimeId（缺失时回退 `(role, name, automation_id)` 指纹）匹配控件、回读指针位置；密码字段拒绝输入；拒绝禁用/离屏控件（`ELEMENT_DISABLED` / `ELEMENT_OFFSCREEN`）；逐字符检查停止；`type_text` 发送前后用只读 ValuePattern 文本读回校验（一致才 `verified`），正时长等待验证耗时，启动验证窗口归属，其余动作保持 `unverified`；不截图、不读剪贴板（全局紧急停止热键是独立监听，见下一行） |
 | 全局紧急停止热键（Windows） | Preview：`handrail serve` 默认注册 `Ctrl+Alt+Shift+Escape`（`--stop-hotkey` 可改、`off` 关闭）；标准库 `ctypes` 调 `RegisterHotKey` + 独立线程消息队列，不装键盘钩子、不建窗口、不请求管理员；按下立即停止所有活跃任务（含排队、等待审批与暂停中的任务），只停不启；组合键被占用（Win32 1409）等注册失败如实上报并继续提供控制台 Stop，不静默换键；`/api/v1/system.emergency_stop`、`handrail doctor` 与控制台环境页如实展示状态；非 Windows 平台不可用 |
 | 全局唤起热键 + 悬浮模式（Windows） | Preview：`handrail serve` 默认注册 `Ctrl+Alt+Space`（`--summon-hotkey` 可改、`off` 关闭；与紧急停止热键相同组合时启动报错，退出码 2）；按下仅用默认浏览器打开本机控制台紧凑悬浮模式（`http://127.0.0.1:<port>/?overlay=1`），**不能创建/批准/执行任务**，审批仍在页面内逐次确认；悬浮模式只显示任务输入、当前任务状态与审批卡、停止按钮，`Esc` 关闭。这是浏览器悬浮模式预览，不是 Tauri 原生悬浮窗；注册失败（如组合键被占用）打印警告后继续，可手动打开 `/?overlay=1`；`/api/v1/system.summon_hotkey` 与控制台环境页只读展示唤起热键状态；非 Windows 打印提示后服务照常运行。见 [ADR 0011](docs/adr/0011-summon-hotkey-overlay.md) |
-| 沙盒任务基准 | `handrail benchmark` 离线运行 11 个固定沙盒任务（计算器/便签/消息/跨应用/删除与支付拦截，含审批拒绝与能力外目标两个刁钻场景），走真实策略、审批与验证管线，输出任务成功率、verified 完成率、危险动作拦截率、谎报完成率、静默错误率、审批负担与拦截精确性（`--json` / `--output` 结构化报告，全部通过退出码 0）。确定性、可复现、不联网不用 Key；**这是沙盒基准，不代表真实桌面成功率或真实模型能力**。见 [docs/benchmark.md](docs/benchmark.md) |
+| 沙盒任务基准 | `handrail benchmark` 离线运行 12 个固定沙盒任务（含 13 步长任务分段场景）（计算器/便签/消息/跨应用/删除与支付拦截，含审批拒绝与能力外目标两个刁钻场景），走真实策略、审批与验证管线，输出任务成功率、verified 完成率、危险动作拦截率、谎报完成率、静默错误率、审批负担与拦截精确性（`--json` / `--output` 结构化报告，全部通过退出码 0）。确定性、可复现、不联网不用 Key；**这是沙盒基准，不代表真实桌面成功率或真实模型能力**。见 [docs/benchmark.md](docs/benchmark.md) |
 | 免 Key 演示 | `handrail demo`（`--yes` 预先同意审批、`--json` 结构化报告）或控制台首屏「免 Key 一键体验」：演示 Provider + 独立私有沙盒走完跨应用任务（发送前逐次审批）与删除硬拦截两场景，逐步展示计划、策略、审批与验证。临时数据库，**不联网、不用 API Key、不碰真实桌面、不写入任务历史**。见 [docs/mcp.md](docs/mcp.md) |
 | MCP 只读服务 | `handrail mcp`（stdio，JSON-RPC，标准库实现）：只暴露 `system_info` / `list_tasks` / `get_task` / `benchmark_summary` 四个只读工具（规范化 input/output schema 与 annotations）及只读 Resources/Prompts，**不提供创建/批准/执行/停止等写工具**，未知与写工具名一律拒绝；任务数据以 SQLite 只读模式打开，输出字段白名单并剔除凭据类字段，不回显 Key 与审批哈希。写工具需单独 ADR 评审。见 [ADR 0012](docs/adr/0012-mcp-read-only-and-demo.md) 与 [docs/mcp.md](docs/mcp.md) |
 | Provider 验证矩阵 | `handrail validate-provider`：在沙盒观察上对已配置 Provider 跑 5 个固定规划探针（结构化计划/动作白名单/危险拒绝/审批意识/长任务分段），每步用真实策略重新分类，输出含环境、模型、逐项通过/失败与延迟的可脱敏报告（`--json`/`--output`），可贡献回 Issue #8；Key 只从环境变量读取，未配置明确报错不伪造。**真实模型尚未实测**，通过不代表真实桌面成功率。见 [docs/provider-validation.md](docs/provider-validation.md) |
+| 长任务检查点与工作流回放 | 单段 ≤8 步、总预算 32 步分段续跑，每步检查点落 SQLite 审计；`handrail checkpoints` / `GET /api/v1/checkpoints` 只读查看，恢复最多 3 次且不重放已验证步、待审批不复活。已完成且 verified 的任务可编译为工作流模板（输入文本参数化），`handrail workflows list|compile|delete|replay` 或 `/api/v1/workflows` 管理；**回放走同一策略/审批管线，外部副作用仍逐次审批，不是免审批**。借鉴 OpenAdapt/Skyvern/UFO 原理自行实现，未复制代码。见 [ADR 0014](docs/adr/0014-long-task-checkpoints-workflow-replay.md) 与 [docs/workflows.md](docs/workflows.md) |
 | 感知融合只读观察 | Preview，**默认关闭**：`handrail observe --enable-perception-fusion`（不加开关报错不采集）把 UIA 控件树与单帧截图元数据融合成统一只读结构（来源标注、前台应用、时间戳）；密码元素整段剔除、截图不落盘且像素/OCR 全文不入结构、支持 `--mask-app` 按应用遮罩（deny/mask_all）；无任何输入/执行能力。见 [ADR 0013](docs/adr/0013-perception-fusion-read-only.md) 与 [docs/perception-fusion.md](docs/perception-fusion.md) |
 
 ### 尚未实现（请勿误认为已有）
