@@ -105,6 +105,21 @@ def build_driver(name: str, allowed_apps: tuple[str, ...] = (), registered=None)
     raise ValueError(f"未知驱动：{name}")
 
 
+def _voice_options(parser: argparse.ArgumentParser, *, status: bool = False) -> None:
+    parser.add_argument("--enable" if status else "--voice", action="store_true", dest="voice",
+                        help="启用本地 Vosk 识别（默认关闭，不下载模型）")
+    parser.add_argument("--voice-model", type=Path, metavar="DIR", help="已解压的本地 Vosk 模型目录")
+    parser.add_argument("--voice-language", choices=("zh-CN", "en-US"), default="zh-CN",
+                        help="所选模型的语言标签，默认 zh-CN")
+    parser.add_argument("--tier" if status else "--voice-tier", choices=("lite", "standard", "high"),
+                        dest="voice_tier", default="lite", help="本地模型分级标签，不改变模型")
+
+
+def _voice_service(args: argparse.Namespace) -> VoiceInputService:
+    return VoiceInputService(enabled=args.voice, tier=args.voice_tier, model=args.voice_model,
+                             language=args.voice_language)
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="handrail",
@@ -119,10 +134,7 @@ def _build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--data-dir", type=Path, default=None)
     serve.add_argument("--web-dir", type=Path, default=None)
     serve.add_argument("--dictation", action="store_true", help="启用浏览器本地听写入口，需浏览器支持和单独授权")
-    serve.add_argument("--voice", action="store_true",
-                       help="启用离线语音输入抽象层（默认关闭；无本地引擎时明确降级，不联网）")
-    serve.add_argument("--voice-tier", choices=("lite", "standard", "high"), default="lite",
-                       help="离线语音分级（轻量/标准/高精度；不打包模型权重）")
+    _voice_options(serve)
     serve.add_argument("--browser-dom", action="store_true",
                        help="启用浏览器 DOM 只读观察状态（默认关闭；无点击/输入能力）")
     serve.add_argument("--mask-app", action="append", default=[], metavar="PATTERN=MODE",
@@ -256,11 +268,10 @@ def _build_parser() -> argparse.ArgumentParser:
     mask_cmd.add_argument("--config", type=Path, default=None, help="改为读写该 JSON 配置文件")
 
     voice_cmd = sub.add_parser(
-        "voice", help="离线语音分级与状态（接口先行：默认关闭、无引擎降级、不打包权重）"
+        "voice", help="离线语音分级与本地模型状态"
     )
     voice_cmd.add_argument("action", choices=("status", "tiers"), nargs="?", default="status")
-    voice_cmd.add_argument("--enable", action="store_true", help="按已启用状态展示（仍需本地引擎）")
-    voice_cmd.add_argument("--tier", choices=("lite", "standard", "high"), default="lite")
+    _voice_options(voice_cmd, status=True)
 
     checkpoints_cmd = sub.add_parser(
         "checkpoints", help="列出任务检查点与恢复资格（只读，不执行/不批准）"
@@ -313,6 +324,7 @@ def _build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--json", action="store_true", dest="as_json")
     doctor.add_argument("--data-dir", type=Path, default=None)
     doctor.add_argument("--web-dir", type=Path, default=None)
+    _voice_options(doctor)
     return parser
 
 
@@ -375,7 +387,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     )
     plane.vision = vision
     plane.stream = stream
-    plane.voice = VoiceInputService(enabled=args.voice, tier=args.voice_tier)
+    plane.voice = _voice_service(args)
     plane.browser_dom = BrowserDomObserver(enabled=args.browser_dom)
     try:
         startup_mask = _resolve_mask_config(
@@ -492,7 +504,9 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
-def _doctor_payload(data_dir: Path, web_dir: Path) -> dict[str, object]:
+def _doctor_payload(
+    data_dir: Path, web_dir: Path, *, voice: VoiceInputService | None = None,
+) -> dict[str, object]:
     vault = default_credential_vault()
     hotkey_label = parse_hotkey(DEFAULT_HOTKEY).display
     if hotkey_supported():
@@ -606,7 +620,7 @@ def _doctor_payload(data_dir: Path, web_dir: Path) -> dict[str, object]:
             ),
         },
         "privacy_mask": MaskConfig().describe(),
-        "voice": VoiceInputService(enabled=False).status(),
+        "voice": (voice or VoiceInputService()).status(),
         "browser_dom": BrowserDomObserver(enabled=False).describe(),
         "watch": WatchService().status(),
         "provider_validation": {
@@ -633,7 +647,7 @@ def _doctor_payload(data_dir: Path, web_dir: Path) -> dict[str, object]:
 def _cmd_doctor(args: argparse.Namespace) -> int:
     data_dir = (args.data_dir or default_data_dir()).expanduser().resolve()
     web_dir = (args.web_dir or default_web_dir()).expanduser().resolve()
-    payload = _doctor_payload(data_dir, web_dir)
+    payload = _doctor_payload(data_dir, web_dir, voice=_voice_service(args))
     if args.as_json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
@@ -690,7 +704,8 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         f"按应用隐私遮罩：已配置 {mask['rule_count']} 条规则"
         "（建议清单默认不生效；handrail mask suggest 查看、apply-suggestions 确认应用）"
     )
-    print("离线语音：默认关闭（接口先行、无引擎降级文字输入；handrail voice status 查看分级）")
+    voice = payload["voice"]
+    print(f"离线语音：{voice['state']} · {voice['engine']} · {voice['language']}。{voice['hint']}")
     print("浏览器 DOM 只读观察：默认关闭（handrail observe --enable-browser-dom --dom-snapshot FILE；无点击/输入能力）")
     print("Provider 验证矩阵：handrail validate-provider（沙盒探针、脱敏报告；真实模型尚未实测）")
     print("事件驱动 watch：默认关闭（handrail watch --capture-app NAME.EXE --success TEXT 显式启动；命中只通知不执行、帧不落盘，非实时视频监控）")
@@ -975,8 +990,7 @@ def _cmd_mask(args: argparse.Namespace) -> int:
 
 
 def _cmd_voice(args: argparse.Namespace) -> int:
-    service = VoiceInputService(enabled=args.enable, tier=args.tier)
-    status = service.status()
+    status = _voice_service(args).status() if args.action == "status" else VoiceInputService().status()
     if args.action == "tiers":
         print(json.dumps({"tiers": status["tiers"],
                           "note": "体积为参考量级（未实测）；本项目不打包/下载模型权重，许可证逐项核模型卡。"},

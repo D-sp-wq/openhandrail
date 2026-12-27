@@ -31,6 +31,7 @@ export interface VoiceInfo {
   enabled: boolean;
   state: "disabled" | "engine_unavailable" | "ready";
   engine: string;
+  language: string;
   engine_available: boolean;
   tier: string;
   tiers: Array<{ id: string; label: string; approx_size: string; languages: string; latency: string; licence_note: string }>;
@@ -204,6 +205,21 @@ export interface ProviderInfo extends ProviderCapabilities {
 export interface TaskEventsResponse {
   events: TaskEvent[];
   next_cursor: number;
+}
+
+export interface ApprovalPreview {
+  task_id: string;
+  step_seq: number;
+  action_hash: string;
+  x: number;
+  y: number;
+  label?: string | null;
+  mime: string;
+  width: number;
+  height: number;
+  jpeg: string;
+  frames_persisted: boolean;
+  note?: string;
 }
 
 export interface ErrorEnvelope {

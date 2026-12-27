@@ -782,7 +782,7 @@ export function SettingsDialog({
                   <SystemCard icon={<Cpu className="size-4" aria-hidden="true" />} title="离线语音与浏览器 DOM（只读预览）">
                     <p className="text-xs leading-5">
                       离线语音：{system.voice
-                        ? `${system.voice.enabled ? "已启用" : "默认关闭"} · 状态 ${system.voice.state} · 分级 ${system.voice.tier}。${system.voice.hint}`
+                        ? `${system.voice.state === "ready" ? system.voice.engine + " · " + system.voice.language : "未就绪"} · 分级 ${system.voice.tier}。${system.voice.hint}`
                         : "状态未知。"}
                       本项目不打包/下载模型权重，音频不联网、不落盘；识别文本仅填入草稿。
                     </p>
@@ -806,7 +806,7 @@ export function SettingsDialog({
                     <ul className="list-disc space-y-1.5 pl-4 text-xs leading-5">
                       <li>截图仅支持获准的 Windows 前台窗口，尚无剪贴板与 macOS AX / Linux AT-SPI 驱动。</li>
                       <li>手机伴侣支持局域网和自托管公网中继，真实 Windows 任务需要电脑授权。</li>
-                      <li>本地听写入口{system.local_dictation ? "已启用，需浏览器提供中文离线识别" : "已关闭，可通过 --dictation 开启"}；离线语音为接口先行（默认关闭、无引擎降级、不打包权重），尚无语音输出；MCP 为只读版。</li>
+                      <li>浏览器听写{system.local_dictation ? "已启用，需浏览器提供中文离线识别" : "已关闭，可通过 --dictation 开启"}。按住说话需用 --voice --voice-model 指定本地 Vosk 模型。没有语音输出。MCP 仅支持只读访问。</li>
                       <li>尚无签名安装包；模型真实连通性需自备 Key 验证。</li>
                     </ul>
                   </SystemCard>

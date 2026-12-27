@@ -1,7 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { isOverlayMode } from "../App";
+import { api } from "../api";
+import * as voice from "../voice";
 import { makeTask, providersFixture, systemFixture } from "../test/fixtures";
 import { OverlayView } from "./OverlayView";
 
@@ -32,6 +34,78 @@ describe("isOverlayMode", () => {
 });
 
 describe("OverlayView", () => {
+  const ready = {
+    ...systemFixture,
+    voice: { ...systemFixture.voice!, state: "ready" as const, enabled: true, engine_available: true },
+  };
+
+  it("appends a reviewed voice draft and never submits it", async () => {
+    const audio = new Blob(["test"]);
+    vi.spyOn(voice, "startRecording").mockResolvedValue(() => audio);
+    const transcribe = vi.spyOn(api, "transcribe").mockResolvedValue({ text: "打开记事本" });
+    const props = renderOverlay({ system: ready });
+    const button = screen.getByRole("button", { name: /按住说话/ });
+    const field = screen.getByLabelText("任务目标");
+    fireEvent.change(field, { target: { value: "先" } });
+    fireEvent.keyDown(button, { key: " " });
+    await screen.findByText("录音中");
+    expect(screen.getByRole("button", { name: /开始任务/ })).toBeDisabled();
+    expect(transcribe).not.toHaveBeenCalled();
+    fireEvent.keyUp(button, { key: " " });
+    await screen.findByText(/已追加到草稿/);
+    expect(transcribe).toHaveBeenCalledWith(audio, expect.any(AbortSignal));
+    expect(field).toHaveValue("先打开记事本");
+    expect(props.onCreate).not.toHaveBeenCalled();
+    expect(props.onResolve).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /开始任务/ })).toBeEnabled();
+  });
+
+  it("cancels a pending result with Escape without closing or editing the draft", async () => {
+    vi.spyOn(voice, "startRecording").mockResolvedValue(() => new Blob(["test"]));
+    let resolve!: (value: { text: string }) => void;
+    const transcribe = vi.spyOn(api, "transcribe").mockImplementation(() => new Promise(done => { resolve = done; }));
+    const close = vi.spyOn(window, "close").mockImplementation(() => {});
+    renderOverlay({ system: ready });
+    const button = screen.getByRole("button", { name: /按住说话/ });
+    fireEvent.keyDown(button, { key: "Enter" });
+    await screen.findByText("录音中");
+    fireEvent.keyUp(button, { key: "Enter" });
+    await screen.findByText("识别中…");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(close).not.toHaveBeenCalled();
+    expect(transcribe.mock.calls[0][1].aborted).toBe(true);
+    await act(async () => resolve({ text: "迟到的结果" }));
+    expect(screen.getByLabelText("任务目标")).toHaveValue("");
+  });
+
+  it("cancels on early release and ignores permission granted later", async () => {
+    let resolve!: (stop: () => Blob) => void;
+    const recording = vi.spyOn(voice, "startRecording").mockImplementation(() => new Promise(done => { resolve = done; }));
+    const transcribe = vi.spyOn(api, "transcribe");
+    renderOverlay({ system: ready });
+    const button = screen.getByRole("button", { name: /按住说话/ });
+    fireEvent.keyDown(button, { key: " " });
+    fireEvent.keyUp(button, { key: " " });
+    expect(recording.mock.calls[0][0].aborted).toBe(true);
+    await act(async () => resolve(() => new Blob(["test"])));
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(screen.queryByText("录音中")).not.toBeInTheDocument();
+  });
+
+  it("keeps the original draft when appending would truncate a command", async () => {
+    vi.spyOn(voice, "startRecording").mockResolvedValue(() => new Blob(["test"]));
+    vi.spyOn(api, "transcribe").mockResolvedValue({ text: "不要发送" });
+    renderOverlay({ system: ready });
+    const button = screen.getByRole("button", { name: /按住说话/ });
+    const field = screen.getByLabelText("任务目标");
+    fireEvent.keyDown(button, { key: " " });
+    await screen.findByText("录音中");
+    fireEvent.change(field, { target: { value: "字".repeat(1999) } });
+    fireEvent.keyUp(button, { key: " " });
+    await screen.findByText(/已保留原草稿/);
+    expect(field).toHaveValue("字".repeat(1999));
+  });
+
   it("renders only the compact composer without hero, examples or settings", () => {
     renderOverlay();
     expect(screen.getByText("OpenHandrail 悬浮模式")).toBeInTheDocument();
@@ -39,7 +113,7 @@ describe("OverlayView", () => {
     expect(screen.getByLabelText("任务目标")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /开始任务/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "关闭悬浮窗" })).toBeInTheDocument();
-    // 离线语音预留按钮：默认关闭时禁用并说明降级，不联网。
+    // 离线语音默认关闭时禁用并说明降级。
     expect(screen.getByRole("button", { name: "离线语音输入" })).toBeDisabled();
     expect(screen.getByText(/离线语音默认关闭/)).toBeInTheDocument();
     // 完整控制台的首屏文案、受控示例、信任侧栏与设置入口都不出现。

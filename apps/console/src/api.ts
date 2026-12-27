@@ -1,5 +1,6 @@
 import type { DeviceList, PairingQR, WindowFrame } from "../../../packages/shared-contracts/mobile";
 import type {
+  ApprovalPreview,
   ErrorEnvelope,
   ExecutionMode,
   PrivacyMaskInfo,
@@ -75,6 +76,10 @@ export interface ProviderConfigInput {
 }
 
 export const api = {
+  transcribe: (audio: Blob, signal: AbortSignal) => request<{ text: string }>("/voice/transcribe", {
+    method: "POST", body: audio, signal, redirect: "error",
+    headers: { "Content-Type": "application/octet-stream" },
+  }),
   capture: (ocr: boolean) => request<WindowFrame>("/capture", {
     method: "POST", body: jsonBody({ confirm: true, ocr }),
   }),
@@ -177,6 +182,9 @@ export const api = {
     });
     return data.task;
   },
+
+  approvalPreview: (taskId: string): Promise<ApprovalPreview> =>
+    request(`/tasks/${encodeURIComponent(taskId)}/approval-preview`),
 
   resolveApproval: async (
     taskId: string,

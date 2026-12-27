@@ -11,7 +11,7 @@ OpenHandrail 在**护栏与可测试底座**上强于 Skydive：服务端确定�
 但要做到「装好就能替你在真实桌面上跨应用干活」，还缺 Skydive 最核心的四环——**眼睛（视觉进模型）、手（跨应用真实输入 + 坐标点击）、嘴（真实离线语音）、壳（原生悬浮胶囊与签名安装包）**。根因是三条有意为之的硬约束：
 
 1. 所有 Provider 均为纯文本结构化规划（`providers.py` `CATALOG` 全部 `supports_image_input=False` / `supports_streaming=False`）；
-2. 动作白名单只有 6 类元素级动作，**不接受坐标**（`domain.py` `ActionType` / `ACTION_FIELDS`）；
+2. 动作白名单以 6 类元素级动作为主（M2 已交付带预览与审批的 `click_at` 坐标兜底，见 ADR 0018）；
 3. 真实输入只有 Windows preview（`windows-input`：单前台窗口、按 UIA 元素定位、`open_app` 仅白名单应用）。
 
 结论：**当前不能做到 Skydive 那样；差距不在护栏，而在闭环缺环。** 本路线按 P0 → P1 → P2 给出补齐顺序，全部遵循仓库既有纪律：先 ADR、默认关闭、显式启用、可验证。
@@ -130,11 +130,13 @@ flowchart LR
 
 ### M2 坐标动作与点击前预览（P0-2「手」）
 
+**状态（2026-12-27）**：已实现为 Preview（[ADR 0018](adr/0018-coordinate-click-and-preview.md)）：`click_at` 仅归一化 0–1 客户区坐标 + 必填 label、仅在附图时可用、始终逐次审批（`approval.coordinate_click`）、步骤只存帧 sha256 与窗口身份、批准后执行前重新抓帧比对（`FRAME_CHANGED` 零输入）；审批卡截图 + 蓝点预览（`GET /api/v1/tasks/{id}/approval-preview`，仅内存、`no-store`）；`coordinate_point` 换算物理像素并回读光标；结果保持 `unverified`。Windows opt-in live 测试在自建原生窗口上验证真实归一化坐标点击命中。**真实视觉模型端到端与多屏/混合 DPI 未实测**。
+
 **目标**：把模型给出的画面位置变为可审批、可预览、可停止、可复核的受控点击。
 
 **新增 ADR 0018《坐标动作与点击前预览》**，明确：
 
-- 新动作 `click_at`（命名待定）：字段仅 `x`、`y`（相对当前授权窗口截图的归一化坐标 0–1）、`label`（模型自述目标）、可选 `target_runtime_id`（附近存在唯一 UIA 元素时优先用 `click_element`）。不接受屏幕绝对像素、脚本、任意字段。
+- 新动作 `click_at`：字段仅 `x`、`y`（相对当前授权窗口客户区的归一化坐标 0–1）与必填 `label`（模型自述目标）；不接受屏幕绝对像素、脚本、任意字段；目标有可用 UIA 元素时优先 `click_element`。
 - 策略：`click_at` 默认且始终 `require_approval`，任何 `allow` 规则不可降级；硬性禁止规则照常生效；审批哈希绑定 `task_id + step_seq + 动作 + 目标窗口 hwnd + 截图帧哈希`，帧变即审批失效；一次性、TTL 沿用。
 - 点击前预览：审批卡显示截图 + 蓝点目标（内存帧，不落盘）；用户确认后才发送输入。
 - 执行前复核：前台窗口 hwnd/pid/标题一致、帧哈希一致、坐标换算到窗口客户区物理像素且不越界；DPI 感知（Per-Monitor DPI aware）；越界/变化 → fail-closed 零输入。
@@ -155,6 +157,8 @@ flowchart LR
 - 安全评审：确认坐标动作未绕过 prohibit、审批一次性、脏帧不执行。
 
 ### M3 真实离线语音引擎接入（P0-3「嘴」）
+
+**状态为 Preview**，见 [ADR 0019](adr/0019-offline-voice.md) 和[配置与实测方法](privacy-voice-dom.md)。首个适配器为外部安装的 Vosk。控制台和悬浮页通过 AudioWorklet 采集单声道 PCM，松开或满 30 秒后发回本机，识别结果仅填草稿。引擎分块产生中间和最终结果，浏览器只显示最终文本。已用 Windows Chrome 模拟麦克风和测试引擎验证两页录音、Esc 取消、追加草稿及零任务创建。运行 `python -m pytest -q tests/test_offline_voice.py` 检查适配器和接口，运行 `npm --prefix apps/console test` 检查交互。**真实麦克风与中英文模型转写尚未实测**，不含全局按键录音或实时字幕。
 
 **目标**：按住说话 → 本地离线识别 → 文本进草稿；可选确认后提交。
 

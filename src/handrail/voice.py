@@ -1,4 +1,4 @@
-"""Offline voice input abstraction (interface first, default off, ADR 0015).
+"""Offline voice input (default off, ADR 0015 and 0019).
 
 Borrowed product shape (Valen-Team/open-skydive, Apache-2.0): tiered
 offline speech packs — a small built-in recognizer plus optional larger
@@ -21,13 +21,21 @@ Boundaries:
 
 from __future__ import annotations
 
+import importlib
+import json
+import threading
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from typing import Any, Protocol
+from pathlib import Path
+from typing import Any, Protocol, runtime_checkable
 
 from .domain import AppError
 
 VOICE_SCHEMA = "openhandrail.voice/v1"
 _MAX_AUDIO_BYTES = 25 * 1024 * 1024
+SAMPLE_RATE = 16_000
+MAX_PCM_BYTES = 30 * SAMPLE_RATE * 2
 
 
 @dataclass(frozen=True)
@@ -121,6 +129,9 @@ class NullSpeechEngine:
     name = "none"
     tier = "lite"
 
+    def __init__(self, reason: str = "未安装本地语音识别引擎") -> None:
+        self.reason = reason
+
     def available(self) -> bool:
         return False
 
@@ -132,6 +143,88 @@ class NullSpeechEngine:
         )
 
 
+@dataclass(frozen=True)
+class Transcript:
+    """Cumulative text. Only the final update may enter a draft."""
+
+    text: str
+    final: bool
+
+
+@runtime_checkable
+class StreamingSpeechEngine(SpeechEngine, Protocol):
+    def stream(
+        self, audio: bytes, *, language: str, cancelled: Callable[[], bool] | None = None,
+        timeout: float = 20,
+    ) -> Iterator[Transcript]: ...
+
+
+class VoskEngine:
+    name = "vosk"
+
+    def __init__(self, module: Any, directory: Path, tier: str) -> None:
+        self.tier = tier
+        self._recognizer = module.KaldiRecognizer
+        # Vosk's language/name lookup may download weights. Always supply a path.
+        module.SetLogLevel(-1)
+        self._model = module.Model(model_path=str(directory))
+
+    def available(self) -> bool:
+        return True
+
+    def stream(
+        self, audio: bytes, *, language: str, cancelled: Callable[[], bool] | None = None,
+        timeout: float = 20,
+    ) -> Iterator[Transcript]:
+        deadline = time.monotonic() + timeout
+
+        def check() -> None:
+            if cancelled and cancelled():
+                raise AppError("VOICE_CANCELLED", "已取消语音识别。", status=409)
+            if time.monotonic() >= deadline:
+                raise AppError("VOICE_TIMEOUT", "本地识别超时，请缩短录音。", status=504)
+
+        def join(parts: list[str]) -> str:
+            return ("" if language == "zh-CN" else " ").join(filter(None, parts))
+
+        check()
+        decoder = self._recognizer(self._model, SAMPLE_RATE)
+        completed: list[str] = []
+        # 250 ms of mono PCM16 per cancellation point.
+        chunk = SAMPLE_RATE // 2
+        for offset in range(0, len(audio), chunk):
+            check()
+            if decoder.AcceptWaveform(audio[offset:offset + chunk]):
+                completed.append(json.loads(decoder.Result())["text"].strip())
+                partial = ""
+            else:
+                partial = json.loads(decoder.PartialResult())["partial"].strip()
+            check()
+            yield Transcript(join([*completed, partial]), final=False)
+        check()
+        completed.append(json.loads(decoder.FinalResult())["text"].strip())
+        check()
+        yield Transcript(join(completed), final=True)
+
+    def transcribe(self, audio: bytes, *, language: str) -> str:
+        return next(item.text for item in self.stream(audio, language=language) if item.final)
+
+
+def load_vosk(directory: Path | None, tier: str) -> SpeechEngine:
+    if directory is None:
+        return NullSpeechEngine("请用 --voice-model 指定已解压的本地 Vosk 模型目录")
+    try:
+        if str(directory).startswith(("//", "\\\\")) or not directory.is_dir():
+            return NullSpeechEngine("请检查 --voice-model 本地模型目录")
+        module = importlib.import_module("vosk")
+    except Exception:
+        return NullSpeechEngine("无法加载 Vosk，请检查本机 Python 的 vosk 安装")
+    try:
+        return VoskEngine(module, directory, tier)
+    except Exception:
+        return NullSpeechEngine("Vosk 模型加载失败，请检查模型目录和版本")
+
+
 class VoiceInputService:
     """Explicitly-enabled wrapper; adds no collection of its own."""
 
@@ -141,12 +234,27 @@ class VoiceInputService:
         enabled: bool = False,
         engine: SpeechEngine | None = None,
         tier: str = "lite",
+        model: Path | None = None,
+        language: str = "zh-CN",
     ) -> None:
         if tier not in {item.id for item in VOICE_TIERS}:
             raise ValueError(f"未知语音分级：{tier}")
         self.enabled = bool(enabled)
-        self.engine: SpeechEngine = engine or NullSpeechEngine()
+        self.engine = engine or (load_vosk(model, tier) if enabled else NullSpeechEngine())
         self.tier = tier
+        self.language = language
+        self._busy = threading.Lock()
+
+    @property
+    def ready(self) -> bool:
+        return self.enabled and self.engine.available()
+
+    def require_ready(self) -> None:
+        if not self.ready:
+            raise AppError(
+                "VOICE_ENGINE_UNAVAILABLE" if self.enabled else "VOICE_DISABLED",
+                self.status()["hint"], status=503 if self.enabled else 403,
+            )
 
     def status(self) -> dict[str, Any]:
         available = bool(self.engine.available())
@@ -154,7 +262,8 @@ class VoiceInputService:
             state, hint = "disabled", "离线语音默认关闭；启用需显式开关与本地引擎。"
         elif not available:
             state = "engine_unavailable"
-            hint = "已启用但未检测到本地识别引擎，已降级为文字输入（不联网、不上传音频）。"
+            reason = self.engine.reason if isinstance(self.engine, NullSpeechEngine) else "本地引擎不可用"
+            hint = f"{reason}。已降级为文字输入。"
         else:
             state, hint = "ready", "本地引擎可用；音频仅在内存识别、不落盘，文本填入草稿待核对。"
         return {
@@ -162,6 +271,7 @@ class VoiceInputService:
             "enabled": self.enabled,
             "state": state,
             "engine": self.engine.name,
+            "language": self.language,
             "engine_available": available,
             "tier": self.tier,
             "tiers": [item.to_dict() for item in VOICE_TIERS],
@@ -170,26 +280,33 @@ class VoiceInputService:
             "hint": hint,
         }
 
-    def transcribe(self, audio: bytes, *, language: str = "zh-CN") -> VoiceResult:
-        if not self.enabled:
-            raise AppError(
-                "VOICE_DISABLED",
-                "离线语音默认关闭，需显式启用后才可识别（见 ADR 0015）。",
-                status=403,
-            )
+    def transcribe(
+        self, audio: bytes, *, language: str | None = None, cancelled: Callable[[], bool] | None = None,
+    ) -> VoiceResult:
+        self.require_ready()
         if not audio:
             raise AppError("VOICE_EMPTY_AUDIO", "没有收到音频，已降级为文字输入。", status=422)
         if len(audio) > _MAX_AUDIO_BYTES:
             raise AppError("VOICE_AUDIO_TOO_LARGE", "音频超过 25 MB 上限，未识别。", status=413)
-        if not self.engine.available():
-            raise AppError(
-                "VOICE_ENGINE_UNAVAILABLE",
-                "未安装本地语音识别引擎，已降级为文字输入（不联网、不上传音频）。",
-                status=503,
-            )
-        text = self.engine.transcribe(audio, language=language)
+        if not self._busy.acquire(blocking=False):
+            raise AppError("VOICE_BUSY", "本地识别正在进行，请稍后重试。", status=429)
+        language = language or self.language
+        try:
+            if isinstance(self.engine, StreamingSpeechEngine):
+                updates = self.engine.stream(audio, language=language, cancelled=cancelled)
+                text = next(item.text for item in updates if item.final)
+            else:
+                text = self.engine.transcribe(audio, language=language)
+        except AppError:
+            raise
+        except Exception:
+            raise AppError("VOICE_FAILED", "本地语音识别失败，请重试或改用文字输入。", status=503) from None
+        finally:
+            self._busy.release()
+        if not text or not text.strip():
+            raise AppError("VOICE_NO_SPEECH", "未识别到语音，请重试。", status=422)
         return VoiceResult(
-            text=(text or "").strip(),
+            text=text.strip(),
             language=language,
             engine=self.engine.name,
             tier=self.tier,

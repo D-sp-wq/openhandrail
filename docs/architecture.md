@@ -24,6 +24,7 @@ src/handrail/
 ├─ checkpoints.py       观察和前缀摘要、后续计划预算与重复动作检查
 ├─ storage.py           SQLite Repository：任务、步骤、事件、导出
 ├─ server.py            回环 HTTP API、Host/Origin 校验、安全响应头、静态控制台
+├─ voice.py             可选 Vosk 模型与内存 PCM 转写，识别结果只返回浏览器草稿
 ├─ cli.py               `handrail serve` / `handrail doctor`
 ├─ hotkey.py            Windows 全局紧急停止热键（RegisterHotKey 独立线程消息循环，只停不启；probe 探针）
 └─ drivers/
@@ -88,7 +89,7 @@ flowchart LR
 
 | 驱动 | 平台 | 真实输入 | 感知 | 动作 | 验证 |
 | --- | --- | --- | --- | --- | --- |
-| `sandbox` | 跨平台 | 否 | 活动应用、元素树、状态快照 | 6 类白名单动作 | 语义状态校验 |
+| `sandbox` | 跨平台 | 否 | 活动应用、元素树、状态快照 | 7 类白名单动作（含 `click_at`） | 语义状态校验 |
 | `windows-probe` | Windows | 否 | 屏幕尺寸、前台窗口标题/矩形/PID | 无（`execute` 直接拒绝） | 无 |
 | `windows-uia`（preview） | Windows | 否 | 前台窗口 UIA 控件树：角色、名称、AutomationId、边界、密码标记、`enabled`/`offscreen`（默认深度 10 / 最多 80 控件；密码名称脱敏；单次观察 3 秒超时 → `UIA_TIMEOUT`/503） | 无（`actions=()`，`execute` 抛 `DRIVER_READ_ONLY`） | 无（`verification="none"`） |
 | `windows-input`（preview，默认关闭） | Windows | 是（显式 `--driver windows-input`） | 前台窗口 UIA 观察，3 秒单次超时 | 点击、文本、按键、滚动、等待，另可逐个授权 `open_app` | `value_pattern`。文本验证追加一致，启动验证新窗口归属，正时长等待验证耗时，其余未验证 |
@@ -127,6 +128,8 @@ flowchart LR
 | --- | --- | --- |
 | GET | `/health` | 健康检查与 `request_id` |
 | GET | `/system` | 驱动能力、策略摘要、存储/凭据边界、紧急停止热键状态（`emergency_stop`）、限制与版本 |
+| GET | `/voice` | 离线语音状态、模型语言标签和降级原因，与 `/system.voice` 一致 |
+| POST | `/voice/transcribe` | 仅引擎就绪时接受 `application/octet-stream`，16 kHz 单声道 PCM16LE，1–480,000 个采样点，响应含 `text`、`language`、`engine` 和字节数，无任务副作用 |
 | GET | `/providers` | Provider 能力与公开配置（永不返回 Key 明文） |
 | PUT | `/providers/{id}/config` | 设置 `model`、`base_url`、`api_key`、`remember_key`、`clear_api_key`；字段类型严格校验；后端不支持持久化时 `remember_key=true` 返回 503；与 `clear_api_key=true` 同时使用返回 422 |
 | POST | `/providers/{id}/test` | 发送最小连通性请求；演示 Provider 本地返回 |

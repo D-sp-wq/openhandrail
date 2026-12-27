@@ -448,6 +448,7 @@ export default function App() {
               driverId={system?.driver.id}
               allowedApps={system?.allowed_apps}
               dictation={system?.local_dictation}
+              voice={system?.voice}
               busy={busyAction === "create"}
               showDemoEntry={!showOnboarding}
               error={composerError}

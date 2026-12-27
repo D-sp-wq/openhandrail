@@ -36,6 +36,7 @@ from .windows_input import (
     SYSTEM_APPS,
     InputError,
     click_point,
+    coordinate_point,
     element_fingerprint,
     ensure_actionable,
     identity_matches,
@@ -51,7 +52,7 @@ from .windows_uia import DEFAULT_OBSERVE_TIMEOUT, UiaError, screen_summary
 DRIVER_ID = "windows-input"
 DEFAULT_MAX_DEPTH = 10
 DEFAULT_MAX_ELEMENTS = 80
-ACTIONS = ("click_element", "type_text", "press_key", "scroll", "wait")
+ACTIONS = ("click_element", "click_at", "type_text", "press_key", "scroll", "wait")
 DEFAULT_TYPE_DELAY = 0.004
 DEFAULT_SETTLE_DELAY = 0.06
 DEFAULT_READBACK_WAIT = 0.3
@@ -100,6 +101,17 @@ _FOCUS_CODES = frozenset({"FOCUS_UNAVAILABLE", "FOCUS_CHANGED", "FOCUS_TIMEOUT",
 LAUNCH_CODES = _PRE_INPUT_CODES | frozenset({"APP_LAUNCH_FAILED", "APP_WINDOW_TIMEOUT", "APP_NOT_ALLOWED"})
 ACTION_RESULT_CONTRACT: dict[str, frozenset[str]] = {
     "click_element": _PRE_INPUT_CODES | _OBSERVATION_CODES | frozenset({"POLICY_PROHIBITED"}),
+    "click_at": _PRE_INPUT_CODES
+    | frozenset(
+        {
+            "POLICY_PROHIBITED",
+            "INVALID_COORDINATE",
+            "CLIENT_AREA_UNAVAILABLE",
+            "SCREEN_UNKNOWN",
+            "COORDINATE_OFFSCREEN",
+            "CURSOR_TARGET_MISMATCH",
+        }
+    ),
     "type_text": _PRE_INPUT_CODES
     | _OBSERVATION_CODES
     | _FOCUS_CODES | frozenset({"INVALID_TEXT", "ELEMENT_NOT_EDITABLE", "POLICY_PROHIBITED"}),
@@ -165,8 +177,9 @@ class WindowsInputDriver(DesktopDriver):
             display_name="Windows 受控输入 (Preview)",
             platform="windows",
             description=(
-                "仅对任务观察到的前台窗口，用 SendInput 执行白名单动作（点击/输入/按键/滚动/等待）；"
+                "仅对任务观察到的前台窗口，用 SendInput 执行白名单动作（点击/归一化坐标点击/输入/按键/滚动/等待）；"
                 "每个输入事件前复核前台窗口，元素按只读 UIA 重新观察的 runtime id（缺失时用指纹）匹配（并拒绝 offscreen/不可用控件），"
+                "坐标点击把 0–1 归一化坐标换算到窗口客户区物理像素（需先审批与截图帧复核）；"
                 "密码字段拒绝输入；逐步复查窗口，文本用 ValuePattern 验证，正时长等待仅验证耗时；"
                 "不截图、不调用任何 UIA 写入或动作方法。"
             ),
@@ -257,7 +270,7 @@ class WindowsInputDriver(DesktopDriver):
             self._screen = dict(observation.state["screen"])
 
     def target_context(self, action: Action) -> str:
-        if action.type == ActionType.PRESS_KEY:
+        if action.type in {ActionType.PRESS_KEY, ActionType.CLICK_AT}:
             return str((self._window or {}).get("process", ""))
         target = next((e for e in self._snapshot if e["id"] == action.element_id), {})
         return self._label(target)
@@ -330,6 +343,8 @@ class WindowsInputDriver(DesktopDriver):
                 return self._launch(action, window, cancel_event)
             if action_type == ActionType.CLICK_ELEMENT.value:
                 return self._click(action, window, snapshot, cancel_event)
+            if action_type == ActionType.CLICK_AT.value:
+                return self._click_at(action, window, screen, cancel_event)
             if action_type == ActionType.TYPE_TEXT.value:
                 return self._type_text(action, window, snapshot, cancel_event)
             if action_type == ActionType.PRESS_KEY.value:
@@ -478,6 +493,45 @@ class WindowsInputDriver(DesktopDriver):
             True,
             False,
             f"已点击当前窗口的「{label}」（{element.get('role')}，坐标 {x},{y}）；未做状态验证。",
+        )
+
+    def _click_at(
+        self,
+        action: Action,
+        window: dict[str, Any],
+        screen: dict[str, Any],
+        cancel_event: threading.Event,
+    ) -> ActionResult:
+        """Click a normalized coordinate inside the bound window's client area.
+
+        The runtime has already enforced approval and re-verified the approved
+        screenshot frame; this layer re-checks the foreground window, maps the
+        coordinate to a physical pixel and verifies the cursor landed there.
+        """
+
+        width = int(screen.get("width") or 0)
+        height = int(screen.get("height") or 0)
+        if width <= 0 or height <= 0:
+            raise InputError("SCREEN_UNKNOWN", "没有屏幕尺寸信息，已放弃坐标点击。")
+        self._check_target(window, cancel_event)
+        try:
+            client = self._get_backend().client_area(int(window.get("hwnd") or 0))
+        except InputError:
+            raise
+        except Exception as exc:  # pragma: no cover - defensive containment
+            raise InputError("CLIENT_AREA_UNAVAILABLE", f"无法读取目标窗口客户区：{exc}") from exc
+        px, py = coordinate_point(action.x, action.y, client, width, height)
+        decision = SafetyPolicy().evaluate(action, target=str(action.label or ""))
+        if decision.prohibited:
+            raise InputError("POLICY_PROHIBITED", decision.reasons[0])
+        self._check_target(window, cancel_event)
+        self._click_point(px, py, window, cancel_event)
+        label = action.label or "坐标目标"
+        return ActionResult(
+            True,
+            False,
+            f"已点击当前窗口客户区归一化坐标 ({float(action.x or 0.0):.3f}, {float(action.y or 0.0):.3f}) "
+            f"→ 屏幕像素 ({px}, {py})「{label}」；未做状态验证。",
         )
 
     def _type_text(

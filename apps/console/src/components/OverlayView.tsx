@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CircleAlert, Mic, Square, X } from "lucide-react";
+import { CircleAlert, Square, X } from "lucide-react";
 import type { ExecutionMode, ProviderInfo, SystemInfo, Task } from "../types";
 import { isActive, statusDetail, statusTone } from "../format";
 import { ApprovalCard } from "./ApprovalCard";
@@ -88,26 +88,6 @@ export function OverlayView({
           </p>
         ) : null}
 
-        <div className="mb-3 flex flex-wrap items-center gap-2.5 rounded-xl border border-ink-950/10 bg-white/80 px-3.5 py-2.5">
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={system?.voice?.state !== "ready"}
-            title={system?.voice?.hint ?? "离线语音默认关闭"}
-            aria-label="离线语音输入"
-          >
-            <Mic className="size-4" aria-hidden="true" />
-            离线语音
-          </Button>
-          <span role="status" className="text-xs leading-5 text-ink-600">
-            {system?.voice
-              ? system.voice.state === "ready"
-                ? "本地引擎可用，识别文本仅填入草稿，请核对后提交。"
-                : system.voice.hint
-              : "离线语音默认关闭；启用需显式开关与本地引擎，不联网、不上传音频。"}
-          </span>
-        </div>
-
         <TaskComposer
           key={task?.id ?? "new-task"}
           compact
@@ -118,6 +98,7 @@ export function OverlayView({
           driverId={system?.driver.id}
           allowedApps={system?.allowed_apps}
           dictation={system?.local_dictation}
+          voice={system?.voice}
           busy={busyAction === "create"}
           error={composerError}
           onCreate={onCreate}
@@ -171,6 +152,7 @@ export function OverlayView({
                 busy={approvalBusy}
                 error={actionError}
                 onResolve={onResolve}
+                taskId={task.id}
               />
             ) : null}
           </section>

@@ -285,3 +285,5 @@ class InputFixtureWindow:
         empty = ctypes.create_unicode_buffer("")
         user32.SendMessageW(self.edit, WM_SETTEXT, 0, ctypes.addressof(empty))
         user32.SendMessageW(self.password, WM_SETTEXT, 0, ctypes.addressof(empty))
+        with self._lock:
+            self.clicks = 0

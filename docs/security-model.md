@@ -30,7 +30,8 @@
 
 | 信任边界 | 进入的数据 | 处理方式 |
 | --- | --- | --- |
-| 浏览器 → 本地 API | 目标、模式、Provider 配置、审批与控制命令 | 仅回环 Host；写请求校验 Origin/Sec-Fetch-Site；JSON-only；64 KiB 上限；错误脱敏 |
+| 浏览器 → 本地 API | 目标、模式、Provider 配置、审批与控制命令 | 仅回环 Host，校验 Origin/Sec-Fetch-Site，JSON 上限 64 KiB，错误脱敏 |
+| 浏览器 → 本地离线语音 | 手动按住录制的单声道 PCM | 仅回环，沿用同一来源校验，限 30 秒，音频只在内存处理，识别文本仅填草稿 |
 | 模型 → 运行时 | 计划 JSON | 视为不可信：只接受允许的动作/字段，最多 8 步；服务端重新分级，模型不能自带风险等级或绕过审批 |
 | 应用/界面 → 提示词 | 观察文本与元素 | 作为不可信数据放入转义 JSON 标签；扫描提示注入模式并记录为审计信号，不作为唯一防线 |
 | 桌面 UI → UIA 观察 → 提示词 | 前台窗口标题、控件名称、AutomationId、边界、密码标记、Enabled/Offscreen 标记 | 仅在显式选择 `windows-uia` 或 `windows-input` 时读取；只读属性（无控制模式）；密码字段名称屏蔽、长度与数量/深度上限；单次观察 3 秒超时（超时不返回部分结果）；窗口标题与控件名称仍作为不可信文本进入 `untrusted_content` 并做注入扫描 |
@@ -43,15 +44,16 @@
 
 ### 1. 动作白名单与字段校验
 
-只有 `open_app`、`click_element`、`type_text`、`press_key`、`scroll`、`wait` 六类动作。动作字典拒绝未知字段；`press_key` 只允许 9 个按键（ENTER、ESC、TAB、SPACE、BACKSPACE 与四个方向键），滚动方向限四个枚举值，文本长度与目标长度有上限。模型不能提供坐标、脚本、URL、Shell 命令或新动作类型。
+白名单为 `open_app`、`click_element`、`click_at`、`type_text`、`press_key`、`scroll`、`wait` 七类动作。动作字典拒绝未知字段；`press_key` 只允许 9 个按键（ENTER、ESC、TAB、SPACE、BACKSPACE 与四个方向键），滚动方向限四个枚举值，文本长度与目标长度有上限。模型不能提供屏幕绝对像素、脚本、URL、Shell 命令或新动作类型。`click_at` 只接受相对授权窗口客户区的归一化 0–1 坐标与必填 `label`，仅在随规划附带授权窗口截图帧（ADR 0017 `--vision`）时可用（否则 `policy.coordinate_requires_frame` 硬拒绝），始终逐次审批，执行前重新抓帧比对（ADR 0018）。
 
 ### 2. 服务端确定性策略
 
 `SafetyPolicy.evaluate` 在服务端运行，输入是经过校验的动作；分级不是模型自述：
 
-- 基础风险：`open_app` / `scroll` / `wait` = `read_only`；`click_element` / `type_text` / `press_key` = `reversible_write`。
+- 基础风险：`open_app` / `scroll` / `wait` = `read_only`；`click_element` / `click_at` / `type_text` / `press_key` = `reversible_write`。
 - 硬性禁止（`prohibit`，`irreversible`）：点击、按键或文本输入的目标上下文命中支付/购买/转账、删除/格式化/清空、凭据/密码/2FA/账号注销等模式。规则 ID：`hard_block.financial`、`hard_block.irreversible_delete`、`hard_block.credentials`。此判定在计划生成后与执行前都会进行；`act` 当前计划段包含任一被禁止步骤时，在执行该段第一步之前失败，先前已经执行的段不回滚（`POLICY_PROHIBITED`）。
 - 审批（`require_approval`，`external_side_effect`）：目标上下文命中发送/发布/提交/上传/分享/邀请等外部副作用；或终端类应用中的 ENTER/SPACE 提交。规则 ID：`approval.external_side_effect`、`approval.terminal_submit`。
+- 坐标点击（`require_approval` 始终，无 allow 降级路径）：规则 `approval.coordinate_click`；`label`/前台进程命中硬性禁止规则时仍先 `prohibit`。审批卡通过仅回环的 `GET /api/v1/tasks/{id}/approval-preview` 展示内存截图 + 目标蓝点（`no-store`，不落盘）；批准只绑定动作哈希，步骤另存帧 sha256 与窗口身份，执行前重新抓帧比对，画面变化即 `FRAME_CHANGED` 零输入失败。
 - 其余允许的动作按基础风险直接执行。
 
 **边界与局限**：这是基于目标元数据（应用 ID、元素 ID、标签、控件名称、AutomationId、按键名）的确定性模式规则，不是通用语义理解器。它不检查 `type_text` 的文本负载（例如在便签里写“密码”不会触发凭据修改拦截，因为动作本身不是修改系统凭据）；反过来，合法按钮若标签包含敏感词也会被保守拦截。接入真实驱动时必须结合应用语义、控件角色与原生权限继续加固。
@@ -88,7 +90,8 @@
 - 监听地址由 CLI 限制为 `127.0.0.1` 或 `localhost`；`Host` 头必须是回环主机且端口与监听端口一致，防止 DNS 重绑定。
 - 写请求若带 `Sec-Fetch-Site` 必须是 `same-origin` 或 `none`；若带 `Origin` 必须是同方案、同回环主机、同端口且无路径/查询/片段。
 - 响应安全头：严格 CSP（`default-src 'self'`、`object-src 'none'`、`frame-ancestors 'none'` 等）、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`X-Frame-Options: DENY`、`Cross-Origin-Resource-Policy: same-origin`、`Permissions-Policy` 默认禁用摄像头/麦克风/定位。显式启用 `--dictation` 后仅允许同源页面请求麦克风，依赖浏览器执行本地识别。
-- 不发送 CORS 允许头；请求体必须为 JSON 对象、声明 `Content-Length`、不超过 64 KiB、拒绝分块传输；路径与控制台静态文件防目录穿越；错误响应不返回堆栈。
+- 不发送 CORS 允许头。请求体须声明唯一的 `Content-Length`，拒绝分块传输。JSON 请求限对象且不超过 64 KiB。路径与控制台静态文件防目录穿越，错误响应不返回堆栈。
+- 仅 [ADR 0019](adr/0019-offline-voice.md) 的 `POST /api/v1/voice/transcribe` 接受二进制 PCM，要求显式启用且本地引擎就绪，上限 960,000 字节，响应禁止缓存。麦克风策略只在该引擎就绪或单独启用浏览器听写时允许同源使用，仍需浏览器授权。转写不调用 Provider 或任务接口。用户手动提交草稿后，文字按普通任务目标存储并可能发给所选 Provider。第三方绑定与本地模型属于操作者信任边界。
 - **没有用户认证是当前版本的回环单用户假设**：本机其他进程仍可访问该回环端口，共享主机、多用户系统或把端口通过反向代理/端口转发暴露到网络不在安全承诺内。不要把 `handrail serve` 暴露到公网或局域网。
 
 ### 7. 凭据保护

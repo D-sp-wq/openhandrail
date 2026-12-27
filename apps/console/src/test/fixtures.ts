@@ -110,6 +110,7 @@ export const systemFixture: SystemInfo = {
     enabled: false,
     state: "disabled",
     engine: "none",
+    language: "zh-CN",
     engine_available: false,
     tier: "lite",
     tiers: [

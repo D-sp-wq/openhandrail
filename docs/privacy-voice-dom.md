@@ -38,21 +38,44 @@ handrail observe --enable-perception-fusion --data-dir <数据目录>  # 用控�
 > mask_all）**默认不生效**，必须用户确认应用。进程名模式可能误伤同名应用，
 > 应用前请核对。
 
-## 离线语音分级（接口先行）
+## 按住说话，松开填草稿
 
-```bash
-handrail voice status     # 默认关闭状态与降级说明
-handrail voice tiers      # 轻量/标准/高精度分级、参考体积与许可证说明
-handrail serve --voice --voice-tier lite
+默认关闭。先在运行 OpenHandrail 的 Python 环境中安装可选的 [Vosk 绑定](https://github.com/alphacep/vosk-api)，
+再从[官方模型表](https://alphacephei.com/vosk/models)选一个可信模型，手动解压到本地目录。
+下例使用中文小模型。请将路径换成解压后包含 `am` 和 `conf` 的那层目录。
+
+```powershell
+python -m pip install vosk
+$model = "D:\models\vosk-model-small-cn-0.22"
+handrail doctor --voice --voice-model "$model"
+handrail serve --voice --voice-model "$model" --open-browser
 ```
 
-- 默认关闭；无本地引擎时明确降级为文字输入，**不联网、不上传音频、不落盘**。
-- 本项目不打包/下载模型权重；可选引擎（sherpa-onnx / whisper.cpp / Vosk 等
-  本地绑定）由用户自行安装并通过 `SpeechEngine` 协议接入，引擎代码与模型权重
-  许可证须逐项核模型卡。
-- 控制台悬浮模式有离线语音按钮与状态；识别文本仅填入草稿，语音不能批准任务。
-- 分级体积为参考量级（未实测）：轻量约 50–150 MB、标准约 150–500 MB、
-  高精度约 500 MB–2 GB。
+| 可选组件 | 作用 | 上游许可 |
+| --- | --- | --- |
+| Vosk API / Python 绑定 | 本地解码 | [Apache-2.0](https://github.com/alphacep/vosk-api/blob/master/COPYING) |
+| `vosk-model-small-cn-0.22` | 中文，默认标签 `zh-CN` | [Apache-2.0](https://alphacephei.com/vosk/models) |
+| `vosk-model-small-en-us-0.15` | 英文，使用 `--voice-language en-US` | [Apache-2.0](https://alphacephei.com/vosk/models) |
+
+服务一次加载一个模型。切换语言时同时更换目录和语言标签并重启。项目不下载或分发权重，
+其它模型需单独核对许可。`handrail voice tiers` 显示参考分级，`--voice-tier` 只是标签。
+
+1. 检查 `handrail voice status --enable --voice-model "$model"` 是否返回 `ready`。缺少绑定或模型时仍可打字。
+2. 打开本机控制台或 `/?overlay=1`，按住任务目标下方的「按住说话」，也可以在按钮获得焦点后按住空格或 Enter。
+   首次使用需要浏览器授权，看到「录音中」再说话。授权时已经松手可重新按住。
+3. 松开或满 30 秒后在本机识别。按 Esc、切换标签或窗口失焦会取消，原草稿保留。
+   追加后超过 2000 字符时保留原文。核对目标、模式与模型后自行提交。语音没有创建、审批或执行任务的权限。
+
+需要支持 AudioWorklet 的浏览器。音频通过回环 HTTP 传给本机进程，应用不保存音频或未提交的转写。
+选择外部 Provider 并提交任务后，目标文本会按普通任务流程发送。原有浏览器听写由 `--dictation` 单独控制。
+
+可选实测使用本机已有的 16 kHz 单声道 16 位 PCM WAV 语音样本，时长不超过 30 秒。测试仅检查产生非空文本。
+
+```powershell
+$env:OPENHANDRAIL_VOSK_MODEL = $model
+$env:OPENHANDRAIL_VOSK_WAV = "D:\samples\speech.wav"
+python -m pytest -q tests/test_offline_voice.py -k local_speech_sample
+```
 
 ## 浏览器 DOM 只读观察（默认关闭）
 
@@ -70,5 +93,5 @@ handrail serve --browser-dom                     # 控制台环境页展示启�
 
 ## 未实测
 
-- 真实 Windows 桌面遮罩端到端效果、真实语音引擎延迟/准确率、真实浏览器
-  DOM 结构兼容性均未实测；现有覆盖为单元测试与假来源路径测试。
+- 真实 Windows 桌面遮罩端到端效果、真实麦克风与语音模型的延迟和准确率、真实浏览器
+  DOM 结构兼容性均未实测。语音交互在 Chrome 中使用模拟麦克风和测试引擎验证。

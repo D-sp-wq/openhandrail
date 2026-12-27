@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -139,11 +140,13 @@ class ActionType(StrEnum):
     PRESS_KEY = "press_key"
     SCROLL = "scroll"
     WAIT = "wait"
+    CLICK_AT = "click_at"
 
 
 ALLOWED_KEYS = frozenset({"ENTER", "ESC", "TAB", "SPACE", "BACKSPACE", "ARROW_UP", "ARROW_DOWN", "ARROW_LEFT", "ARROW_RIGHT"})
 ALLOWED_SCROLL_DIRECTIONS = frozenset({"up", "down", "left", "right"})
-ACTION_FIELDS = frozenset({"type", "app", "element_id", "text", "key", "direction", "amount", "label"})
+ACTION_FIELDS = frozenset({"type", "app", "element_id", "text", "key", "direction", "amount", "label", "x", "y"})
+_NON_COORDINATE_FIELDS = {"app", "element_id", "text", "key", "direction", "amount"}
 
 
 @dataclass(frozen=True)
@@ -158,6 +161,10 @@ class Action:
     direction: str | None = None
     amount: int | None = None
     label: str | None = None
+    # Normalized 0–1 coordinates inside the authorized window's client area;
+    # only valid for click_at (ADR 0018) and always approval-gated.
+    x: float | None = None
+    y: float | None = None
 
     @classmethod
     def from_dict(cls, raw: Any) -> "Action":
@@ -179,6 +186,8 @@ class Action:
             direction=raw.get("direction"),
             amount=raw.get("amount"),
             label=raw.get("label"),
+            x=raw.get("x"),
+            y=raw.get("y"),
         )
         action.validate()
         return action
@@ -191,40 +200,53 @@ class Action:
 
         if self.type == ActionType.OPEN_APP:
             _require_id(self.app, "app")
-            _reject_present(self, {"element_id", "text", "key", "direction", "amount"})
+            _reject_present(self, {"element_id", "text", "key", "direction", "amount", "x", "y"})
         elif self.type == ActionType.CLICK_ELEMENT:
             _require_id(self.element_id, "element_id")
-            _reject_present(self, {"app", "text", "key", "direction", "amount"})
+            _reject_present(self, {"app", "text", "key", "direction", "amount", "x", "y"})
         elif self.type == ActionType.TYPE_TEXT:
             _require_id(self.element_id, "element_id")
-            _reject_present(self, {"app", "key", "direction", "amount"})
+            _reject_present(self, {"app", "key", "direction", "amount", "x", "y"})
             if not isinstance(self.text, str) or not 1 <= len(self.text) <= MAX_TEXT_LENGTH:
                 raise AppError("INVALID_ACTION", f"text 长度必须在 1–{MAX_TEXT_LENGTH} 之间。", status=422)
             if any(ord(ch) < 32 and ch not in "\n\t" for ch in self.text):
                 raise AppError("INVALID_ACTION", "text 不能包含控制字符。", status=422)
         elif self.type == ActionType.PRESS_KEY:
-            _reject_present(self, {"app", "element_id", "text", "direction", "amount"})
+            _reject_present(self, {"app", "element_id", "text", "direction", "amount", "x", "y"})
             if not isinstance(self.key, str) or self.key.upper() not in ALLOWED_KEYS:
                 raise AppError("INVALID_ACTION", "key 不在允许的按键白名单内。", status=422)
         elif self.type == ActionType.SCROLL:
-            _reject_present(self, {"app", "element_id", "text", "key"})
+            _reject_present(self, {"app", "element_id", "text", "key", "x", "y"})
             if self.direction not in ALLOWED_SCROLL_DIRECTIONS:
                 raise AppError("INVALID_ACTION", "direction 必须是 up/down/left/right。", status=422)
             if isinstance(self.amount, bool) or not isinstance(self.amount, int) or not 1 <= self.amount <= 10:
                 raise AppError("INVALID_ACTION", "amount 必须是 1–10 的整数。", status=422)
         elif self.type == ActionType.WAIT:
-            _reject_present(self, {"app", "element_id", "text", "key", "direction"})
+            _reject_present(self, {"app", "element_id", "text", "key", "direction", "x", "y"})
             if isinstance(self.amount, bool) or not isinstance(self.amount, int) or not 0 <= self.amount <= 5:
                 raise AppError("INVALID_ACTION", "amount 必须是 0–5 的整数秒。", status=422)
+        elif self.type == ActionType.CLICK_AT:
+            _reject_present(self, _NON_COORDINATE_FIELDS)
+            for name in ("x", "y"):
+                value = getattr(self, name)
+                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+                    raise AppError("INVALID_ACTION", "click_at 的 x 与 y 必须是 0–1 之间的归一化数字。", status=422)
+                if not 0.0 <= float(value) <= 1.0:
+                    raise AppError("INVALID_ACTION", "click_at 的 x 与 y 必须在 0–1 之间（相对授权窗口客户区）。", status=422)
+            if not isinstance(self.label, str) or not self.label.strip():
+                raise AppError("INVALID_ACTION", "click_at 需要非空 label 说明点击目标。", status=422)
 
     def normalized(self) -> "Action":
         if self.type == ActionType.PRESS_KEY and isinstance(self.key, str):
             return Action(**{**self.to_dict(), "key": self.key.upper()})
+        if self.type == ActionType.CLICK_AT:
+            return Action(**{**self.to_dict(), "x": round(float(self.x or 0.0), 5),
+                             "y": round(float(self.y or 0.0), 5)})
         return self
 
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {"type": self.type}
-        for key in ("app", "element_id", "text", "key", "direction", "amount", "label"):
+        for key in ("app", "element_id", "text", "key", "direction", "amount", "label", "x", "y"):
             value = getattr(self, key)
             if value is not None:
                 data[key] = value
@@ -236,6 +258,9 @@ class Action:
         if self.type == ActionType.CLICK_ELEMENT:
             target = self.label or self.element_id
             return f"点击 [{target}]（{self.element_id}）"
+        if self.type == ActionType.CLICK_AT:
+            target = self.label or "未命名目标"
+            return f"点击坐标 ({float(self.x or 0.0):.3f}, {float(self.y or 0.0):.3f}) [{target}]"
         if self.type == ActionType.TYPE_TEXT:
             preview = _preview(self.text or "")
             return f"向 {self.label or self.element_id} 输入「{preview}」"
