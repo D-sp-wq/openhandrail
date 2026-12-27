@@ -229,6 +229,64 @@ class AdapterTransportTests(unittest.TestCase):
                     self.assertEqual(ctx.exception.code, expected_code)
                     self.assertNotIn(SECRET, str(ctx.exception))
 
+    def test_segmented_content_reassembles_the_plan_in_order(self) -> None:
+        plan = make_plan_json()
+        split = plan.index("calculator")
+        parts = [{"text": plan[:split]}, {"text": None}, {"text": plan[split:]}]
+        payload = json.dumps({"choices": [{"message": {"content": parts}}]}).encode()
+        for provider_id in ("openai-compatible", "deepseek"):
+            with self.subTest(provider=provider_id):
+                with MockProviderServer(lambda req: (200, {}, payload)) as server:
+                    cfg = make_config(provider_id, model="test-model", base_url=server.base_url, api_key=SECRET)
+                    result = build_provider(cfg).plan("打开计算器", sample_observation())
+                    self.assertEqual(result.summary, "open calculator")
+                    self.assertEqual(result.steps[0].action.type, "open_app")
+
+    def test_compatible_error_codes_and_retryability_keep_upstream_details_private(self) -> None:
+        marker = "private-upstream-detail"
+        error = {"error": f"{marker}: {SECRET}"}
+        scenarios = [
+            (403, {}, "PROVIDER_AUTH_FAILED", False),
+            (404, {}, "PROVIDER_NOT_FOUND", False),
+            (429, {}, "PROVIDER_RATE_LIMITED", True),
+            (503, {}, "PROVIDER_UNAVAILABLE", True),
+            (400, {}, "PROVIDER_HTTP_ERROR", False),
+            (200, {}, "PROVIDER_INVALID_RESPONSE", False),
+            (200, {"choices": None}, "PROVIDER_INVALID_RESPONSE", False),
+            (200, {"choices": [None]}, "PROVIDER_INVALID_RESPONSE", False),
+            (200, {"choices": [{"message": {}}]}, "PROVIDER_INVALID_RESPONSE", False),
+            (200, {"choices": [{"message": {"content": {}}}]}, "PROVIDER_INVALID_RESPONSE", False),
+            (200, {"choices": [{"message": {"content": []}}]}, "PROVIDER_EMPTY_RESPONSE", False),
+        ]
+        for status, body, code, retryable in scenarios:
+            with self.subTest(status=status, body=body):
+                payload = json.dumps({**error, **body}).encode()
+                with MockProviderServer(lambda req, s=status, p=payload: (s, {}, p)) as server:
+                    cfg = make_config("openai-compatible", model="test-model", base_url=server.base_url, api_key=SECRET)
+                    with self.assertRaises(ProviderError) as ctx:
+                        build_provider(cfg).plan("打开计算器", sample_observation())
+                    self.assertEqual(ctx.exception.code, code)
+                    self.assertEqual(ctx.exception.status, 502)
+                    self.assertIs(ctx.exception.retryable, retryable)
+                    for value in (SECRET, marker):
+                        self.assertNotIn(value, str(ctx.exception))
+                        self.assertNotIn(value, str(ctx.exception.details))
+
+    def test_response_limit_accepts_exactly_two_mib_and_rejects_one_more_byte(self) -> None:
+        plan = json.dumps({"choices": [{"message": {"content": make_plan_json()}}]}).encode()
+        exact = plan.ljust(2 * 1024 * 1024)
+        # Both bodies are valid JSON. Only the byte count changes.
+        replies = iter((exact, exact + b" "))
+        with MockProviderServer(lambda req: (200, {}, next(replies))) as server:
+            cfg = make_config("deepseek", model="test-model", base_url=server.base_url, api_key=SECRET)
+            provider = build_provider(cfg)
+            self.assertEqual(provider.plan("打开计算器", sample_observation()).summary, "open calculator")
+            with self.assertRaises(ProviderError) as ctx:
+                provider.plan("打开计算器", sample_observation())
+            self.assertEqual(ctx.exception.code, "PROVIDER_RESPONSE_TOO_LARGE")
+            self.assertNotIn(SECRET, str(ctx.exception))
+            self.assertNotIn("open calculator", str(ctx.exception))
+
     def test_redirects_are_blocked(self) -> None:
         with MockProviderServer(
             lambda req: (302, {"Location": "http://127.0.0.1:1/steal", "Content-Type": "text/plain"}, b"")
