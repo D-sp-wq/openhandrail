@@ -128,6 +128,9 @@ class CoordinatePointTests(unittest.TestCase):
 
 class ClickAtDriverTests(unittest.TestCase):
     def setUp(self) -> None:
+        patcher = patch("handrail.drivers.windows_input_driver.IS_WINDOWS", True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.driver, self.fake = make_driver(
             LaunchBackend(hwnd=123, pid=1, process="notepad.exe", title="Notes")
         )
