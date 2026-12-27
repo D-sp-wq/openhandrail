@@ -29,6 +29,10 @@ handrail demo --json   # 结构化报告（schema: openhandrail.demo/v1）
 | `get_task` | 单个任务详情与计划步骤状态（参数 `task_id`）；待审批仅展示标题/风险/规则/过期时间 |
 | `benchmark_summary` | 确定性沙盒基准指标（离线，不代表真实桌面成功率，见 [benchmark.md](benchmark.md)） |
 
+每个工具都声明规范化的 `inputSchema` / `outputSchema` 与 annotations（`readOnlyHint=true`、`destructiveHint=false`、`idempotentHint=true`、`openWorldHint=false`）；参数按 schema 校验（未知字段、必填、类型与范围），错误以 `isError` + `structuredContent.error.code`（`UNKNOWN_TOOL` / `INVALID_ARGUMENTS` / `TOOL_ERROR`）返回。`initialize` 的 instructions 明确只读边界与不可代批。
+
+除工具外还暴露只读 **Resources**（`openhandrail://benchmark/summary`、`openhandrail://system/info`，内容与对应工具一致、同样脱敏）与一个 **Prompt**（`explain_read_only_boundary`，解释只读边界）。Resources/Prompts 同样只读，不提供订阅与任何写入口。
+
 未知工具与写工具名（`create_task`、`approve`、`stop_task` 等）一律拒绝并说明只读范围。任务数据以 SQLite 只读模式打开数据目录数据库（`--data-dir` 可指定），数据库不存在时返回空列表且不创建文件；输出走字段白名单并剔除凭据类字段，不回显 API Key 与审批动作哈希。
 
 > 注意：任务目标文本会进入 MCP 客户端的上下文。只把本服务配置给你信任的本地客户端。

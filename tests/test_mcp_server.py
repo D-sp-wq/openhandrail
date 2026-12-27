@@ -50,6 +50,14 @@ class McpProtocolTests(unittest.TestCase):
         )
         for tool in tools:
             self.assertTrue(tool["annotations"]["readOnlyHint"])
+            self.assertFalse(tool["annotations"]["destructiveHint"])
+            self.assertTrue(tool["annotations"]["idempotentHint"])
+            self.assertFalse(tool["annotations"]["openWorldHint"])
+            self.assertEqual(tool["inputSchema"]["type"], "object")
+            self.assertFalse(tool["inputSchema"]["additionalProperties"])
+            # outputSchema 规范化：每个工具都声明结构化输出。
+            self.assertEqual(tool["outputSchema"]["type"], "object")
+            self.assertTrue(tool["outputSchema"]["required"])
 
     def test_write_and_unknown_tools_are_rejected(self) -> None:
         for name in ("create_task", "approve", "resolve_approval", "stop_task",
@@ -59,7 +67,7 @@ class McpProtocolTests(unittest.TestCase):
             self.assertIn("只读", result["content"][0]["text"])
 
     def test_unknown_method_and_notification(self) -> None:
-        response = call(self.server, "resources/list")
+        response = call(self.server, "resources/subscribe")
         self.assertEqual(response["error"]["code"], -32601)
         self.assertIsNone(
             self.server.handle({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -123,9 +131,48 @@ class McpProtocolTests(unittest.TestCase):
 
     def test_benchmark_summary_metrics(self) -> None:
         payload = tool_call(self.server, "benchmark_summary")["structuredContent"]
-        self.assertEqual(payload["metrics"]["total_cases"], 9)
+        self.assertEqual(payload["metrics"]["total_cases"], 11)
         self.assertEqual(payload["metrics"]["task_success_rate"], 1.0)
         self.assertIn("不代表真实桌面", payload["disclaimer"])
+
+    def test_initialize_declares_resources_prompts_and_instructions(self) -> None:
+        result = call(self.server, "initialize", {"protocolVersion": "2025-03-26"})["result"]
+        self.assertIn("resources", result["capabilities"])
+        self.assertIn("prompts", result["capabilities"])
+        self.assertIn("不可代批", result["instructions"])
+
+    def test_resources_and_prompts_are_read_only(self) -> None:
+        resources = call(self.server, "resources/list")["result"]["resources"]
+        uris = [r["uri"] for r in resources]
+        self.assertIn("openhandrail://benchmark/summary", uris)
+        self.assertIn("openhandrail://system/info", uris)
+        read = call(self.server, "resources/read",
+                    {"uri": "openhandrail://benchmark/summary"})["result"]
+        payload = json.loads(read["contents"][0]["text"])
+        self.assertEqual(payload["metrics"]["false_completion_rate"], 0.0)
+        missing = call(self.server, "resources/read", {"uri": "openhandrail://nope"})
+        self.assertEqual(missing["error"]["code"], -32002)
+        prompts = call(self.server, "prompts/list")["result"]["prompts"]
+        self.assertEqual([p["name"] for p in prompts], ["explain_read_only_boundary"])
+        got = call(self.server, "prompts/get",
+                   {"name": "explain_read_only_boundary"})["result"]
+        self.assertIn("只读", got["messages"][0]["content"]["text"])
+        bad = call(self.server, "prompts/get", {"name": "nope"})
+        self.assertEqual(bad["error"]["code"], -32602)
+
+    def test_argument_validation_and_structured_errors(self) -> None:
+        unknown_arg = tool_call(self.server, "system_info", {"surprise": 1})
+        self.assertTrue(unknown_arg["isError"])
+        self.assertEqual(
+            unknown_arg["structuredContent"]["error"]["code"], "INVALID_ARGUMENTS")
+        missing = tool_call(self.server, "get_task", {})
+        self.assertEqual(
+            missing["structuredContent"]["error"]["code"], "INVALID_ARGUMENTS")
+        out_of_range = tool_call(self.server, "list_tasks", {"limit": 999})
+        self.assertTrue(out_of_range["isError"])
+        unknown_tool = tool_call(self.server, "create_task")
+        self.assertEqual(
+            unknown_tool["structuredContent"]["error"]["code"], "UNKNOWN_TOOL")
 
     def test_serve_stdio_round_trip(self) -> None:
         requests = "\n".join([
