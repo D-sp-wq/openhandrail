@@ -18,11 +18,13 @@ import type { ExecutionMode, ProviderInfo } from "../types";
 import { modeDetail, modeLabel } from "../format";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
+import { Dictation } from "./Dictation";
 
 interface TaskComposerProps {
   providers: ProviderInfo[];
   driverName: string;
   realInput: boolean;
+  dictation?: boolean;
   busy: boolean;
   error: string | null;
   onCreate: (input: { goal: string; mode: ExecutionMode; provider_id: string }) => void;
@@ -52,12 +54,14 @@ export function TaskComposer({
   providers,
   driverName,
   realInput,
+  dictation,
   busy,
   error,
   onCreate,
   onOpenSettings,
 }: TaskComposerProps) {
   const [goal, setGoal] = useState("");
+  const [listening, setListening] = useState(false);
   const [mode, setMode] = useState<ExecutionMode>("act");
   const [providerId, setProviderId] = useState("demo");
 
@@ -73,7 +77,7 @@ export function TaskComposer({
   );
   const providerReady = Boolean(selectedProvider?.config.configured);
   const trimmedGoal = goal.trim();
-  const canSubmit = trimmedGoal.length > 0 && providerReady && !busy;
+  const canSubmit = trimmedGoal.length > 0 && providerReady && !busy && !listening;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -131,6 +135,8 @@ export function TaskComposer({
                 placeholder="例如：在便签里写下：确认周四发布并保存草稿"
                 className="w-full resize-y rounded-2xl border border-ink-950/15 bg-white px-4 py-3.5 text-[15px] leading-7 text-ink-950 placeholder:text-ink-500/55 focus:border-rail-500 focus:outline-none focus:ring-4 focus:ring-rail-500/10"
               />
+              {dictation && <Dictation busy={busy} onListen={setListening}
+                onText={text => setGoal(previous => (previous + text).slice(0, 2000))} />}
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span className="mr-1 text-xs font-medium text-ink-500">受控示例</span>
                 {EXAMPLES.map((example) => (
@@ -270,7 +276,7 @@ export function TaskComposer({
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 px-1 text-xs text-ink-500">
             <span className="inline-flex items-center gap-1.5">
               <span className="size-1.5 rounded-full bg-rail-500" aria-hidden="true" />
-              仅本机回环访问
+              控制台仅本机访问
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="size-1.5 rounded-full bg-signal-500" aria-hidden="true" />

@@ -255,7 +255,7 @@ class ServerApiTests(unittest.TestCase):
         status, _, info = self.req("GET", "/api/v1/system")
         self.assertEqual(status, 200)
         self.assertEqual(info["boundary"], "local-loopback-only")
-        self.assertEqual(info["remote_pairing"], "planned")
+        self.assertEqual(info["remote_pairing"], "disabled")
         self.assertFalse(info["driver"]["real_input"])
         self.assertEqual(info["driver"]["id"], "sandbox")
         self.assertFalse(info["storage"]["keys_persisted_in_db"])
@@ -265,6 +265,9 @@ class ServerApiTests(unittest.TestCase):
         self.assertIn("label", info["credential_vault"])
         self.assertIn("note", info["credential_vault"])
         self.assertIn("hard_block_rules", info["safety"])
+        self.assertEqual(info["emergency_stop"]["default_hotkey"], "ctrl+alt+shift+escape")
+        self.assertIn("enabled", info["emergency_stop"])
+        self.assertIn("trigger_count", info["emergency_stop"])
         self.assertNotIn("api_key", json.dumps(info))
 
 

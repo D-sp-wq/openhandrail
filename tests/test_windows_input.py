@@ -18,6 +18,7 @@ from handrail.drivers.windows_input import (
     click_point,
     element_fingerprint,
     ensure_actionable,
+    identity_matches,
     locate_element,
     scroll_delta,
     utf16_units,
@@ -245,6 +246,48 @@ class LocateElementTests(unittest.TestCase):
             element_fingerprint({"role": "edit", "name": "x", "automation_id": "y", "depth": 7}),
             ("edit", "x", "y"),
         )
+
+
+class RuntimeIdentityTests(unittest.TestCase):
+    """Runtime-id identity lets a control be followed across renames and duplicate names."""
+
+    def test_identity_prefers_runtime_id_when_both_sides_have_one(self) -> None:
+        element = {"role": "edit", "name": "旧名", "automation_id": "edit1", "runtime_id": "42.100"}
+        self.assertTrue(identity_matches(element, {**element, "name": "新名"}))
+        self.assertFalse(identity_matches(element, {**element, "runtime_id": "42.200"}))
+        # One side without a runtime id falls back to the fingerprint.
+        no_rid = {"role": "edit", "name": "旧名", "automation_id": "edit1"}
+        self.assertTrue(identity_matches(no_rid, {**no_rid, "runtime_id": "42.100"}))
+        self.assertFalse(identity_matches(no_rid, {**no_rid, "name": "新名"}))
+
+    def test_locate_element_follows_a_renamed_control_by_runtime_id(self) -> None:
+        snapshot = sample_elements()
+        snapshot[1]["runtime_id"] = "42.900"
+        fresh = sample_elements()
+        fresh[1]["runtime_id"] = "42.900"
+        fresh[1]["name"] = "已改名"
+        located = locate_element(snapshot, fresh, "uia-1")
+        self.assertEqual(located["name"], "已改名")
+
+    def test_locate_element_distinguishes_same_named_twins_by_runtime_id(self) -> None:
+        snapshot = sample_elements()
+        snapshot[1]["runtime_id"] = "42.901"
+        fresh = sample_elements()
+        planned = {**fresh[1], "id": "uia-3", "runtime_id": "42.901"}
+        twin = {**fresh[1], "id": "uia-4", "runtime_id": "42.902"}
+        fresh = [fresh[0], fresh[2], twin, planned]
+        located = locate_element(snapshot, fresh, "uia-1")
+        self.assertEqual(located["id"], "uia-3")
+        self.assertEqual(located["runtime_id"], "42.901")
+
+    def test_locate_element_refuses_a_recreated_control_with_a_new_runtime_id(self) -> None:
+        snapshot = sample_elements()
+        snapshot[1]["runtime_id"] = "42.901"
+        fresh = sample_elements()
+        fresh[1]["runtime_id"] = "42.999"
+        with self.assertRaises(InputError) as ctx:
+            locate_element(snapshot, fresh, "uia-1")
+        self.assertEqual(ctx.exception.code, "ELEMENT_CHANGED")
 
 
 class ClickPointTests(unittest.TestCase):
@@ -1452,6 +1495,43 @@ class WindowsInputLiveTests(unittest.TestCase):
 
         wait_until(password_focused, timeout=2.0, message="password field did not receive focus")
         self.assertIsNone(windows_uia.read_focused_value(("edit", "••••••", "103"), timeout=1.0))
+
+    def test_runtime_ids_are_stable_and_distinct(self) -> None:
+        driver = WindowsInputDriver()
+        first = driver.observe()
+        second = driver.observe()
+
+        def controls(observation: Any) -> dict[tuple[str, str, str], str]:
+            return {
+                (e["role"], e["automation_id"], e["name"]): e["runtime_id"]
+                for e in observation.elements
+                if e["automation_id"] in {"101", "102", "103"}
+            }
+
+        a, b = controls(first), controls(second)
+        self.assertEqual(set(a), set(b))
+        self.assertEqual(len(a), 3)
+        for key, runtime_id in a.items():
+            self.assertTrue(runtime_id, f"{key} has no runtime id")
+            self.assertEqual(runtime_id, b[key], f"{key} runtime id changed between observations")
+        self.assertEqual(len(set(a.values())), 3, "distinct controls should have distinct runtime ids")
+
+    def test_renamed_button_is_still_resolved_by_runtime_id(self) -> None:
+        driver = WindowsInputDriver()
+        observation = driver.observe()
+        button = next(e for e in observation.elements if e["role"] == "button" and e["name"] == "确定")
+        self.assertTrue(button["runtime_id"])
+        before = self.window.click_count()
+        self.window.set_button_text("已改名")
+        try:
+            result = driver.execute(
+                Action.from_dict({"type": "click_element", "element_id": button["id"], "label": "确定"}),
+                threading.Event(),
+            )
+            self.assertTrue(result.executed, result.summary)
+            wait_until(lambda: self.window.click_count() == before + 1, timeout=2.0, message="renamed button was not clicked")
+        finally:
+            self.window.set_button_text("确定")
 
 
 if __name__ == "__main__":

@@ -276,6 +276,11 @@ class InputFixtureWindow:
         with self._lock:
             return self.clicks
 
+    def set_button_text(self, text: str) -> None:
+        """Rename the enabled button (used to prove runtime-id identity survives a rename)."""
+        buffer = ctypes.create_unicode_buffer(text)
+        user32.SendMessageW(self.button, WM_SETTEXT, 0, ctypes.addressof(buffer))
+
     def clear(self) -> None:
         empty = ctypes.create_unicode_buffer("")
         user32.SendMessageW(self.edit, WM_SETTEXT, 0, ctypes.addressof(empty))

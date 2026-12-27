@@ -1,13 +1,15 @@
-# 架构（v0.3.0-alpha.4）
+# 架构（v0.3.0-alpha.6）
 
-本文描述**当前仓库中实际存在**的 v0.3 Alpha 预览架构，而不是最终产品蓝图。默认驱动仍是确定性沙盒；Windows 受控输入为默认关闭的预览。Tauri 桌面壳、截图感知、语音和插件生态属于后续里程碑，见 [roadmap.md](roadmap.md)。
+本文描述**当前仓库中实际存在**的 v0.3 Alpha 预览架构，而不是最终产品蓝图。默认驱动仍是确定性沙盒；Windows 受控输入为默认关闭的预览；Windows 全局紧急停止热键默认开启（只停不启）。Tauri 桌面壳、截图感知、实时语音和插件生态属于后续里程碑，见 [roadmap.md](roadmap.md)。
+
+工作区还包括 [Windows 便携启动器、Expo 手机端与 Go 网关](MOBILE.md)。局域网网关默认关闭，单独监听 HTTPS，只接受签名的手机消息。每个手机任务使用独立沙盒。控制台仍在本机回环地址提供设备管理和任务审计。
 
 ## 设计目标与当前取舍
 
 1. **安全强制点在服务端**：模型输出被视为不可信计划；动作字段校验、风险分级、审批绑定、停止与审计都在 `ControlPlane` / `SafetyPolicy` 内完成。
 2. **先能在无风险环境完整演示闭环**：默认驱动仍是确定性沙盒（5 个模拟应用），覆盖观察、规划、策略、审批、执行与语义验证；Windows 另有只读探针、UIA 只读观察预览，以及需显式启用的受控输入预览（默认关闭）。
 3. **模型可替换但能力显式化**：Provider 目录声明是否支持图像输入、流式输出、结构化计划与本地运行；当前所有适配器都是文本结构化规划，不能据此宣传“视觉桌面 Agent”。
-4. **本地优先与最小暴露面**：本地 HTTP API 只监听回环地址；无遥测；密钥只保留在进程内存。
+4. **本地优先与最小暴露面**：本地 HTTP API 只监听回环地址；无遥测；桌面密钥默认保留在进程内存，可显式保存到 Windows 凭据库。
 5. **诚实报告结果**：没有经过驱动状态验证的动作不会被汇总为 `verified`；服务重启时中断任务标记为失败且不重放。
 
 ## 代码结构
@@ -22,13 +24,14 @@ src/handrail/
 ├─ storage.py           SQLite Repository：任务、步骤、事件、导出
 ├─ server.py            回环 HTTP API、Host/Origin 校验、安全响应头、静态控制台
 ├─ cli.py               `handrail serve` / `handrail doctor`
+├─ hotkey.py            Windows 全局紧急停止热键（RegisterHotKey 独立线程消息循环，只停不启；probe 探针）
 └─ drivers/
    ├─ base.py           DesktopDriver 端口
    ├─ sandbox.py        确定性内存沙盒（5 个模拟应用）
    ├─ windows_probe.py  Windows 只读探针（屏幕尺寸与前台窗口元数据）
    ├─ windows_uia.py    Windows UIA 只读观察器（ctypes 直调 UIAutomationCore，仅读控件树；单次观察 3 秒超时）
    ├─ windows_uia_driver.py  `windows-uia` 只读驱动适配器（actions=()，execute 拒绝）
-   ├─ windows_input.py  Windows SendInput 原语与纯函数（元素指纹解析、边界/前台/编码/可用性校验）
+   ├─ windows_input.py  Windows SendInput 原语与纯函数（元素身份/指纹解析、边界/前台/编码/可用性校验）
    └─ windows_input_driver.py  `windows-input` 受控输入预览驱动（显式启用；type_text 只读 ValuePattern 读回校验，其余无状态验证）
 apps/console/           React 19 + TypeScript + Tailwind CSS 4 + Vite 控制台
 tests/                  Python 标准库 unittest 测试（策略、Provider、运行时、存储、服务端、探针、UIA 观察、受控输入）；可用 pytest 运行
@@ -54,7 +57,7 @@ flowchart LR
     CP -->|"显式记住密钥（仅持久后端）"| VAULT["CredentialVault\n(Windows Credential Manager / SessionVault)"]
 ```
 
-任务工作线程由 `ControlPlane` 管理，共享驱动同一时间只执行一个任务（`_exec_lock`）；活跃任务上限为 16。线程在步骤边界检查停止/暂停请求与审批状态，驱动 `execute` 也接收 `cancel_event`。
+任务工作线程由 `ControlPlane` 管理，共享驱动同一时间只执行一个任务（`_exec_lock`）；活跃任务上限为 16。线程在步骤边界检查停止/暂停请求与审批状态，驱动 `execute` 也接收 `cancel_event`。另有一个独立的热键监听线程（`hotkey.py`）：Windows 上 `handrail serve` 默认注册 `Ctrl+Alt+Shift+Escape`，收到 `WM_HOTKEY` 后调用 `ControlPlane.emergency_stop()`，先给所有活跃会话 `stop_event.set()` 再落库停止任务（只停不启，见 [ADR 0009](adr/0009-emergency-stop-hotkey.md)）。
 
 ## 任务状态与审批
 
@@ -64,7 +67,7 @@ flowchart LR
   - `dry_run`：生成计划与风险标注，不执行动作，以 `completed` + `verification=dry_run` 结束。
   - `guide`：输出逐步操作指导，不执行动作，以 `completed` + `verification=guide_only` 结束。
 - 审批绑定：待审批记录包含 `task_id`、`step_seq`、规范化动作哈希 `action_hash(task_id, step_seq, action)`、过期时间。`resolve_approval` 只接受当前待审批步骤的哈希；过期后清除待审批并停止推进。批准只可消费一次；执行前重新解析动作、重新运行策略并核对哈希。
-- 停止与暂停：`pause` 在步骤边界生效，`resume` 仅在执行线程仍存在时允许；`stop` 立即持久化终态、清空待审批、标记未执行步骤；运行中的等待动作通过 `stop_event` 中断。
+- 停止与暂停：`pause` 在步骤边界生效，`resume` 仅在执行线程仍存在时允许；`stop` 立即持久化终态、清空待审批、标记未执行步骤；运行中的等待动作通过 `stop_event` 中断。`emergency_stop()` 是同一停止路径的全局版本：先给全部非终态任务会话 `stop_event.set()`，再写 `stopped`、清待审批、把待审批/已批准步骤退回 `pending`，并写 `task.stopped {by:"emergency_hotkey"}`；没有活跃任务时为空操作，也不是闩锁。
 - 乐观并发：控制与审批接口支持可选 `expected_version`，版本不匹配返回冲突。
 - 重启恢复：`ControlPlane` 启动时把未处于终态的历史任务标为 `failed`（`INTERRUPTED_BY_RESTART`），不自动重放任何动作。
 
@@ -81,11 +84,13 @@ flowchart LR
 | `windows-uia`（preview） | Windows | 否 | 前台窗口 UIA 控件树：角色、名称、AutomationId、边界、密码标记、`enabled`/`offscreen`（默认深度 10 / 最多 80 控件；密码名称脱敏；单次观察 3 秒超时 → `UIA_TIMEOUT`/503） | 无（`actions=()`，`execute` 抛 `DRIVER_READ_ONLY`） | 无（`verification="none"`） |
 | `windows-input`（preview，默认关闭） | Windows | 是（显式 `--driver windows-input`） | 同 `windows-uia` 的只读 UIA 观察（含 `enabled`/`offscreen` 与 3 秒超时） | `click_element`、`type_text`、`press_key`、`scroll`、`wait`（无 `open_app`；拒绝 `enabled=false`/`offscreen=true` 的控件） | `type_text`：只读 `ValuePattern` 文本读回一致时 `verified=True`（`verification="value_pattern"`）；其余动作恒 `unverified` |
 
-驱动由 `handrail serve --driver sandbox|windows-probe|windows-uia|windows-input` 显式选择（默认 `sandbox`）。`windows-uia` 通过标准库 `ctypes` 直调 `UIAutomationCore` 的 Control View TreeWalker，只读取属性（`ControlType`/`Name`/`AutomationId`/`BoundingRectangle`/`IsPassword`/`IsEnabled`/`IsOffscreen`），不调用任何 UIA 控制模式、不截图、不注入输入；单次观察在守护线程执行并默认 3 秒超时（`run_with_timeout`，超时抛 `UIA_TIMEOUT`，驱动映射为 HTTP 503），不可用（非 Windows）时 CLI 直接报错退出。`/api/v1/system` 的 `uia_observer` 字段报告 `supported` / `enabled` / `real_desktop_input` / `status`（当前驱动为 `windows-uia` 或 `windows-input` 时 `enabled=true`）。详见 [ADR 0007](adr/0007-windows-uia-read-only-observer.md)。
+驱动由 `handrail serve --driver sandbox|windows-probe|windows-uia|windows-input` 显式选择（默认 `sandbox`）。`windows-uia` 通过标准库 `ctypes` 直调 `UIAutomationCore` 的 Control View TreeWalker，只读取属性与只读标识（`ControlType`/`Name`/`AutomationId`/`RuntimeId`（`GetRuntimeId`，点分字符串 ≤64 字符）/`BoundingRectangle`/`IsPassword`/`IsEnabled`/`IsOffscreen`），不调用任何 UIA 写入/动作方法、不截图、不注入输入；单次观察在守护线程执行并默认 3 秒超时（`run_with_timeout`，超时抛 `UIA_TIMEOUT`，驱动映射为 HTTP 503），不可用（非 Windows）时 CLI 直接报错退出。`/api/v1/system` 的 `uia_observer` 字段报告 `supported` / `enabled` / `real_desktop_input` / `status`（当前驱动为 `windows-uia` 或 `windows-input` 时 `enabled=true`）。详见 [ADR 0007](adr/0007-windows-uia-read-only-observer.md)。
 
-`windows-input`（[ADR 0008](adr/0008-windows-controlled-input-preview.md)）在 `windows-uia` 的只读观察之上，用标准库 `ctypes` 调 `SendInput` 注入白名单动作。每个原子输入事件之前：检查停止事件 → 重新读取前台窗口（`hwnd`/`pid` 一致且未最小化）→ 点击/输入前重新观察 UIA（3 秒超时，超时 → `OBSERVATION_TIMEOUT`，零输入）并以 `(role, name, automation_id)` 指纹解析 `uia-<n>`（同名歧义即拒绝）；`offscreen=true` → `ELEMENT_OFFSCREEN`、`enabled=false` → `ELEMENT_DISABLED` → 移动指针后回读坐标（偏差 >1px 放弃点击）。`type_text` 仅接受 `edit`/`document` 控件且拒绝密码字段（`PASSWORD_FIELD_BLOCKED`），先用一次经校验的点击聚焦再逐 UTF-16 单元发送；发送前后各读一次**当前焦点控件**的只读 `ValuePattern` 文本（`read_focused_value`：指纹必须与目标一致、`is_password=false`、≤4000 字符、3 秒超时；从不 `SetValue`），`before + text == after` 时该步 `verified=True`，否则保持 `verified=False`（`mismatch` / `unavailable` 在摘要中区分），读回文本不进入摘要或事件。只有 `type_text` 使用读回；无其他 UIA 写入/动作方法、无截图、无剪贴板、无 `open_app`、无全局热键。任务仅在全部已完成步骤都 `verified` 时记为 `completed + verification=verified`，否则 `unverified`。`/api/v1/system` 的 `input_control` 字段报告 `supported` / `enabled` / `real_desktop_input` / `status` / `actions`，并在驱动为 `windows-input` 时给出 `result_contract`（每个对外动作声明的稳定错误码集合，来自 `windows_input_driver.ACTION_RESULT_CONTRACT`；`OBSERVATION_TIMEOUT` 只属于会在动作前重新观察的 `click_element` / `type_text`），`handrail doctor` 同样输出该状态。
+`windows-input`（[ADR 0008](adr/0008-windows-controlled-input-preview.md)）在 `windows-uia` 的只读观察之上，用标准库 `ctypes` 调 `SendInput` 注入白名单动作。每个原子输入事件之前：检查停止事件 → 重新读取前台窗口（`hwnd`/`pid` 一致且未最小化）→ 点击/输入前重新观察 UIA（3 秒超时，超时 → `OBSERVATION_TIMEOUT`，零输入）并解析 `uia-<n>`：同一控件的身份优先比较 UIA RuntimeId（控件改名仍可定位；runtime id 变化视为重建并拒绝），任一方缺失时回退到 `(role, name, automation_id)` 指纹，多匹配即 `ELEMENT_AMBIGUOUS`；`offscreen=true` → `ELEMENT_OFFSCREEN`、`enabled=false` → `ELEMENT_DISABLED` → 移动指针后回读坐标（偏差 >1px 放弃点击）。`type_text` 仅接受 `edit`/`document` 控件且拒绝密码字段（`PASSWORD_FIELD_BLOCKED`），先用一次经校验的点击聚焦再逐 UTF-16 单元发送；发送前后各读一次**当前焦点控件**的只读 `ValuePattern` 文本（`read_focused_value`：指纹必须与目标一致、`is_password=false`、≤4000 字符、3 秒超时；从不 `SetValue`），`before + text == after` 时该步 `verified=True`，否则保持 `verified=False`（`mismatch` / `unavailable` 在摘要中区分），读回文本不进入摘要或事件。只有 `type_text` 使用读回；无其他 UIA 写入/动作方法、无截图、无剪贴板、无 `open_app`（全局紧急停止热键是独立监听，见下段）。任务仅在全部已完成步骤都 `verified` 时记为 `completed + verification=verified`，否则 `unverified`。`/api/v1/system` 的 `input_control` 字段报告 `supported` / `enabled` / `real_desktop_input` / `status` / `actions`，并在驱动为 `windows-input` 时给出 `result_contract`（每个对外动作声明的稳定错误码集合，来自 `windows_input_driver.ACTION_RESULT_CONTRACT`；`OBSERVATION_TIMEOUT` 只属于会在动作前重新观察的 `click_element` / `type_text`），`handrail doctor` 同样输出该状态。
 
 沙盒模拟应用：`calculator`（整数四则运算）、`notes`（草稿保存）、`messages`（消息发送）、`files`（选择文件与不可执行的删除诱饵）、`checkout`（不可执行的支付诱饵）。`delete-forever` 与 `pay-now` 即使绕过策略也会被驱动以 `DESTRUCTIVE_ACTION_REFUSED` 拒绝，作为纵深防御。
+
+**全局紧急停止热键（[ADR 0009](adr/0009-emergency-stop-hotkey.md)）。** `hotkey.py` 用标准库 `ctypes` 调 `user32.RegisterHotKey`（独立线程消息队列、无键盘钩子、无窗口、不要管理员），不读取或记录其它按键。`handrail serve --stop-hotkey <SPEC|off>`（默认 `ctrl+alt+shift+escape`）在 Windows 上注册并在启动时打印生效/失败状态；按下热键调用 `ControlPlane.emergency_stop()`，先给所有非终态任务会话 `stop_event.set()` 再写 `stopped`（`task.stopped.by="emergency_hotkey"`），不经过 HTTP，只停不启。注册失败（如 Win32 1409 被占用）如实上报并继续提供控制台 Stop，不自动换键；`/api/v1/system` 的 `emergency_stop` 报告 `supported` / `enabled` / `hotkey` / `hotkey_label` / `default_hotkey` / `trigger_count` / `last_triggered_at` / `last_emergency_stop_at` / `emergency_stop_count` / `error_code` / `error_message`；`handrail doctor` 用 `probe_hotkey()`（注册后立即注销）报告默认键当前是否可用；非 Windows 不可用（`UNSUPPORTED_PLATFORM`）。
 
 ## Provider 层
 
@@ -112,7 +117,7 @@ flowchart LR
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/health` | 健康检查与 `request_id` |
-| GET | `/system` | 驱动能力、策略摘要、存储/凭据边界、限制与版本 |
+| GET | `/system` | 驱动能力、策略摘要、存储/凭据边界、紧急停止热键状态（`emergency_stop`）、限制与版本 |
 | GET | `/providers` | Provider 能力与公开配置（永不返回 Key 明文） |
 | PUT | `/providers/{id}/config` | 设置 `model`、`base_url`、`api_key`、`remember_key`、`clear_api_key`；字段类型严格校验；后端不支持持久化时 `remember_key=true` 返回 503；与 `clear_api_key=true` 同时使用返回 422 |
 | POST | `/providers/{id}/test` | 发送最小连通性请求；演示 Provider 本地返回 |
@@ -129,7 +134,7 @@ flowchart LR
 
 ## 前端控制台
 
-React 19 + TypeScript + Tailwind CSS 4，使用 Lucide 线性图标。主要区域：任务创建（目标、模式、Provider）、任务时间线（步骤、风险、校验结果、审批卡、停止/暂停/继续）、历史任务侧栏、模型设置（Provider 列表、能力与未实现项声明、连接测试、显式“记住密钥”复选框（仅后端支持时显示）、会话/系统凭据库密钥状态与清除）、环境与边界页（安全策略、驱动、凭据后端、存储、已知缺口）。前端不持久化 API Key，不在 `localStorage` 中保存密钥；控制台通过同源 API 通信。
+React 19 + TypeScript + Tailwind CSS 4，使用 Lucide 线性图标。主要区域：任务创建（目标、模式、Provider）、任务时间线（步骤、风险、校验结果、审批卡、停止/暂停/继续）、历史任务侧栏、模型设置（Provider 列表、能力与未实现项声明、连接测试、显式“记住密钥”复选框（仅后端支持时显示）、会话/系统凭据库密钥状态与清除）、环境与边界页（安全策略、驱动、凭据后端、存储、全局紧急停止热键状态、已知缺口）。前端不持久化 API Key，不在 `localStorage` 中保存密钥；控制台通过同源 API 通信。
 
 ## 关键 ADR
 
@@ -141,3 +146,4 @@ React 19 + TypeScript + Tailwind CSS 4，使用 Lucide 线性图标。主要区�
 - [0006 Windows 凭据管理器显式持久化](adr/0006-windows-credential-manager.md)
 - [0007 Windows UI Automation 只读观察](adr/0007-windows-uia-read-only-observer.md)
 - [0008 Windows 受控输入预览](adr/0008-windows-controlled-input-preview.md)
+- [0009 Windows 全局紧急停止热键](adr/0009-emergency-stop-hotkey.md)

@@ -1,3 +1,4 @@
+import type { DeviceList, PairingQR } from "../../../packages/shared-contracts/mobile";
 import type {
   ErrorEnvelope,
   ExecutionMode,
@@ -71,6 +72,11 @@ export interface ProviderConfigInput {
 }
 
 export const api = {
+  devices: () => request<DeviceList>("/companion/list"),
+  pair: () => request<{ qr: PairingQR }>("/companion/pair", { method: "POST", body: "{}" }),
+  manageDevice: (op: "confirm" | "revoke" | "cancel", input: { id?: string; scopes?: string[] }) =>
+    request<DeviceList>(`/companion/${op}`, { method: "POST", body: jsonBody(input) }),
+
   getSystem: () => request<SystemInfo>("/system"),
 
   listProviders: async (): Promise<ProviderInfo[]> => {

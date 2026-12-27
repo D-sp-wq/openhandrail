@@ -13,6 +13,7 @@ import json
 import logging
 import mimetypes
 import re
+import secrets
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -67,6 +68,8 @@ class HandrailHTTPServer(ThreadingHTTPServer):
 
     def __init__(self, server_address, handler_class, *, plane: ControlPlane, web_dir: Path | None, quiet: bool = False):
         self.plane = plane
+        self.companion = None
+        self.dictation = False
         self.web_dir = web_dir.resolve() if web_dir and web_dir.exists() else None
         self.quiet = quiet
         super().__init__(server_address, handler_class)
@@ -79,6 +82,13 @@ class HandrailHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     # -------------------------------------------------------------- plumbing
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+            # Clients may close idle HTTP/1.1 connections on shutdown.
+            self.close_connection = True
+
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         if not self.server.quiet:
             logger.info("%s %s", self.address_string(), format % args)
@@ -101,6 +111,8 @@ class HandrailHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache_control)
             for key, value in _SECURITY_HEADERS.items():
+                if key == "Permissions-Policy" and self.server.dictation:
+                    value = value.replace("microphone=()", "microphone=(self)")
                 self.send_header(key, value)
             if extra_headers:
                 for key, value in extra_headers.items():
@@ -302,7 +314,27 @@ class HandrailHandler(BaseHTTPRequestHandler):
 
         if resource == "system":
             self._require_method("GET")
-            self._send_json(200, plane.system_info())
+            bridge = self.server.companion
+            info = plane.system_info()
+            info["local_dictation"] = self.server.dictation
+            if bridge:
+                info["remote_pairing"] = "enabled" if bridge.online else "offline"
+                info["boundary"] = "loopback-console+lan-gateway"
+            self._send_json(200, info)
+            return
+
+        if resource == "companion" and len(segments) == 4 and self.server.companion:
+            bridge = self.server.companion
+            op = segments[3]
+            self._require_method("GET" if op == "list" else "POST")
+            if op == "message":
+                token = self.headers.get("Authorization", "")
+                if not token.isascii() or not secrets.compare_digest(token, "Bearer " + bridge.secret):
+                    raise ApiError(403, "FORBIDDEN", "仅接受网关请求。", headers={"Connection": "close"})
+                result = bridge.message(self.headers.get("X-Device-Key"), self._read_json())
+            else:
+                result = bridge.admin(op, {} if op == "list" else self._read_json())
+            self._send_json(200, result)
             return
 
         if resource == "providers":
@@ -552,7 +584,7 @@ def make_server(
     quiet: bool = False,
 ) -> HandrailHTTPServer:
     if host not in {"127.0.0.1", "localhost"}:
-        raise AppError("UNSAFE_BIND_HOST", "当前版本只允许绑定 127.0.0.1；远程访问需等待配对与认证协议。", status=400)
+        raise AppError("UNSAFE_BIND_HOST", "控制台只允许绑定 127.0.0.1。", status=400)
     bind_host = "127.0.0.1"
     server_class = HandrailHTTPServer
     web_path = Path(web_dir) if web_dir else None

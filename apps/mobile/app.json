@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "OpenHandrail",
+    "slug": "openhandrail",
+    "version": "0.1.0",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "app.openhandrail.companion",
+      "infoPlist": { "NSLocalNetworkUsageDescription": "连接你选择并授权的局域网桌面。" }
+    },
+    "android": {
+      "package": "app.openhandrail.companion",
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+    },
+    "plugins": [
+      ["expo-camera", { "cameraPermission": "仅用于扫描电脑生成的一次性配对码。", "recordAudioAndroid": false }],
+      "expo-secure-store"
+    ]
+  }
+}

@@ -61,13 +61,30 @@ class InputError(RuntimeError):
 
 
 def element_fingerprint(element: dict[str, Any]) -> tuple[str, str, str]:
-    """Identity of a control across two observations (IDs are per-frame)."""
+    """(role, name, automation_id) fingerprint of a control (IDs are per-frame)."""
 
     return (
         str(element.get("role") or ""),
         str(element.get("name") or ""),
         str(element.get("automation_id") or ""),
     )
+
+
+def identity_matches(expected: dict[str, Any], candidate: dict[str, Any]) -> bool:
+    """True when ``candidate`` is the same control as ``expected``.
+
+    When both reads carry a UIA ``runtime_id`` it is compared first: it stays
+    stable for the control's lifetime in the desktop session, even if the name
+    changes or another control shares the name. A different runtime id means
+    the control was recreated and is refused. If either side has no runtime id
+    the ``(role, name, automation_id)`` fingerprint is compared instead.
+    """
+
+    expected_runtime_id = str(expected.get("runtime_id") or "")
+    candidate_runtime_id = str(candidate.get("runtime_id") or "")
+    if expected_runtime_id and candidate_runtime_id:
+        return expected_runtime_id == candidate_runtime_id
+    return element_fingerprint(expected) == element_fingerprint(candidate)
 
 
 def locate_element(
@@ -77,21 +94,21 @@ def locate_element(
 ) -> dict[str, Any]:
     """Resolve a planned ``element_id`` against a fresh control snapshot.
 
-    The per-frame ID is accepted only when its fingerprint (role, name,
-    automation_id) is unchanged. Otherwise the fingerprint must match exactly
-    one control in the fresh snapshot; zero or several matches are refused.
+    The per-frame ID is accepted only when its identity is unchanged (see
+    ``identity_matches``: UIA runtime id when both reads carry one, otherwise
+    the role/name/automation_id fingerprint). Otherwise the identity must match
+    exactly one control in the fresh snapshot; zero or several are refused.
     """
 
     expected = next((item for item in snapshot if item.get("id") == element_id), None)
     if expected is None:
         raise InputError("ELEMENT_NOT_FOUND", f"元素 {element_id} 不在任务开始时的观察快照中。")
-    expected_fp = element_fingerprint(expected)
 
     same_id = next((item for item in fresh if item.get("id") == element_id), None)
-    if same_id is not None and element_fingerprint(same_id) == expected_fp:
+    if same_id is not None and identity_matches(expected, same_id):
         return same_id
 
-    matches = [item for item in fresh if element_fingerprint(item) == expected_fp]
+    matches = [item for item in fresh if identity_matches(expected, item)]
     if len(matches) == 1:
         return matches[0]
     if not matches:

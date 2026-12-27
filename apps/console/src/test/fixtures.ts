@@ -2,7 +2,7 @@ import type { PlanStep, ProviderInfo, SystemInfo, Task, TaskEvent } from "../typ
 
 export const systemFixture: SystemInfo = {
   name: "OpenHandrail",
-  version: "0.3.0a4",
+  version: "0.3.0a6",
   runtime: "python",
   python: "3.12.6",
   platform: "windows",
@@ -37,6 +37,19 @@ export const systemFixture: SystemInfo = {
     actions: ["click_element", "type_text", "press_key", "scroll", "wait"],
     result_contract: {},
   },
+  emergency_stop: {
+    supported: true,
+    enabled: false,
+    hotkey: null,
+    hotkey_label: null,
+    default_hotkey: "ctrl+alt+shift+escape",
+    trigger_count: 0,
+    last_triggered_at: null,
+    last_emergency_stop_at: null,
+    emergency_stop_count: 0,
+    error_code: null,
+    error_message: null,
+  },
   safety: {
     version: "2026.12.1",
     default_action: "deny_unknown_actions",
@@ -69,7 +82,7 @@ export const systemFixture: SystemInfo = {
     approval_ttl_seconds: 120,
   },
   boundary: "local-loopback-only",
-  remote_pairing: "planned",
+  remote_pairing: "disabled",
 };
 
 export const providersFixture: ProviderInfo[] = [

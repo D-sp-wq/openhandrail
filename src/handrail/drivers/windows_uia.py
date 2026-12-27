@@ -1,9 +1,9 @@
 """UI Automation (UIA) read-only observer for the foreground window.
 
 Standard library only: ``ctypes`` calls the Windows ``UIAutomationCore`` COM
-interfaces directly. Tree observation reads properties only (ControlType,
-Name, AutomationId, IsPassword, IsEnabled, IsOffscreen, BoundingRectangle)
-and caps both depth and element count. The single control-pattern call is
+interfaces directly. Tree observation reads properties and the runtime id
+only (ControlType, Name, AutomationId, IsPassword, IsEnabled, IsOffscreen,
+BoundingRectangle, GetRuntimeId) and caps both depth and element count. The single control-pattern call is
 ``read_focused_value``: an opt-in, read-only ``ValuePattern`` text read of
 the focused control (never ``SetValue``, never password fields) used by the
 controlled-input driver to check typed text. This module never invokes
@@ -97,6 +97,8 @@ _NAMED_ONLY_CONTAINERS = frozenset({"group", "pane", "custom", "title_bar"})
 
 _MAX_NAME = 160
 _MAX_AUTOMATION_ID = 64
+_MAX_RUNTIME_ID = 64
+_MAX_RUNTIME_ID_INTS = 8
 _MAX_VALUE_CHARS = 4000
 _PASSWORD_MASK = "••••••"
 UIA_VALUE_PATTERN_ID = 10002
@@ -126,6 +128,7 @@ def sanitize_element(raw: dict[str, Any]) -> dict[str, Any]:
         "role": role,
         "name": name[:_MAX_NAME],
         "automation_id": str(raw.get("automation_id") or "")[:_MAX_AUTOMATION_ID],
+        "runtime_id": str(raw.get("runtime_id") or "")[:_MAX_RUNTIME_ID],
         "is_password": is_password,
         "enabled": bool(raw.get("enabled", True)),
         "offscreen": bool(raw.get("offscreen", False)),
@@ -228,7 +231,7 @@ def walk_tree(
 #                             21 CreateTrueCondition
 #   IUIAutomationTreeWalker:  3 GetParentElement, 4 GetFirstChildElement,
 #                             6 GetNextSiblingElement
-#   IUIAutomationElement:     6 FindAll, 16 GetCurrentPattern,
+#   IUIAutomationElement:     4 GetRuntimeId, 6 FindAll, 16 GetCurrentPattern,
 #                             20 get_CurrentProcessId,
 #                             21 get_CurrentControlType, 22 LocalizedControlType,
 #                             23 get_CurrentName, 29 get_CurrentAutomationId,
@@ -254,6 +257,7 @@ _ELEM_GET_CURRENT_IS_OFFSCREEN = 38
 _ELEM_GET_CURRENT_BOUNDING_RECTANGLE = 43
 
 _UIA_GET_FOCUSED_ELEMENT = 8
+_ELEM_GET_RUNTIME_ID = 4
 _ELEM_GET_CURRENT_PATTERN = 16
 _VALUE_PATTERN_GET_CURRENT_VALUE = 4
 
@@ -308,6 +312,19 @@ def _process_name(pid: int) -> str:
 
 if IS_WINDOWS:  # pragma: no cover - Windows only
 
+    class _SAFEARRAYBOUND(ctypes.Structure):
+        _fields_ = [("cElements", ctypes.c_ulong), ("lLbound", ctypes.c_long)]
+
+    class _SAFEARRAY(ctypes.Structure):
+        _fields_ = [
+            ("cDims", ctypes.c_ushort),
+            ("fFeatures", ctypes.c_ushort),
+            ("cbElements", ctypes.c_ulong),
+            ("cLocks", ctypes.c_ulong),
+            ("pvData", ctypes.c_void_p),
+            ("rgsabound", _SAFEARRAYBOUND * 1),
+        ]
+
     def _api() -> Any:
         ole32 = ctypes.OleDLL("ole32")
         oleaut32 = ctypes.OleDLL("oleaut32")
@@ -323,6 +340,8 @@ if IS_WINDOWS:  # pragma: no cover - Windows only
         oleaut32.SysStringLen.restype = ctypes.c_uint32
         oleaut32.SysFreeString.argtypes = [ctypes.c_void_p]
         oleaut32.SysFreeString.restype = None
+        oleaut32.SafeArrayDestroy.argtypes = [ctypes.c_void_p]
+        oleaut32.SafeArrayDestroy.restype = ctypes.c_long
         return ole32, oleaut32, user32
 
     def _call(ptr: int, index: int, restype: Any, *argtypes: Any) -> Any:
@@ -423,6 +442,33 @@ if IS_WINDOWS:  # pragma: no cover - Windows only
                 return None
             return (int(out[0]), int(out[1]), int(out[2]), int(out[3]))
 
+        def runtime_id(self, element: int) -> str:
+            """Runtime id as a dotted string; stable for the control's lifetime in a session.
+
+            Returns "" when the provider exposes no runtime id or the SAFEARRAY
+            is not a 1-D array of 32-bit integers.
+            """
+
+            psa = ctypes.POINTER(_SAFEARRAY)()
+            hr = _call(
+                element, _ELEM_GET_RUNTIME_ID, ctypes.c_long, ctypes.POINTER(ctypes.POINTER(_SAFEARRAY))
+            )(element, ctypes.byref(psa))
+            if hr < 0 or not psa:
+                return ""
+            try:
+                array = psa.contents
+                if array.cDims != 1 or array.cbElements != 4 or not array.pvData:
+                    return ""
+                count = min(int(array.rgsabound[0].cElements), _MAX_RUNTIME_ID_INTS)
+                if count <= 0:
+                    return ""
+                values = ctypes.cast(array.pvData, ctypes.POINTER(ctypes.c_int32))
+                return ".".join(str(int(values[i])) for i in range(count))[:_MAX_RUNTIME_ID]
+            except Exception:
+                return ""
+            finally:
+                self._oleaut32.SafeArrayDestroy(ctypes.cast(psa, ctypes.c_void_p))
+
         def describe(self, element: int) -> dict[str, Any]:
             control_type = self._int(element, _ELEM_GET_CURRENT_CONTROL_TYPE)
             enabled = self._int(element, _ELEM_GET_CURRENT_IS_ENABLED)
@@ -431,6 +477,7 @@ if IS_WINDOWS:  # pragma: no cover - Windows only
                     "role": CONTROL_TYPE_NAMES.get(control_type or 0, "custom"),
                     "name": self._bstr(element, _ELEM_GET_CURRENT_NAME),
                     "automation_id": self._bstr(element, _ELEM_GET_CURRENT_AUTOMATION_ID),
+                    "runtime_id": self.runtime_id(element),
                     "is_password": bool(self._int(element, _ELEM_GET_CURRENT_IS_PASSWORD)),
                     # A failed property read defaults to "enabled" so that a
                     # transient read error does not hide a control; the input

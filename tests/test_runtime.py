@@ -129,6 +129,16 @@ class TaskFlowTests(unittest.TestCase):
         self.assertIn("approval.required", types)
         self.assertIn("approval.resolved", types)
 
+    def test_approval_cannot_send_a_newer_tasks_draft(self):
+        first = self.plane.create_task(goal="给团队发送消息：甲")
+        waiting = wait_for(self.plane, first["id"], {"waiting_approval"})
+        second = self.plane.create_task(goal="给团队发送消息：乙")
+        wait_for(self.plane, second["id"], {"waiting_approval"})
+        approve(self.plane, waiting)
+        failed = wait_for(self.plane, first["id"], {"failed"})
+        self.assertEqual(failed["error_code"], "APPROVAL_CONTEXT_CHANGED")
+        self.assertEqual(self.plane.driver.snapshot()["messages"], {"draft": "乙", "outbox": []})
+
     def test_rejecting_approval_prevents_send_and_fails_task(self) -> None:
         created = self.plane.create_task(goal="给团队发送消息：不应发送", mode="act", provider_id="demo")
         waiting = wait_for(self.plane, created["id"], {"waiting_approval"})

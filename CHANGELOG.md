@@ -2,6 +2,85 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，并使用 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.0-alpha.6] - 2026-12-27
+
+预发布版本（Python 包版本 `0.3.0a6`）。新增 **Windows 全局紧急停止热键**：`handrail serve` 在 Windows 上默认注册 `Ctrl+Alt+Shift+Escape`（`--stop-hotkey` 可改、`off` 关闭），基于 `RegisterHotKey` + 独立监听线程（不装键盘钩子、不建窗口、不请求管理员）；按下立即停止**所有**活跃任务（含排队、等待审批与暂停中的任务），只停不启。这是 v0.3 路线图“紧急停止与系统级快捷键的单独设计评审”的交付，评审记录见 [ADR 0009](docs/adr/0009-emergency-stop-hotkey.md)。默认驱动仍是确定性沙盒，受控输入仍需 `--driver windows-input` 显式启用。
+
+### 新增
+
+- `hotkey.py`（新模块）：`Hotkey`（`spec` / `display` / `win32_modifiers` / `win32_vk`）、`parse_hotkey`（至少一个 `ctrl`/`alt`/`shift` + 恰好一个按键：A–Z、0–9、F1–F11、Escape（`esc` 别名）、Space；顺序/大小写无关，输出规范化 spec）、`parse_hotkey_setting`（`off`/`none`/`disabled` → 关闭）、`HotkeyError`（`INVALID_HOTKEY` 等稳定错误码）、`hotkey_supported`；`EmergencyHotkey`：在名为 `handrail-hotkey` 的守护线程内创建消息队列并 `RegisterHotKey(NULL, id, mods | MOD_NOREPEAT, vk)`，`GetMessageW` 循环收到 `WM_HOTKEY` 后调用 `trigger()`（记录 `trigger_count` / `last_triggered_at` 并调用回调，回调异常不抛出、不泄露异常文本、不让监听线程退出）；`stop()` 用 `PostThreadMessageW(WM_QUIT)` 退出并在 `finally` 中 `UnregisterHotKey`；`probe_hotkey()` 注册后立即注销，报告当前组合键是否可用。
+- `runtime.py`：`ControlPlane.emergency_stop(by="emergency_hotkey")` —— 在控制面锁内先对所有非终态任务的会话调用 `session.stop()`（`stop_event.set()`，驱动在下一个原子输入事件前看到停止），再把每个任务写为 `stopped`、`verification=unverified`、`pending_approval=null`、`result_summary` 写明“已触发紧急停止：所有活跃任务已立即停止，后续动作不会执行。”，并写 `task.stopped` 事件（`payload.by="emergency_hotkey"`）；不接受 `expected_version`，没有活跃任务时是安全空操作，也不是闩锁（之后新任务照常运行）。提取 `_stop_task_locked()` 供 `stop_task`（`by="user"`）与 `emergency_stop` 共用。`attach_emergency_hotkey()` / `emergency_stop_info()` / `system_info()["emergency_stop"]`；`shutdown()` 先停止热键监听再停止任务。
+- `cli.py`：`handrail serve --stop-hotkey <SPEC|off>`（默认 `ctrl+alt+shift+escape`；非法规格在启动前以退出码 2 报错）；Windows 上创建并启动热键监听、挂载到 `ControlPlane`，启动输出打印“紧急停止热键：Ctrl+Alt+Shift+Escape（全局生效；按下立即停止所有活跃任务，只停不启）”或注册失败警告；非 Windows 打印“当前仅 Windows 可用”提示后继续。`handrail doctor` 与 `_doctor_payload` 新增 `emergency_stop`（`supported`、`default_hotkey`、`default_hotkey_label`、`default_hotkey_available`、`error_code`、`error_message`、`note`），人类可读输出报告默认键当前是否可用。
+- 控制台：`SystemInfo.emergency_stop` 类型与夹具；环境页“原生平台能力”卡片展示热键状态（已启用显示组合键；注册失败显示原因；未启用/平台不支持如实说明）。
+- 测试：新增 `tests/test_hotkey.py` 28 项（默认 22 passed / 6 skipped，19 subtests passed；`OPENHANDRAIL_TEST_HOTKEY=1` 时 26 passed / 2 skipped）——解析规范化、win32 常量映射与 15 个非法输入 subTest；`EmergencyHotkey` 状态机与回调异常隔离；非 Windows 降级；`ControlPlane` 8 项集成；CLI 3 项；真实 Windows 4 项（默认跳过）。`tests/test_server.py` 的 `/system` 断言补充 `emergency_stop`。控制台新增 1 项环境页热键渲染测试（20 → 21 项）。
+- 文档：新增 [ADR 0009](docs/adr/0009-emergency-stop-hotkey.md)（决策、威胁模型与设计评审、接口、测试、实测）；[ADR 0008](docs/adr/0008-windows-controlled-input-preview.md) 追加“更新（v0.3.0-alpha.6）”指向 0009；ADR 目录、`docs/security-model.md`、`docs/architecture.md`、`docs/roadmap.md`、`README.md`、`SECURITY.md` 同步。
+
+### 更改
+
+- 版本号更新为 `0.3.0a6`（npm 控制台为 `0.3.0-alpha.6`）。
+- `ControlPlane.shutdown()` 会先停止已挂载的紧急热键监听（释放全局组合键），再停止活跃任务。
+
+### 安全
+
+- **只停不启（deny-only）。** 热键回调只有 `plane.emergency_stop()`：不能启动、继续、批准、修改目标或输入内容；最坏情况是把当前任务停掉（fail-safe）。
+- **不监听按键。** 只用 `RegisterHotKey`（无 `WH_KEYBOARD_LL` 全局钩子、无窗口、无管理员），系统仅在完整组合键按下时投递 `WM_HOTKEY`；不读取、不记录其它按键，`MOD_NOREPEAT` 抑制长按连发。
+- **不新增网络入口。** 热键触发路径在本进程内完成，不经过 HTTP/浏览器；`/api/v1/system.emergency_stop` 只读展示状态与计数（内存计数，不记录按键内容）。
+- **先置位、再落库。** `emergency_stop()` 先对全部非终态任务会话 `stop_event.set()`，再改写任务记录；审批同时到达时由控制面锁串行化——要么先批准随后被停掉，要么先停掉后提交得到 `NO_PENDING_APPROVAL`。`waiting_approval` / `approved_once` 步骤退回 `pending`，不会自动重放。
+- **注册失败不静默换键。** 组合键被其它程序占用（Win32 1409）时 `error_code="HOTKEY_ALREADY_REGISTERED"` 并如实上报，`serve` 打印警告后继续（控制台 Stop 仍可用），绝不自动改注册其它组合键。
+
+### 已知限制
+
+- 全局热键仅 Windows；macOS / Linux 未实现（`start()` 返回 `False` + `UNSUPPORTED_PLATFORM`，`serve` 明确提示）。
+- 锁屏、UAC 安全桌面或其它登录会话收不到热键（系统限制）；`handrail serve` 未运行时没有热键（此时也没有任务在跑）。
+- 热键无法区分用户本人与能向当前桌面注入键盘输入的同机进程（同上，能力仅限停止）；默认组合键会抢占其它程序想要的同一组合键，可 `--stop-hotkey` 修改或 `off` 关闭。
+- 同 v0.3.0-alpha.5：`click_element` / `press_key` / `scroll` / `wait` 仍无输入后状态验证（只有 `type_text` 有只读 ValuePattern 文本读回校验）；`windows-input` 仅 Windows、单前台窗口、单次观察规划、无 `open_app`、未实测多屏/混合 DPI。
+- 截图/OCR、剪贴板、macOS Accessibility、Linux AT-SPI、Tauri 安装包、语音、移动端、MCP/插件与远程配对仍未实现。
+
+### 验证范围
+
+- 本地环境：Windows、Python 3.12.6、Node.js 24.15.0。
+- `python -m pytest -q -rs`：216 passed, 18 skipped, 115 subtests passed（默认跳过：真实 Windows 凭据管理器 1、真实 UIA 观察 1、真实受控输入 9、真实热键 4、非 Windows 降级路径 3）；`OPENHANDRAIL_TEST_OS_VAULT=1 OPENHANDRAIL_TEST_UIA=1 OPENHANDRAIL_TEST_INPUT=1 OPENHANDRAIL_TEST_HOTKEY=1` 时 231 passed, 3 skipped, 115 subtests passed（仅剩非 Windows 平台条件跳过）。`python -m unittest discover -s tests -q`：234 项 OK（skipped=18）；显式启用四项后 234 项 OK（skipped=3）。
+- `tests/test_hotkey.py`：默认 22 passed / 6 skipped（19 subtests passed）；`OPENHANDRAIL_TEST_HOTKEY=1` 时 26 passed / 2 skipped（真实 Windows 集成 4 项：同组合键第二次注册失败为 `HOTKEY_ALREADY_REGISTERED`（1409）且首次 `stop()` 后可重新注册；`SendInput` 模拟 `Ctrl+Alt+Shift+F9` 触发回调一次并更新 `trigger_count`；`probe_hotkey` 空闲可用 / 被占用报 1409 / 释放后恢复；真实热键停止阻塞任务为 `stopped`、`by=emergency_hotkey`）。
+- 实测：默认组合键 `Ctrl+Alt+Shift+Escape` 的 `probe_hotkey` 报 `available=true`；`handrail serve --stop-hotkey ctrl+alt+shift+f9` 启动时打印热键生效行，`GET /api/v1/system.emergency_stop` 为 `enabled=true, trigger_count=0`；在 `waiting_approval` 的演示任务上注入 `Ctrl+Alt+Shift+F9` 后任务立即 `stopped`、`pending_approval=null`、`trigger_count=1`、`emergency_stop_count=1`；阻塞任务从开始 `SendInput` 到驱动观察到取消为 5.6–6.6 ms（5 次采样，取消发生在 `SendInput` 返回之前）。
+- `npm --prefix apps/console test`：6 个测试文件、21 项通过；`npm --prefix apps/console run build` 通过。
+- 未验证：非 Windows 全局热键（未实现）；锁屏/UAC 安全桌面/多会话下的热键行为；与其它常驻软件全局热键的实际冲突场景（仅用同进程二次注册验证 1409 路径）。
+
+## [0.3.0-alpha.5] - 2026-12-27
+
+预发布版本（Python 包版本 `0.3.0a5`）。为 Windows UIA 观察增加**跨帧稳定的 `runtime_id`**（`IUIAutomationElement.GetRuntimeId`），并让 `windows-input` 的元素定位优先按 runtime id 匹配：控件改名后仍能定位、同名控件可按 runtime id 区分、runtime id 变化（控件被重建）则拒绝。默认驱动仍是确定性沙盒，受控输入仍需 `--driver windows-input` 显式启用。
+
+### 新增
+
+- `windows_uia.py`：`_Session.runtime_id(element)` 读取 `GetRuntimeId`（vtable 槽位 4，已对照 UIAutomationCore 类型库）；把一维 `VT_I4` 的 `SAFEARRAY`（最多前 8 个整数）拼成点分十进制字符串（≤64 字符），读取失败或结构不符返回 `""`，读取后 `SafeArrayDestroy` 释放；`sanitize_element` 输出新增 `runtime_id` 字段，`describe` 一并输出。
+- `windows_input.py`：新增纯函数 `identity_matches(expected, candidate)`——双方都有非空 `runtime_id` 时比较 runtime id（改名仍匹配、同名孪生按 runtime id 区分、runtime id 变化视为重建并拒绝）；否则回退到 `(role, name, automation_id)` 指纹。`locate_element` 改用该身份判定，同 ID 同身份接受、否则身份必须唯一匹配，零匹配 `ELEMENT_CHANGED`、多匹配 `ELEMENT_AMBIGUOUS`，错误码契约不变。
+- 测试：`tests/test_windows_input.py` 85 → 91 项（`RuntimeIdentityTests` 4 项 + 真实 Windows 集成 7 → 9 项：两次观察的 edit/button/password `runtime_id` 非空、稳定且互不相同；按钮改名为“已改名”后仍按 runtime id 解析并点击成功）；`tests/test_windows_uia.py` 43 → 44 项（`runtime_id` 默认空、透传、64 字符上限）；`tests/win32_input_fixture.py` 新增 `set_button_text`（`WM_SETTEXT`）。
+- 文档：ADR 0007/0008 追加“更新（v0.3.0-alpha.5）”节；`docs/security-model.md`、`docs/architecture.md`、`docs/roadmap.md`、`README.md`、`SECURITY.md` 同步。
+
+### 更改
+
+- 版本号更新为 `0.3.0a5`（npm 控制台为 `0.3.0-alpha.5`）。
+- `WindowsInputDriver.capabilities().description` 与 `WindowsUiaObserverDriver` 的能力描述说明 runtime id / 指纹定位；`windows_input_driver` 模块文档同步。
+
+### 安全
+
+- `GetRuntimeId` 是只读标识查询，不改变控件状态，不新增写入/动作方法；`runtime_id` 是不透明的点分整数串（≤64 字符），随观测进入模型上下文，但不是安全边界——安全仍依赖前台窗口复核、身份匹配、指针回读、可用性/密码字段拒绝与策略层。
+- runtime id 由各 UIA Provider 提供，仅在控件的桌面会话生命周期内稳定；双方都没有 runtime id 时回退旧指纹行为；Provider 重建控件（runtime id 改变）时宁可 `ELEMENT_CHANGED` 也不猜测。
+
+### 已知限制
+
+- runtime id 的稳定性取决于具体应用的 UIA Provider（自建 Win32 窗口实测稳定；Chromium / Office 等未实测，可能随 DOM 或重建而变化）。
+- 同 v0.3.0-alpha.4：只有 `type_text` 有 ValuePattern 文本读回校验，`click_element` / `press_key` / `scroll` / `wait` 仍无输入后状态验证；`windows-input` 仅 Windows、单前台窗口、单次观察规划、无 `open_app`、无全局热键、未实测多屏/混合 DPI。
+- 截图/OCR、剪贴板、macOS Accessibility、Linux AT-SPI、Tauri 安装包、语音、移动端、MCP/插件与远程配对仍未实现。
+
+### 验证范围
+
+- 本地环境：Windows、Python 3.12.6、Node.js 24.15.0。
+- `python -m pytest -q -rs`：194 passed, 12 skipped, 96 subtests passed（默认跳过：真实 Windows 凭据管理器 1、真实 UIA 观察 1、真实受控输入 9、非 Windows 降级路径 1）；`OPENHANDRAIL_TEST_OS_VAULT=1 OPENHANDRAIL_TEST_UIA=1 OPENHANDRAIL_TEST_INPUT=1` 时 205 passed, 1 skipped, 96 subtests passed（仅剩非 Windows 平台条件跳过）。`python -m unittest discover -s tests -q`：206 项 OK（skipped=12）；显式启用三者后 206 项 OK（skipped=1）。
+- `tests/test_windows_input.py`：默认 82 passed / 9 skipped（19 subtests passed）；`OPENHANDRAIL_TEST_INPUT=1` 时 91 passed（含 9 项真实 Windows 集成测试）。`tests/test_windows_uia.py`：默认 42 passed / 2 skipped；`OPENHANDRAIL_TEST_UIA=1` 时 43 passed / 1 skipped。
+- 真实窗口实测：两次观察中 edit(101) / button(102) / password(103) 的 `runtime_id` 非空、跨观察稳定且互不相同；按钮文本改为“已改名”后 `click_element` 仍按 runtime id 成功（重置后恢复）。
+- `npm --prefix apps/console test`：6 个测试文件、20 项通过；`npm --prefix apps/console run build` 通过。
+- 未验证：runtime id 在 Chromium / Office 等非 Win32 Provider 上的稳定性；多屏、混合 DPI 未实测。
+
 ## [0.3.0-alpha.4] - 2026-12-26
 
 预发布版本（Python 包版本 `0.3.0a4`）。`windows-input` 的 `type_text` 新增**只读 ValuePattern 文本读回校验**：动作前后各读一次当前焦点控件的文本，两值满足 `before + text == after` 时该步骤 `verified=True`，否则保持 `unverified` 并在摘要中区分“不一致”与“不可读回”。这是首个能把受控输入步骤标为 `verified` 的路径；其余动作仍无状态验证。默认驱动仍是确定性沙盒，受控输入仍需 `--driver windows-input` 显式启用。

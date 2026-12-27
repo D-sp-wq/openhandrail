@@ -131,7 +131,7 @@ describe("SettingsDialog", () => {
     expect(screen.getByText("硬性禁止（审批也不可绕过）")).toBeInTheDocument();
     expect(screen.getByText("支付、交易与资金转移")).toBeInTheDocument();
     expect(screen.getByText("已知缺口（基础预览）")).toBeInTheDocument();
-    expect(screen.getByText(/尚无移动端原生 App/)).toBeInTheDocument();
+    expect(screen.getByText(/尚无推送或远程中继/)).toBeInTheDocument();
     expect(screen.getByText(/跨重启保存：不可用（仅进程内存）/)).toBeInTheDocument();
     expect(screen.getByText("可用（preview，仅读取前台窗口控件树）")).toBeInTheDocument();
     expect(screen.getByText(/当前驱动未启用（handrail serve --driver windows-uia 显式选择）/)).toBeInTheDocument();
@@ -198,5 +198,52 @@ describe("SettingsDialog", () => {
       />,
     );
     expect(screen.getByText("校验：ValuePattern 文本读回（仅 type_text）")).toBeInTheDocument();
+  });
+
+  it("shows the global emergency-stop hotkey as reported by the server", () => {
+    const hotkeySystem = {
+      ...systemFixture,
+      emergency_stop: {
+        ...systemFixture.emergency_stop,
+        enabled: true,
+        hotkey: "ctrl+alt+shift+escape",
+        hotkey_label: "Ctrl+Alt+Shift+Escape",
+      },
+    };
+    const { unmount } = render(
+      <SettingsDialog
+        open
+        tab="system"
+        providers={providersFixture}
+        system={hotkeySystem}
+        onClose={vi.fn()}
+        onTabChange={vi.fn()}
+        onProvidersChanged={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.getByText(/已启用（Ctrl\+Alt\+Shift\+Escape）/)).toBeInTheDocument();
+    unmount();
+
+    const failedSystem = {
+      ...systemFixture,
+      emergency_stop: {
+        ...systemFixture.emergency_stop,
+        enabled: false,
+        error_code: "HOTKEY_ALREADY_REGISTERED",
+        error_message: "该组合键已被其他程序注册占用（Win32 1409）；未注册全局热键，仍可从控制台停止任务。",
+      },
+    };
+    render(
+      <SettingsDialog
+        open
+        tab="system"
+        providers={providersFixture}
+        system={failedSystem}
+        onClose={vi.fn()}
+        onTabChange={vi.fn()}
+        onProvidersChanged={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.getByText(/未启用（该组合键已被其他程序注册占用/)).toBeInTheDocument();
   });
 });

@@ -1,133 +1,5 @@
-export type RiskLevel =
-  | "read_only"
-  | "reversible_write"
-  | "external_side_effect"
-  | "irreversible";
-
-export type PolicyDecision = "allow" | "require_approval" | "prohibit";
-export type ExecutionMode = "act" | "dry_run" | "guide";
-export type TaskStatus =
-  | "queued"
-  | "planning"
-  | "running"
-  | "waiting_approval"
-  | "paused"
-  | "completed"
-  | "failed"
-  | "stopped";
-export type VerificationStatus =
-  | "verified"
-  | "unverified"
-  | "dry_run"
-  | "guide_only"
-  | "not_applicable";
-export type StepState =
-  | "pending"
-  | "planned"
-  | "running"
-  | "waiting_approval"
-  | "approved_once"
-  | "done"
-  | "failed"
-  | "rejected"
-  | "guide";
-
-export interface Action {
-  type: string;
-  app?: string;
-  element_id?: string;
-  text?: string;
-  key?: string;
-  direction?: string;
-  amount?: number;
-  label?: string;
-}
-
-export interface PlanStep {
-  index: number;
-  title: string;
-  action: Action;
-  action_summary: string;
-  risk: RiskLevel;
-  decision: PolicyDecision;
-  rule_id: string;
-  reasons: string[];
-  state: StepState;
-  verification: VerificationStatus;
-  result_summary: string;
-  error_code: string | null;
-  executed_at: string | null;
-  approval: {
-    action_hash: string;
-    requested_at?: string;
-    expires_at?: string;
-    approved_at?: string;
-    consumed?: boolean;
-    consumed_at?: string;
-  } | null;
-}
-
-export interface PendingApproval {
-  step_seq: number;
-  title: string;
-  action: Action;
-  action_summary: string;
-  action_hash: string;
-  risk: RiskLevel;
-  rule_id: string;
-  reasons: string[];
-  requested_at: string;
-  expires_at: string;
-}
-
-export interface Task {
-  id: string;
-  goal: string;
-  mode: ExecutionMode;
-  provider_id: string;
-  provider_label: string;
-  provider_model: string;
-  driver_id: string;
-  status: TaskStatus;
-  version: number;
-  created_at: string;
-  updated_at: string;
-  verification: VerificationStatus;
-  summary: string;
-  plan_summary: string;
-  current_step: number;
-  total_steps: number;
-  plan: PlanStep[];
-  pending_approval: PendingApproval | null;
-  error_code: string | null;
-  error_message: string | null;
-  result_summary: string;
-}
-
-export type TaskSummary = Pick<
-  Task,
-  | "id"
-  | "goal"
-  | "mode"
-  | "provider_id"
-  | "provider_label"
-  | "status"
-  | "version"
-  | "verification"
-  | "created_at"
-  | "updated_at"
-  | "current_step"
-  | "total_steps"
-  | "error_code"
-  | "result_summary"
->;
-
-export interface TaskEvent {
-  seq: number;
-  type: string;
-  timestamp: string;
-  payload: Record<string, unknown>;
-}
+import type { TaskEvent } from "../../../packages/shared-contracts/task";
+export * from "../../../packages/shared-contracts/task";
 
 export interface DriverCapabilities {
   id: string;
@@ -168,6 +40,19 @@ export interface SystemInfo {
     actions: string[];
     result_contract: Record<string, string[]>;
   };
+  emergency_stop: {
+    supported: boolean;
+    enabled: boolean;
+    hotkey: string | null;
+    hotkey_label: string | null;
+    default_hotkey: string;
+    trigger_count: number;
+    last_triggered_at: string | null;
+    last_emergency_stop_at: string | null;
+    emergency_stop_count: number;
+    error_code: string | null;
+    error_message: string | null;
+  };
   safety: {
     version: string;
     default_action: string;
@@ -197,6 +82,7 @@ export interface SystemInfo {
   };
   boundary: string;
   remote_pairing: string;
+  local_dictation?: boolean;
 }
 
 export interface ProviderCapabilities {

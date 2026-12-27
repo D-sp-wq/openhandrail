@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 from copy import deepcopy
+from decimal import Decimal
 from typing import Any
 
 from ..domain import (
@@ -63,7 +64,7 @@ class SandboxDriver(DesktopDriver):
         self._selected_file: str | None = None
         self._scroll_events: list[tuple[str, int]] = []
         self._calc_display = "0"
-        self._calc_accumulator: int | None = None
+        self._calc_accumulator: Decimal | None = None
         self._calc_pending_op: str | None = None
         self._calc_replace = False
         self._executed: list[dict[str, Any]] = []
@@ -251,7 +252,7 @@ class SandboxDriver(DesktopDriver):
             self._calculator_press(label)
             return ActionResult(
                 True,
-                self._calc_display != "",
+                self._calc_display not in ("", "错误"),
                 f"计算器显示 {self._calc_display}。",
             )
 
@@ -352,8 +353,8 @@ class SandboxDriver(DesktopDriver):
                 self._calc_apply()
             return
 
-    def _calc_value(self) -> int:
-        return 0 if self._calc_display == "错误" else int(self._calc_display)
+    def _calc_value(self) -> Decimal:
+        return Decimal(0) if self._calc_display == "错误" else Decimal(self._calc_display)
 
     def _calc_apply(self) -> None:
         if self._calc_accumulator is None or self._calc_pending_op is None:
@@ -373,7 +374,7 @@ class SandboxDriver(DesktopDriver):
                 self._calc_pending_op = None
                 self._calc_replace = True
                 return
-            result = int(self._calc_accumulator / right)
+            result = self._calc_accumulator / right
         else:
             return
         self._calc_display = str(result)

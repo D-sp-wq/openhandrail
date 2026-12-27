@@ -47,6 +47,15 @@ class SanitizeElementTests(unittest.TestCase):
         self.assertEqual(element["name"], "••••••")
         self.assertNotIn("hunter2", element["name"])
 
+    def test_runtime_id_defaults_to_empty_and_is_capped(self) -> None:
+        default = sanitize_element({"role": "button", "name": "确定"})
+        self.assertEqual(default["runtime_id"], "")
+        kept = sanitize_element({"role": "button", "name": "确定", "runtime_id": "42.1234"})
+        self.assertEqual(kept["runtime_id"], "42.1234")
+        capped = sanitize_element({"role": "button", "name": "确定", "runtime_id": "9" * 200})
+        self.assertEqual(len(capped["runtime_id"]), 64)
+        self.assertEqual(sanitize_element({"role": "button", "runtime_id": 123})["runtime_id"], "123")
+
     def test_lengths_are_capped_and_bounds_validated(self) -> None:
         element = sanitize_element(
             {

@@ -3,9 +3,10 @@
 Explicit opt-in only (``handrail serve --driver windows-input``). Before every
 atomic input event the driver re-verifies that the foreground window is still
 the window observed at plan time, re-resolves element targets from a fresh
-read-only UI Automation snapshot (role/name/AutomationId fingerprint), refuses
-password fields, checks the cursor landed on the intended pixel, and stops
-between events when the task is cancelled. It never calls UI Automation
+read-only UI Automation snapshot (UIA runtime id when available, otherwise the
+role/name/AutomationId fingerprint), refuses password fields, checks the cursor
+landed on the intended pixel, and stops between events when the task is
+cancelled. It never calls UI Automation
 write or action methods (no Invoke / SetValue / SetFocus); the only pattern
 use is the read-only ``ValuePattern.get_Value`` readback for ``type_text``.
 
@@ -154,7 +155,7 @@ class WindowsInputDriver(DesktopDriver):
             platform="windows",
             description=(
                 "仅对任务观察到的前台窗口，用 SendInput 执行白名单动作（点击/输入/按键/滚动/等待）；"
-                "每个输入事件前复核前台窗口，元素按只读 UIA 重新观察的指纹匹配（并拒绝 offscreen/不可用控件），"
+                "每个输入事件前复核前台窗口，元素按只读 UIA 重新观察的 runtime id（缺失时用指纹）匹配（并拒绝 offscreen/不可用控件），"
                 "密码字段拒绝输入；type_text 在可读回时用只读 ValuePattern 文本读回校验，其余动作不做状态验证；"
                 "不截图、不调用任何 UIA 写入或动作方法。"
             ),

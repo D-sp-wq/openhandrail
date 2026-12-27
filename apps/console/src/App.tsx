@@ -375,6 +375,7 @@ export default function App() {
               providers={providers}
               driverName={system?.driver.display_name ?? "确定性沙盒 (Demo Sandbox)"}
               realInput={system?.driver.real_input ?? false}
+              dictation={system?.local_dictation}
               busy={busyAction === "create"}
               error={composerError}
               onCreate={(input) => void handleCreate(input)}

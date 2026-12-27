@@ -34,3 +34,9 @@
 - 为受控输入驱动的 `type_text` 读回校验新增 `read_focused_value(fingerprint, *, max_chars=4000, timeout=3.0)`：对**当前焦点控件**获取只读 `ValuePattern`（`GetCurrentPattern(10002)`，vtable 槽位 16）并调用 `get_CurrentValue`（槽位 4），是观察器模块唯一的 UIA 控制模式调用；从不调用 `SetValue` 或任何会改变状态的方法。
 - 读回前用 `is_expected_readback_target(info, fingerprint)` 判定：焦点控件的 `(role, name, automation_id)` 必须与调用方给出的目标指纹一致，且 `is_password=false`（密码字段即使指纹匹配也返回 `None`，不获取 ValuePattern）；文本超过 4000 字符、无 ValuePattern、读取失败或 3 秒超时均返回 `None`，文本不会被记录或传播到异常消息。
 - `windows-uia` 只读观察驱动本身不使用该函数：其 `observe` 仍只读上列属性、`actions=()`、`execute` 抛 `DRIVER_READ_ONLY`。原“不调用任何 UIA 控制模式”的边界据此限定为：不调用任何写入或动作方法（Invoke / SetValue / SetFocus / Selection / Scroll）。
+
+## 更新（v0.3.0-alpha.5）
+
+- 新增只读 `runtime_id`：`describe` 调用 `IUIAutomationElement.GetRuntimeId`（vtable 槽位 4）读取一维 `VT_I4` 的 `SAFEARRAY`，取前 8 个整数拼成点分十进制字符串（≤64 字符），`sanitize_element` 输出 `runtime_id`（读取失败或结构不符时为 `""`）；读取后立即 `SafeArrayDestroy`。`GetRuntimeId` 是只读标识查询，不改变控件状态。
+- 用途：仅用于受控输入在同一桌面会话内跨帧定位控件（见 [ADR 0008](0008-windows-controlled-input-preview.md) 的 v0.3.0-alpha.5 更新）；`windows-uia` 只读观察驱动的 `observe` 仍只读上列属性、`actions=()`、`execute` 抛 `DRIVER_READ_ONLY`，行为不变。
+- 说明：runtime id 由各 UIA Provider 提供，仅在控件于桌面会话内的生命周期中稳定，不保证跨会话或控件重建后不变，也不是安全边界；缺失时调用方回退到 `(role, name, automation_id)` 指纹。

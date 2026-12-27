@@ -41,6 +41,7 @@ from .drivers.sandbox import SandboxDriver
 from .drivers.windows_probe import probe_supported
 from .drivers.windows_input_driver import ACTION_RESULT_CONTRACT, input_supported
 from .drivers.windows_uia_driver import uia_supported
+from .hotkey import DEFAULT_HOTKEY, hotkey_supported
 from .providers import (
     CATALOG,
     DemoProvider,
@@ -69,6 +70,7 @@ class _Stopped(Exception):
 
 @dataclass
 class _TaskSession:
+    driver: DesktopDriver
     cond: threading.Condition = field(default_factory=threading.Condition)
     stop_event: threading.Event = field(default_factory=threading.Event)
     pause_requested: bool = False
@@ -107,7 +109,12 @@ class ControlPlane:
         self._lock = threading.RLock()
         self._exec_lock = threading.Lock()
         self._sessions: dict[str, _TaskSession] = {}
+        self._private_sandboxes: dict[str, SandboxDriver] = {}
+        self._last_shared_task: str | None = None
         self._threads: set[threading.Thread] = set()
+        self._emergency_hotkey: Any | None = None
+        self._last_emergency_stop_at: str | None = None
+        self._emergency_stop_count = 0
         self._provider_state: dict[str, dict[str, Any]] = {}
         for provider_id, caps in CATALOG.items():
             self._provider_state[provider_id] = {
@@ -241,6 +248,11 @@ class ControlPlane:
                 )
 
     def shutdown(self, timeout: float = 3.0) -> None:
+        if self._emergency_hotkey is not None:
+            try:
+                self._emergency_hotkey.stop()
+            except Exception:  # pragma: no cover - defensive containment
+                logger.warning("Could not stop the emergency hotkey listener during shutdown")
         active = [
             task["id"]
             for task in self.repo.list_tasks(limit=200)
@@ -462,6 +474,7 @@ class ControlPlane:
                 if self.driver.capabilities().id == "windows-input"
                 else {},
             },
+            "emergency_stop": self.emergency_stop_info(),
             "safety": self.policy.describe(),
             "storage": {"backend": "sqlite", "screenshots_persisted": False, "keys_persisted_in_db": False},
             "credential_vault": self._credential_vault_info(),
@@ -472,7 +485,7 @@ class ControlPlane:
                 "approval_ttl_seconds": int(self.approval_ttl_seconds),
             },
             "boundary": "local-loopback-only",
-            "remote_pairing": "planned",
+            "remote_pairing": "disabled",
         }
 
     def _credential_vault_info(self) -> dict[str, Any]:
@@ -536,7 +549,10 @@ class ControlPlane:
             count = self.repo.clear_all()
             return {"cleared": count}
 
-    def create_task(self, *, goal: str, mode: str = "act", provider_id: str = "demo") -> dict[str, Any]:
+    def create_task(self, *, goal: str, mode: str = "act", provider_id: str = "demo",
+                    private_sandbox: bool = False) -> dict[str, Any]:
+        if private_sandbox and (provider_id != "demo" or self.driver.capabilities().id != "sandbox"):
+            raise AppError("INVALID_DRIVER", "独立沙盒仅供演示任务使用。", status=422)
         if not isinstance(goal, str):
             raise AppError("INVALID_GOAL", "任务目标必须是文本。", status=422)
         cleaned_goal = goal.strip()
@@ -602,6 +618,8 @@ class ControlPlane:
                     "goal_preview": cleaned_goal[:160],
                 },
             )
+            if private_sandbox:
+                self._private_sandboxes[task["id"]] = SandboxDriver()
             self._start_worker_locked(task["id"], resume=False)
             return task
 
@@ -650,26 +668,91 @@ class ControlPlane:
             session = self._sessions.get(task_id)
             if session is not None:
                 session.stop()
-            task["status"] = TaskStatus.STOPPED.value
-            task["pending_approval"] = None
-            task["verification"] = VerificationStatus.UNVERIFIED.value
-            task["result_summary"] = "任务已由用户停止；后续动作不会执行。"
-            task["updated_at"] = isoformat()
-            for step in task.get("plan", []):
-                if step["state"] in {
-                    StepState.WAITING_APPROVAL.value,
-                    StepState.APPROVED_ONCE.value,
-                }:
-                    step["state"] = StepState.PENDING.value
-                    step["approval"] = None
-                    step["result_summary"] = "任务已停止，动作未执行。"
-            self._persist_locked(task)
-            self.repo.append_event(
-                task_id,
-                "task.stopped",
-                {"step_seq": task["current_step"], "by": "user"},
-            )
+            self._stop_task_locked(task, by="user", summary="任务已由用户停止；后续动作不会执行。")
             return task
+
+    def emergency_stop(self, *, by: str = "emergency_hotkey") -> dict[str, Any]:
+        """Stop every active task now (deny-only: never starts, resumes or approves).
+
+        Called from the global emergency-stop hotkey outside the HTTP API, so
+        it takes no expected_version and never fails when nothing is active.
+        Every session's stop_event is set before any task row is rewritten so
+        in-flight input stops at its next event check.
+        """
+
+        with self._lock:
+            tasks = [
+                task
+                for task in self.repo.list_tasks(limit=200)
+                if task["status"] not in {s.value for s in TERMINAL_STATUSES}
+            ]
+            for task in tasks:
+                session = self._sessions.get(task["id"])
+                if session is not None:
+                    session.stop()
+            stopped_ids: list[str] = []
+            for task in tasks:
+                self._stop_task_locked(
+                    task,
+                    by=by,
+                    summary="已触发紧急停止：所有活跃任务已立即停止，后续动作不会执行。",
+                )
+                stopped_ids.append(task["id"])
+            self._last_emergency_stop_at = isoformat()
+            self._emergency_stop_count += 1
+            return {
+                "by": by,
+                "triggered_at": self._last_emergency_stop_at,
+                "stopped_count": len(stopped_ids),
+                "stopped_task_ids": stopped_ids,
+            }
+
+    def attach_emergency_hotkey(self, controller: Any | None) -> None:
+        """Attach the global hotkey controller so system_info reports it and shutdown releases it."""
+
+        with self._lock:
+            self._emergency_hotkey = controller
+
+    def emergency_stop_info(self) -> dict[str, Any]:
+        controller = self._emergency_hotkey
+        if controller is not None:
+            status = dict(controller.status())
+        else:
+            status = {
+                "supported": hotkey_supported(),
+                "enabled": False,
+                "hotkey": None,
+                "hotkey_label": None,
+                "trigger_count": 0,
+                "last_triggered_at": None,
+                "error_code": None,
+                "error_message": None,
+            }
+        status["default_hotkey"] = DEFAULT_HOTKEY
+        status["last_emergency_stop_at"] = self._last_emergency_stop_at
+        status["emergency_stop_count"] = self._emergency_stop_count
+        return status
+
+    def _stop_task_locked(self, task: dict[str, Any], *, by: str, summary: str) -> None:
+        task["status"] = TaskStatus.STOPPED.value
+        task["pending_approval"] = None
+        task["verification"] = VerificationStatus.UNVERIFIED.value
+        task["result_summary"] = summary
+        task["updated_at"] = isoformat()
+        for step in task.get("plan", []):
+            if step["state"] in {
+                StepState.WAITING_APPROVAL.value,
+                StepState.APPROVED_ONCE.value,
+            }:
+                step["state"] = StepState.PENDING.value
+                step["approval"] = None
+                step["result_summary"] = "任务已停止，动作未执行。"
+        self._persist_locked(task)
+        self.repo.append_event(
+            task["id"],
+            "task.stopped",
+            {"step_seq": task["current_step"], "by": by},
+        )
 
     def resolve_approval(
         self,
@@ -742,6 +825,7 @@ class ControlPlane:
             step["state"] = StepState.APPROVED_ONCE.value
             step["approval"] = {
                 "action_hash": action_hash_value,
+                "expires_at": pending["expires_at"],
                 "approved_at": isoformat(),
                 "consumed": False,
             }
@@ -781,6 +865,8 @@ class ControlPlane:
             task["version"] = int(task.get("version", 0)) + 1
         task["updated_at"] = isoformat()
         self.repo.save_task(task)
+        if task["status"] in TERMINAL_STATUSES:
+            self._private_sandboxes.pop(task["id"], None)
 
     def _task_summary(self, task: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -866,7 +952,7 @@ class ControlPlane:
         return task
 
     def _start_worker_locked(self, task_id: str, *, resume: bool) -> None:
-        session = _TaskSession()
+        session = _TaskSession(driver=self._private_sandboxes.get(task_id, self.driver))
         self._sessions[task_id] = session
         thread = threading.Thread(
             target=self._worker_entry,
@@ -968,7 +1054,10 @@ class ControlPlane:
             goal = task["goal"]
             mode = ExecutionMode(task["mode"])
 
-        observation = self.driver.observe(goal)
+        # Observing a real driver may replace its target window and UIA snapshot.
+        if session.driver is self.driver and not isinstance(self.driver, SandboxDriver):
+            self._last_shared_task = task_id
+        observation = session.driver.observe(goal)
         injection_flags = scan_untrusted_text(observation.untrusted_content)
         with self._lock:
             self.repo.append_event(
@@ -1182,6 +1271,15 @@ class ControlPlane:
                 approved_once = step.get("state") == StepState.APPROVED_ONCE.value
                 if approved_once:
                     approval = step.get("approval") or {}
+                    # The execution lock is released during approval. A queued
+                    # worker must not apply another task's draft or UIA snapshot.
+                    if session.driver is self.driver and self._last_shared_task != task_id:
+                        self._fail_task_locked(task, "APPROVAL_CONTEXT_CHANGED",
+                                               "等待审批期间其他任务已使用该桌面，请重新发起任务。", step_seq=index)
+                        return
+                    if parse_iso(approval["expires_at"]) <= utc_now():
+                        self._fail_task_locked(task, "APPROVAL_EXPIRED", "执行前审批已过期。", step_seq=index)
+                        return
                     if approval.get("action_hash") != expected_hash:
                         self._fail_task_locked(
                             task,
@@ -1198,6 +1296,8 @@ class ControlPlane:
                         step["approval"] = None
 
                 if decision.requires_approval and not approved_once:
+                    if session.driver is self.driver:
+                        self._last_shared_task = task_id
                     self._request_approval_locked(task, step, action, expected_hash, decision)
                     return
 
@@ -1217,7 +1317,9 @@ class ControlPlane:
                     },
                 )
 
-            result = self.driver.execute(action, session.stop_event)
+            if session.driver is self.driver:
+                self._last_shared_task = task_id
+            result = session.driver.execute(action, session.stop_event)
 
             with self._lock:
                 task = self.repo.get_task(task_id)
@@ -1225,7 +1327,7 @@ class ControlPlane:
                     raise _Stopped
                 plan = task.get("plan", [])
                 step = plan[index]
-                semantic = self.driver.capabilities().verification == "semantic"
+                semantic = session.driver.capabilities().verification == "semantic"
                 step["executed_at"] = isoformat()
                 step["verification"] = (
                     VerificationStatus.VERIFIED.value if result.verified else VerificationStatus.UNVERIFIED.value

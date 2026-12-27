@@ -23,6 +23,7 @@ import type { ProviderInfo, SystemInfo } from "../types";
 import { errorMessage } from "../format";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
+import { CompanionPanel } from "./CompanionPanel";
 
 type Tab = "providers" | "system";
 type Busy = "save" | "test" | "clear" | null;
@@ -592,15 +593,17 @@ export function SettingsDialog({
                 <div className="mt-5 grid gap-4 md:grid-cols-2">
                   <SystemCard icon={<Globe className="size-4" aria-hidden="true" />} title="网络与访问边界">
                     <p>
-                      服务仅绑定 <code className="rounded bg-ink-950/5 px-1.5 py-0.5 text-xs">127.0.0.1</code>，拒绝非回环 Host 与跨站变更请求。
+                      控制台仅绑定 <code className="rounded bg-ink-950/5 px-1.5 py-0.5 text-xs">127.0.0.1</code>，拒绝非回环 Host 与跨站变更请求。
                     </p>
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       <Badge tone="green" dot>
                         本机回环
                       </Badge>
-                      <Badge tone="amber">远程配对：规划中</Badge>
+                      <Badge tone="amber">手机网关{system.remote_pairing === "enabled" ? "已启用" : system.remote_pairing === "offline" ? "离线" : "已关闭"}</Badge>
                       <Badge tone="slate">无 CORS</Badge>
                     </div>
+                    {["enabled", "offline"].includes(system.remote_pairing) ? <CompanionPanel /> :
+                      <p className="mt-3">手机配对需在沙盒模式下通过 --mobile-* 启动局域网 HTTPS 网关。</p>}
                   </SystemCard>
 
                   <SystemCard icon={<Cpu className="size-4" aria-hidden="true" />} title="当前执行驱动">
@@ -651,6 +654,19 @@ export function SettingsDialog({
                         ? "已启用（真实键鼠输入开启，每步前复核窗口与控件，type_text 的文本读回校验可用）"
                         : "未启用（handrail serve --driver windows-input 显式选择，默认关闭）"}
                       。
+                    </p>
+                    <p className="mt-1.5">
+                      全局紧急停止热键（RegisterHotKey）：
+                      <span className="font-semibold text-ink-900">
+                        {system.emergency_stop.enabled
+                          ? `已启用（${system.emergency_stop.hotkey_label ?? system.emergency_stop.hotkey}）`
+                          : system.emergency_stop.error_code
+                            ? `未启用（${system.emergency_stop.error_message ?? system.emergency_stop.error_code}）`
+                            : system.emergency_stop.supported
+                              ? `未启用（默认 ${system.emergency_stop.default_hotkey}；handrail serve 启动时注册，--stop-hotkey off 关闭）`
+                              : "当前平台不可用（仅 Windows）"}
+                      </span>
+                      ；按下后立即停止所有活跃任务（只停不启，不依赖控制台在前台）。
                     </p>
                     <p className="mt-1.5 text-ink-500">
                       真实截图、剪贴板与 macOS/Linux 驱动均未实现；Windows 受控输入默认关闭且仅支持单个前台窗口。
@@ -723,9 +739,9 @@ export function SettingsDialog({
 
                   <SystemCard icon={<FlaskConical className="size-4" aria-hidden="true" />} title="已知缺口（基础预览）">
                     <ul className="list-disc space-y-1.5 pl-4 text-xs leading-5">
-                      <li>尚无真实桌面截图、剪贴板、语音与 macOS AX / Linux AT-SPI 驱动；Windows UIA 只读观察与受控输入（显式启用）均为 preview。</li>
-                      <li>尚无移动端原生 App、扫码配对、推送或远程中继。</li>
-                      <li>尚无语音输入输出、连续视觉流、OCR 与 MCP Server。</li>
+                      <li>尚无真实桌面截图、剪贴板与 macOS AX / Linux AT-SPI 驱动；Windows UIA 只读观察与受控输入（显式启用）均为 preview。</li>
+                      <li>手机伴侣仅支持局域网沙盒任务，尚无推送或远程中继。</li>
+                      <li>本地听写入口{system.local_dictation ? "已启用，需浏览器提供中文离线识别" : "已关闭，可通过 --dictation 开启"}。尚无语音输出、连续视觉流、OCR 与 MCP Server。</li>
                       <li>尚无签名安装包；模型真实连通性需自备 Key 验证。</li>
                     </ul>
                   </SystemCard>
@@ -734,7 +750,7 @@ export function SettingsDialog({
             </div>
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-950/8 bg-paper-100/60 px-5 py-4 sm:px-7">
               <p className="text-[11px] leading-5 text-ink-500">
-                当前版本号 {system?.version ?? "0.3.0a4"} · 状态：v0.3 Alpha Preview
+                当前版本号 {system?.version ?? "0.3.0a6"} · 状态：v0.3 Alpha Preview
               </p>
               <a
                 href="https://github.com/D-sp-wq/openhandrail/blob/main/docs/security-model.md"

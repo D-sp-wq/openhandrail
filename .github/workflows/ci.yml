@@ -14,6 +14,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  companion:
+    name: Mobile bundles and cross-device sandbox
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - run: npm --prefix apps/mobile ci
+      - run: npm --prefix apps/mobile run check
+      - run: npm --prefix apps/mobile run bundle
+      - run: go vet ./...
+        working-directory: services/realtime-gateway
+      - run: python tests/cross-device/run.py
+
   python:
     name: Python ${{ matrix.python-version }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -38,6 +62,7 @@ jobs:
       #   OPENHANDRAIL_TEST_UIA=1        Windows foreground-window UIA read (needs an interactive desktop)
       #   OPENHANDRAIL_TEST_INPUT=1      Windows controlled-input round-trip against a self-created window (interactive desktop)
       #   OPENHANDRAIL_TEST_OS_VAULT=1   Windows Credential Manager round-trip
+      #   OPENHANDRAIL_TEST_HOTKEY=1     Windows global emergency-stop hotkey (RegisterHotKey + SendInput)
       - name: Run Python tests (unittest fallback)
         run: python -m unittest discover -s tests -q
       - name: Check CLI entry point

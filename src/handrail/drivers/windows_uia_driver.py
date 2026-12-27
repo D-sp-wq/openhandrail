@@ -45,7 +45,7 @@ class WindowsUiaObserverDriver(DesktopDriver):
             display_name="Windows UI Automation 只读观察 (Preview)",
             platform="windows",
             description=(
-                "只读枚举前台窗口的 UI Automation 控件树（角色、名称、AutomationId、"
+                "只读枚举前台窗口的 UI Automation 控件树（角色、名称、AutomationId、RuntimeId、"
                 "边界矩形、密码标记、Enabled、Offscreen），单次观察有超时上限；"
                 "不截图、不注入键鼠、不调用任何控制模式，execute 直接拒绝。"
             ),

@@ -12,6 +12,9 @@ dist/
 
 # Node / frontend
 node_modules/
+.expo/
+*.pem
+*.key
 apps/console/node_modules/
 apps/console/dist/
 *.tsbuildinfo

@@ -403,8 +403,13 @@ class DemoProvider(ModelProvider):
             return Plan("在沙盒消息应用中填写并尝试发送一条消息；发送动作必须逐次审批。", steps)
 
         if any(token in lower for token in ("计算", "calculator", "calc", "算一下")) or re.search(r"\d\s*[+\-×xX*÷/]\s*\d", compact):
-            match = re.search(r"(\d{1,2})\s*([+\-−×xX*÷/])\s*(\d{1,2})", compact)
-            left, operator, right = match.groups() if match else ("12", "×", "7")
+            match = re.fullmatch(
+                r"[^0-9+\-−×*÷/.]*([0-9]{1,2})\s*([+\-−×xX*÷/])\s*([0-9]{1,2})[。！？!?= ]*",
+                compact,
+            )
+            if not match:
+                raise ProviderError("DEMO_UNSUPPORTED_GOAL", "沙盒计算器仅支持两个一至两位非负整数的单次四则运算。", status=422)
+            left, operator, right = match.groups()
             operator = {"-": "−", "−": "−", "x": "×", "X": "×", "*": "×", "×": "×", "/": "÷", "÷": "÷", "+": "+"}[operator]
             steps_list: list[PlanStep] = [PlanStep("打开计算器", Action.from_dict({"type": "open_app", "app": "calculator"}))]
             for digit in left:

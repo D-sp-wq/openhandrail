@@ -174,8 +174,10 @@ export function HistorySidebar({
         </p>
         <p className="mt-1 text-[11px] leading-5 text-paper-200/55">
           {system?.driver.real_input
-            ? "真实键鼠输入仅作用于任务观察到的前台窗口；截图、语音与远程配对仍待实现。"
-            : "不读取真实屏幕、不注入键鼠；远程配对与原生输入仍在路线图。"}
+            ? "真实键鼠仅作用于已观察的前台窗口。手机伴侣不可控制真实输入。"
+            : system?.remote_pairing === "enabled"
+              ? "局域网手机网关开启 · 仅限配对设备的沙盒任务。"
+              : "不注入真实键鼠。手机网关未连接。"}
         </p>
       </div>
 
@@ -191,7 +193,7 @@ export function HistorySidebar({
       </div>
 
       <div className="mt-3 flex items-center justify-between px-1 text-[10px] text-paper-200/40">
-        <span>v{system?.version ?? "0.3.0a4"} · Apache-2.0</span>
+        <span>v{system?.version ?? "0.3.0a6"} · Apache-2.0</span>
         <a
           href="https://github.com/D-sp-wq/openhandrail"
           target="_blank"

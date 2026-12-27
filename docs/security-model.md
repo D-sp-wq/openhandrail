@@ -1,6 +1,6 @@
-# 安全模型（v0.3.0-alpha.4）
+# 安全模型（v0.3.0-alpha.6）
 
-本文说明 v0.3.0-alpha.4 的信任边界、已实施控制与残余风险。它不是“完整桌面 Agent 安全认证”；默认驱动不控制真实桌面。Windows 上新增的 **受控输入预览**（`--driver windows-input`，默认关闭）是第一个会注入真实键鼠输入的驱动，其安全评审记录见 [ADR 0008](adr/0008-windows-controlled-input-preview.md)；已有 UI Automation 观察仍为只读 preview。截图、剪贴板、语音与 macOS/Linux 驱动尚未实现。
+本文说明 v0.3.0-alpha.6 的信任边界、已实施控制与残余风险。它不是“完整桌面 Agent 安全认证”；默认驱动不控制真实桌面。Windows 上新增的 **受控输入预览**（`--driver windows-input`，默认关闭）是第一个会注入真实键鼠输入的驱动，其安全评审记录见 [ADR 0008](adr/0008-windows-controlled-input-preview.md)；已有 UI Automation 观察仍为只读 preview。Windows 上另有默认开启的**全局紧急停止热键**（`RegisterHotKey`，只停不启，评审见 [ADR 0009](adr/0009-emergency-stop-hotkey.md)）。截图、剪贴板、语音与 macOS/Linux 驱动尚未实现。
 
 ## 资产与信任边界
 
@@ -19,6 +19,7 @@
 | 应用/界面 → 提示词 | 观察文本与元素 | 作为不可信数据放入转义 JSON 标签；扫描提示注入模式并记录为审计信号，不作为唯一防线 |
 | 桌面 UI → UIA 观察 → 提示词 | 前台窗口标题、控件名称、AutomationId、边界、密码标记、Enabled/Offscreen 标记 | 仅在显式选择 `--driver windows-uia` 时读取；只读属性（无控制模式）；密码字段名称屏蔽、长度与数量/深度上限；单次观察 3 秒超时（超时不返回部分结果）；窗口标题与控件名称仍作为不可信文本进入 `untrusted_content` 并做注入扫描 |
 | 运行时 → 桌面 UI（受控输入） | 白名单动作解析出的坐标/字符/按键 | 仅在显式选择 `--driver windows-input` 时发生；每个原子输入事件前复核前台窗口与控件指纹、指针回读；密码字段拒绝输入；仅 `type_text` 以只读 ValuePattern 文本读回校验（一致才 `verified`），其余结果恒为 `unverified` |
+| 桌面键盘 → 全局紧急停止热键 → ControlPlane | 匹配到的组合键（`WM_HOTKEY`） | 仅 Windows：`handrail serve` 注册一个 `RegisterHotKey` 组合键（默认 `Ctrl+Alt+Shift+Escape`，可 `--stop-hotkey` 修改/`off` 关闭）；独立线程消息循环，不装键盘钩子、不保存按键历史；触发只调用 `ControlPlane.emergency_stop()` 停止所有活跃任务（只停不启） |
 | 运行时 → 外部模型服务 | 任务目标与观察摘要 | 只在用户选择并配置该 Provider 时发送；非回环必须 HTTPS；无重定向；限制大小/超时 |
 | 浏览器 → 密钥输入框 | API Key | 只发往本机 API；输入框清空；不写入浏览器存储；未显式“记住密钥”时服务重启失效 |
 
@@ -52,6 +53,7 @@
 - `stop` 立即写入终态、清空待审批、阻止后续执行；驱动 `execute` 每步及等待动作均检查取消事件。
 - 审批、控制、创建等接口对任务版本做可选乐观并发校验，减少多标签页/并发请求覆盖状态。
 - 服务关闭会停止活跃任务；重新启动时任何非终态任务被标记为 `failed`（`INTERRUPTED_BY_RESTART`），不会自动重放计划或动作。
+- **全局紧急停止热键（v0.3.0-alpha.6）。** Windows 上 `handrail serve` 默认注册 `Ctrl+Alt+Shift+Escape`（`--stop-hotkey` 可改，`off` 关闭）；按下后 `ControlPlane.emergency_stop()` 先给全部非终态任务会话 `stop_event.set()`，再把它们写为 `stopped`（清待审批、待审批步骤退回 `pending`、`task.stopped {by:"emergency_hotkey"}`）。它只停不启，没有活跃任务时是空操作，也不是闩锁；`shutdown()` 会停止监听并释放组合键。详见第 11 节。
 
 ### 5. 提示注入与不可信观察
 
@@ -63,7 +65,7 @@
 
 - 监听地址由 CLI 限制为 `127.0.0.1` 或 `localhost`；`Host` 头必须是回环主机且端口与监听端口一致，防止 DNS 重绑定。
 - 写请求若带 `Sec-Fetch-Site` 必须是 `same-origin` 或 `none`；若带 `Origin` 必须是同方案、同回环主机、同端口且无路径/查询/片段。
-- 响应安全头：严格 CSP（`default-src 'self'`、`object-src 'none'`、`frame-ancestors 'none'` 等）、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`X-Frame-Options: DENY`、`Cross-Origin-Resource-Policy: same-origin`、`Permissions-Policy` 禁用摄像头/麦克风/定位。
+- 响应安全头：严格 CSP（`default-src 'self'`、`object-src 'none'`、`frame-ancestors 'none'` 等）、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`X-Frame-Options: DENY`、`Cross-Origin-Resource-Policy: same-origin`、`Permissions-Policy` 默认禁用摄像头/麦克风/定位。显式启用 `--dictation` 后仅允许同源页面请求麦克风，依赖浏览器执行本地识别。
 - 不发送 CORS 允许头；请求体必须为 JSON 对象、声明 `Content-Length`、不超过 64 KiB、拒绝分块传输；路径与控制台静态文件防目录穿越；错误响应不返回堆栈。
 - **没有用户认证是当前版本的回环单用户假设**：本机其他进程仍可访问该回环端口，共享主机、多用户系统或把端口通过反向代理/端口转发暴露到网络不在安全承诺内。不要把 `handrail serve` 暴露到公网或局域网。
 
@@ -86,9 +88,9 @@
 ### 9. Windows UI Automation 只读观察（preview）
 
 - **显式选择，默认关闭。** `windows-uia` 驱动不会随默认 `handrail serve` 启用，必须显式传入 `--driver windows-uia`；非 Windows 或驱动名无效时 CLI 报错退出，不静默回退。`/api/v1/system` 与 `handrail doctor` 如实报告 `uia_observer` 状态。
-- **只读、无控制模式。** 通过标准库 `ctypes` 调用 `UIAutomationCore` 的 Control View TreeWalker，仅读取 `ControlType`、`Name`、`AutomationId`、`BoundingRectangle`、`IsPassword`、`IsEnabled`、`IsOffscreen` 七个属性；不调用 `Invoke`、`Value.SetValue`、`SetFocus`、`Selection`、`Scroll` 等任何 UIA 写入或动作方法，不截图、不注入键鼠。模块另提供一个供受控输入驱动做读回校验的只读 `ValuePattern.get_Value`（`read_focused_value`：只读当前焦点控件、拒绝密码字段、≤4000 字符、3 秒超时，从不 `SetValue`）；`windows-uia` 驱动自身不调用它。驱动声明 `actions=()`、`real_input=false`，`execute` 一律抛出 `DRIVER_READ_ONLY`；在 `act` 模式下任务会在第一步诚实失败并标记步骤为 `failed`。
-- **最小化与脱敏。** 默认最大深度 10（上限 12）、最多 80 个控件（上限 200），超出在观测中标记 `truncated=true`；`IsPassword=true` 的名称替换为 `••••••`；`IsEnabled`/`IsOffscreen` 作为布尔字段 `enabled`/`offscreen` 输出（读取失败时 `enabled` 默认 true，避免瞬时读取错误隐藏控件）；名称 ≤160 字符、AutomationId ≤64 字符；无名称容器控件不进入模型上下文。
-- **单帧编号。** 元素 ID 为 `uia-<n>`，只对当前这一次观测有效，不承诺跨帧稳定；在真实输入可用前不用于点击。
+- **只读、无控制模式。** 通过标准库 `ctypes` 调用 `UIAutomationCore` 的 Control View TreeWalker，仅读取 `ControlType`、`Name`、`AutomationId`、`BoundingRectangle`、`IsPassword`、`IsEnabled`、`IsOffscreen` 七个属性与只读标识 `RuntimeId`（`GetRuntimeId`：一维 `SAFEARRAY`，取前 8 个 32 位整数拼成点分十进制字符串，≤64 字符，读完即 `SafeArrayDestroy`；只读查询、不改变控件状态）；不调用 `Invoke`、`Value.SetValue`、`SetFocus`、`Selection`、`Scroll` 等任何 UIA 写入或动作方法，不截图、不注入键鼠。模块另提供一个供受控输入驱动做读回校验的只读 `ValuePattern.get_Value`（`read_focused_value`：只读当前焦点控件、拒绝密码字段、≤4000 字符、3 秒超时，从不 `SetValue`）；`windows-uia` 驱动自身不调用它。驱动声明 `actions=()`、`real_input=false`，`execute` 一律抛出 `DRIVER_READ_ONLY`；在 `act` 模式下任务会在第一步诚实失败并标记步骤为 `failed`。
+- **最小化与脱敏。** 默认最大深度 10（上限 12）、最多 80 个控件（上限 200），超出在观测中标记 `truncated=true`；`IsPassword=true` 的名称替换为 `••••••`；`IsEnabled`/`IsOffscreen` 作为布尔字段 `enabled`/`offscreen` 输出（读取失败时 `enabled` 默认 true，避免瞬时读取错误隐藏控件）；名称 ≤160 字符、AutomationId ≤64 字符、`runtime_id` ≤64 字符（读取失败为 `""`）；无名称容器控件不进入模型上下文。
+- **单帧编号与跨帧标识。** 元素 ID 为 `uia-<n>`，只对当前这一次观测有效；跨帧定位使用只读 `runtime_id`（UIA Provider 提供，仅在控件于桌面会话内的生命周期中稳定，不是安全边界，也不承诺跨会话或控件重建后不变），缺失时回退 `(role, name, automation_id)` 指纹。
 - **超时保护（v0.3.0-alpha.2）。** 单次观察默认 3 秒超时（`DEFAULT_OBSERVE_TIMEOUT`，驱动 `timeout` 可配置）：读取在守护线程执行，超时抛 `UiaError("UIA_TIMEOUT")` → `AppError`（HTTP 503）且不返回部分结果。被放弃的工作线程不参与后续流程，等目标响应后自行退出（跨进程 COM 调用无法协作取消）。
 - **残余风险。** UIA 调用跨进程：目标应用挂起时 `observe` 最多等待 3 秒即以 `UIA_TIMEOUT` 返回，但被放弃的后台线程可能仍在阻塞直至目标响应；一次观察可能读到前台窗口内的其它文本（如地址栏、文档标题），会随计划请求发送给用户选择的云端 Provider，使用前应确认当前前台窗口不含敏感内容；Chromium 系应用需要开启可访问性才暴露完整树；`observe` 不读取 `ValuePattern` 文本（仅受控输入的 `type_text` 读回校验按第 10 节读取焦点控件）。
 
@@ -96,20 +98,30 @@
 
 - **显式选择，默认关闭。** `windows-input` 只在 `handrail serve --driver windows-input` 时启用；默认仍是 `sandbox`。非 Windows 或驱动名无效时 CLI 报错并以退出码 2 结束，不静默回退。`/api/v1/system.input_control`、`handrail doctor` 与控制台环境页如实显示是否启用；`uia_observer.enabled` 在 `windows-uia` 与 `windows-input` 下都为 `true`（两者共用只读 UIA 观察）。
 - **动作面收窄。** 该驱动只支持 `click_element`、`type_text`、`press_key`、`scroll`、`wait`；`open_app` 返回 `UNSUPPORTED_ACTION`。没有截图、剪贴板、脚本、坐标点击（坐标只能来自经指纹校验的 UIA 元素边界中心）或 UIA 写入/动作方法（仅 `type_text` 读回校验时调用只读 `ValuePattern.get_Value`）。
-- **每个原子输入事件前复核目标。** 顺序为：检查 `cancel_event`（Stop 优先）→ 读取前台窗口并要求 `hwnd` 与 `pid` 与观察时一致且未最小化（`TARGET_WINDOW_CHANGED` / `TARGET_WINDOW_MINIMIZED`）→ 点击/输入前重新做只读 UIA 观察，以 `(role, name, automation_id)` 指纹接受“同 ID 同指纹”或“唯一指纹匹配”，否则 `ELEMENT_CHANGED` / `ELEMENT_AMBIGUOUS` → 移动指针后回读坐标，偏差 >1px 返回 `CURSOR_TARGET_MISMATCH` 且不点击。未成功观察过就执行返回 `OBSERVATION_REQUIRED`。
+- **每个原子输入事件前复核目标。** 顺序为：检查 `cancel_event`（Stop 优先）→ 读取前台窗口并要求 `hwnd` 与 `pid` 与观察时一致且未最小化（`TARGET_WINDOW_CHANGED` / `TARGET_WINDOW_MINIMIZED`）→ 点击/输入前重新做只读 UIA 观察，按身份接受“同 ID 同身份”或“唯一身份匹配”：双方都有 `runtime_id` 时比较 runtime id（改名仍匹配、同名孪生按 runtime id 区分、runtime id 变化视为重建并拒绝），否则回退 `(role, name, automation_id)` 指纹；零匹配 `ELEMENT_CHANGED`、多匹配 `ELEMENT_AMBIGUOUS` → 移动指针后回读坐标，偏差 >1px 返回 `CURSOR_TARGET_MISMATCH` 且不点击。未成功观察过就执行返回 `OBSERVATION_REQUIRED`。
 - **可用性复核（v0.3.0-alpha.2）。** 重新观察得到的控件若 `offscreen=true` → `ELEMENT_OFFSCREEN`，`enabled=false` → `ELEMENT_DISABLED`（不点击、不发送任何输入）；动作前重新观察超时 → `OBSERVATION_TIMEOUT`（零输入、任务失败）。
+- **身份解析（v0.3.0-alpha.5）。** `windows_input.identity_matches(expected, candidate)`：双方都有非空 `runtime_id` 时只比较 runtime id（不同即视为控件被重建，即使 `(role, name, automation_id)` 相同也拒绝）；任一方缺失时回退到 `(role, name, automation_id)` 指纹。`runtime_id` 来自只读 `GetRuntimeId`，随观测进入模型上下文，但不参与安全判定；安全仍依赖前台窗口复核、身份匹配、指针回读、可用性与密码字段拒绝以及服务端策略。
 - **返回契约（v0.3.0-alpha.3）。** `windows_input_driver.ACTION_RESULT_CONTRACT` 为每个对外动作声明其可能返回的稳定错误码集合（成功为 `executed=True` / `error_code=None`（`verified` 通常为 `False`，仅 `type_text` 读回校验通过时为 `True`）；失败为 `executed=False` + 非空摘要 + 契约内错误码）；`open_app`、未知动作与非 Windows 宿主用 `CROSS_ACTION_REJECTIONS`（`UNSUPPORTED_ACTION` / `UNSUPPORTED_PLATFORM`）。`OBSERVATION_TIMEOUT` 只属于会重新观察的 `click_element` / `type_text`，`press_key` / `scroll` / `wait` 不重新观察也不会返回它。`/api/v1/system.input_control.result_contract` 仅在驱动为 `windows-input` 时输出该契约。
 - **文本读回校验（v0.3.0-alpha.4）。** 只有 `type_text` 在发送前（聚焦点击并 `_settle` 后）与发送后各读一次**当前焦点控件**的只读 `ValuePattern` 文本（`GetCurrentPattern(10002)` → `get_CurrentValue`，vtable 槽位已对照类型库核对）：焦点控件的 `(role, name, automation_id)` 必须与目标元素一致，`is_password=false`（密码字段即使指纹匹配也返回 `None`，不获取 ValuePattern），文本 ≤4000 字符，读取受 3 秒超时约束；任何失败、超时或无 ValuePattern 都只意味着“不可读回”。`before + text == after` → `verified=True`；不相等 → `verified=False`（摘要写明“读回与预期不一致”）；不可读回 → `verified=False`（摘要写明“未能通过 ValuePattern 读回控件文本…未做状态验证”）。读回的文本只在内存中参与比较，**不写入摘要、事件、任务记录或异常消息**；判定采用“末尾追加”的严格相等，只会少验证不会假验证。能力声明为 `verification="value_pattern"`：所有已完成步骤都 `verified` 时任务才记为 `verified`，混合计划（如 `type_text` + `press_key`）仍为 `unverified`。
 - **密码字段与可编辑性。** `type_text` 的目标若在新鲜快照里 `is_password=true` → `PASSWORD_FIELD_BLOCKED`（不点击、不发送，审批也不能绕过）；角色不是 `edit` / `document` → `ELEMENT_NOT_EDITABLE`；孤立代理项在点击前 `INVALID_TEXT`。输入前用一次经上述校验的点击聚焦该控件。
-- **停止与部分送达。** 逐 UTF-16 单元发送，每个单元前检查取消事件；默认 `type_delay=4ms`。中途停止/切换窗口/`SendInput` 拒绝时返回 `executed=False` 与稳定错误码，并在摘要写明已发送 `k/N` 个单元。本机实测 6 次取消延迟 2.0–3.9 ms。**没有全局热键**：Stop 只能从本地控制台/回环 API 发出，或结束服务进程；全局快捷键需要单独设计评审。
+- **停止与部分送达。** 逐 UTF-16 单元发送，每个单元前检查取消事件；默认 `type_delay=4ms`。中途停止/切换窗口/`SendInput` 拒绝时返回 `executed=False` 与稳定错误码，并在摘要写明已发送 `k/N` 个单元。本机实测 6 次取消延迟 2.0–3.9 ms。**全局紧急停止热键（v0.3.0-alpha.6）。** Stop 仍可来自本地控制台/回环 API；另由 ADR 0009 的 `RegisterHotKey` 监听提供 Windows 全局紧急停止热键（默认 `Ctrl+Alt+Shift+Escape`），按下立即停止所有活跃任务（只停不启）——见第 11 节。
 - **权限与 UIPI。** 只需当前用户权限，不请求管理员；`SendInput` 无法向更高完整性级别窗口注入，事件数不足时 `INPUT_REJECTED`。仅支持主屏坐标（多屏/负中心坐标 `ELEMENT_OFFSCREEN`）。
-- **残余风险。** 目标应用挂起时动作前的 UIA 重新观察有 3 秒超时（`OBSERVATION_TIMEOUT`，零输入），被放弃的守护线程可能仍在后台阻塞至目标响应；只有 `type_text` 在 ValuePattern 读回一致时可被验证，`click_element` / `press_key` / `scroll` / `wait` 仍无输入后状态验证（混合计划的任务保持 `unverified`）；读回只验证文本“末尾追加”相等，不验证光标位置、格式化或应用语义；点击目标可能被同位置的其他窗口/浮层遮挡（依赖前台窗口与 UIA 边界，无截图确认）；键入文本会进入本地 SQLite 任务记录；混合 DPI/多屏、输入法合成、拖拽/剪贴板未覆盖；没有全局紧急停止快捷键。
+- **残余风险。** 目标应用挂起时动作前的 UIA 重新观察有 3 秒超时（`OBSERVATION_TIMEOUT`，零输入），被放弃的守护线程可能仍在后台阻塞至目标响应；只有 `type_text` 在 ValuePattern 读回一致时可被验证，`click_element` / `press_key` / `scroll` / `wait` 仍无输入后状态验证（混合计划的任务保持 `unverified`）；读回只验证文本“末尾追加”相等，不验证光标位置、格式化或应用语义；点击目标可能被同位置的其他窗口/浮层遮挡（依赖前台窗口与 UIA 边界，无截图确认）；键入文本会进入本地 SQLite 任务记录；混合 DPI/多屏、输入法合成、拖拽/剪贴板未覆盖；全局紧急停止热键仅 Windows，锁屏/UAC 安全桌面/其它会话收不到。
+
+### 11. 全局紧急停止热键（Windows，默认开启，只停不启）
+
+- **单一职责、deny-only。** 热键回调只有 `plane.emergency_stop()`：停止所有非终态任务（`queued` / `planning` / `running` / `waiting_approval` / `paused`），不能启动、继续、批准、修改目标或输入任何内容；误触或恶意触发的天花板是“把任务停掉”。见 [ADR 0009](adr/0009-emergency-stop-hotkey.md)。
+- **不监听按键、不要管理员。** 标准库 `ctypes` 调 `user32.RegisterHotKey(NULL, id, mods | MOD_NOREPEAT, vk)`，注册在名为 `handrail-hotkey` 的守护线程的消息队列上；不安装 `WH_KEYBOARD_LL` 等全局钩子、不创建窗口、不保存按键历史；系统只在完整组合键按下时投递 `WM_HOTKEY`。`MOD_NOREPEAT` 抑制长按连发。`stop()` 用 `PostThreadMessageW(WM_QUIT)` 退出并在 `finally` 中 `UnregisterHotKey`。
+- **默认键与配置。** 默认 `Ctrl+Alt+Shift+Escape`（至少一个 `ctrl`/`alt`/`shift` + 恰好一个按键：A–Z、0–9、F1–F11、Escape、Space）；`--stop-hotkey <SPEC>` 修改，`--stop-hotkey off` 关闭；非法规格在启动前以退出码 2 报错。组合键被其它程序占用（Win32 1409）或注册失败时 `error_code` 为 `HOTKEY_ALREADY_REGISTERED` / `HOTKEY_REGISTRATION_FAILED`，启动打印警告后继续（控制台 Stop 仍可用），**不会**自动改注册其它组合键。
+- **触发语义与并发。** `emergency_stop()` 在控制面锁内先把每个非终态任务会话 `stop_event.set()`（先于落库，`windows-input` 在下一个原子输入事件前看到停止），再写 `stopped` / `verification=unverified` / `pending_approval=null`、`waiting_approval` 与 `approved_once` 步骤退回 `pending`，并写 `task.stopped`（`payload.by="emergency_hotkey"`）。与审批并发时由同一把锁串行化：要么先批准随后被停掉，要么先停掉后提交得到 `NO_PENDING_APPROVAL`。没有活跃任务时是安全空操作，也不是闩锁。
+- **触发路径与暴露面。** 热键 → 监听线程 → `ControlPlane.emergency_stop`，完全在本进程内，不经过 HTTP/浏览器，不新增任何网络入口。`/api/v1/system.emergency_stop` 只读报告 `supported` / `enabled` / `hotkey` / `hotkey_label` / `default_hotkey` / `trigger_count` / `last_triggered_at` / `last_emergency_stop_at` / `emergency_stop_count` / `error_code` / `error_message`（内存计数，不记录按键内容）；`handrail doctor` 用 `probe_hotkey()`（注册后立即注销）报告默认键当前是否可用；控制台环境页展示状态。
+- **残余风险。** 任何能向当前交互式桌面会话注入键盘输入的本地进程都可以触发它（结果仅为停止任务，属 fail-safe；本机单用户假设与回环 API 相同）；锁屏、UAC 安全桌面或其它登录会话收不到热键（系统限制）；`handrail serve` 未运行时没有热键（也没有任务在跑）；默认组合键会抢占其它程序想要的同一组合键；macOS / Linux 未实现（`start()` 返回 `False` + `UNSUPPORTED_PLATFORM`）。
 
 ## 明确未覆盖 / 残余风险
 
-1. **完整感知与跨平台输入不存在**：没有截图、OCR、剪贴板、macOS AX、Linux AT-SPI；Windows 的受控输入只是默认关闭的 preview（仅单个前台窗口、5 类白名单动作、仅 `type_text` 有 ValuePattern 文本读回校验、无全局热键），多屏、混合 DPI、输入法、UAC 提权窗口与 Wayland 等仍未实现或未实测。
+1. **完整感知与跨平台输入不存在**：没有截图、OCR、剪贴板、macOS AX、Linux AT-SPI；Windows 的受控输入只是默认关闭的 preview（仅单个前台窗口、5 类白名单动作、仅 `type_text` 有 ValuePattern 文本读回校验；全局紧急停止热键仅 Windows，见第 11 节），多屏、混合 DPI、输入法、UAC 提权窗口与 Wayland 等仍未实现或未实测。
 2. **规则启发式**：硬性禁止/审批规则基于中英文关键词与目标元数据，可能漏判改写/其他语言/仅通过视觉坐标表达的高风险意图，也可能误拦无害按钮；真实驱动前需扩充语义与结构化风险信号并做红队测试。
-3. **审批人即本机用户**：回环 API 没有身份认证和权限分级；本机恶意进程可调用 API。多用户、远程或企业场景需要认证、授权与配对机制（尚未实现）。
+3. **审批权限**：回环 API 仍依赖本机单用户假设。可选的[手机网关](MOBILE.md)只允许显式授权的设备审批本设备发起的独立沙盒任务，不能批准本机任务。审批恢复时再次检查有效期。共享驱动被其他任务操作后，旧审批无法继续执行。
 4. **系统凭据库覆盖有限**：仅 Windows 凭据管理器已实现并实测；macOS Keychain 与 Linux Secret Service 未实现，这些平台重启后仍丢失 Key。Windows 持久化依赖当前 Windows 用户会话/系统凭据库保护，任何能以该用户身份运行代码的进程或恶意软件都可能读取条目；没有主密码、硬件密钥、企业 GPO/漫游策略或跨设备同步支持。
 5. **Provider 实网未验证**：真实模型输出质量、指令遵循、数据留存与跨境传输政策由所选服务商决定；本项目只验证了本地模拟服务下的请求构造、响应解析、错误处理与不泄露凭据。
 6. **本地模型与自建服务**：`openai-compatible` 可指向任意 HTTPS 地址（或回环 HTTP），这属于用户显式配置的出站连接；项目未实现企业代理、证书固定或内网地址过滤。
@@ -136,4 +148,7 @@
 
 - `tests/test_windows_input.py`（v0.3.0-alpha.4 增补）：`value_readback_verdict` 纯函数（`match` / `mismatch` / `unavailable`）；`type_text` 读回一致 → `verified=True`、已有内容追加匹配、不一致保持 `unverified` 且摘要不含读回文本、读回不可用与读回异常不崩溃也不验证且不泄露异常文本、密码字段 `PASSWORD_FIELD_BLOCKED` 且零读回、中途停止不读回、`click_element`/`press_key`/`scroll`/`wait` 从不读回；`ControlPlane` 下全步骤 `verified` → 任务 `verified`、混合计划与 `mismatch` 仍为 `unverified`；真实窗口（`OPENHANDRAIL_TEST_INPUT=1`）换行丢弃 → `mismatch`、聚焦密码框后读回为 `None`。
 - `tests/test_windows_uia.py`（v0.3.0-alpha.4 增补）：`is_expected_readback_target` 仅接受指纹匹配且非密码的控件，密码字段即使指纹匹配也拒绝，无名 EDIT 按 role + automation_id 匹配。
+- `tests/test_windows_input.py`（v0.3.0-alpha.5 增补）：`identity_matches`（双方有 `runtime_id` 时优先、单边缺失回退指纹）；`locate_element` 下控件改名后按 runtime id 定位、同名孪生按 runtime id 区分、runtime id 变化以 `ELEMENT_CHANGED` 拒绝；真实窗口两次观察的 edit/button/password `runtime_id` 非空、稳定且互不相同，按钮改名为“已改名”后仍按 runtime id 点击成功。
+- `tests/test_windows_uia.py`（v0.3.0-alpha.5 增补）：`sanitize_element` 的 `runtime_id` 默认空、透传与 64 字符上限。
+- `tests/test_hotkey.py`（v0.3.0-alpha.6 新增，28 项）：热键解析规范化、win32 常量映射与 15 个非法输入（`INVALID_HOTKEY`）；`EmergencyHotkey` 的 trigger 记录、回调异常隔离且不泄露异常文本、未启动 `stop()` 安全、构造校验；非 Windows 降级（`UNSUPPORTED_PLATFORM`）；`ControlPlane.emergency_stop` 集成（运行中、排队、等待审批（审批失效且零发送）、暂停任务；无活跃任务空操作且不是闩锁；`system_info.emergency_stop` 默认字段与挂载控制器状态、`shutdown()` 调用控制器 `stop()`；`trigger()` → `emergency_stop`）；CLI `--stop-hotkey` 默认/`off`/非法规格提前返回 2 与 `doctor` 字段；默认跳过的真实 Windows 集成（`OPENHANDRAIL_TEST_HOTKEY=1`：重复注册 1409 与释放后重注册、`SendInput` 模拟组合键触发回调一次、`probe_hotkey` 可用/被占用/释放后恢复、阻塞任务被真实热键停止为 `stopped` + `by=emergency_hotkey` 且延迟 < 500 ms）。
 发现安全问题请阅读 [../SECURITY.md](../SECURITY.md) 并通过私密渠道报告。
