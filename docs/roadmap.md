@@ -15,7 +15,7 @@
 | 桌面客户端：对话、状态、设置、日志 | 部分完成 | 已有本地 Web 控制台（任务、审批、历史、模型设置、环境边界）；没有 Tauri/桌面安装包 |
 | 统一平台驱动接口（截图、窗口、鼠标、键盘、滚动、剪贴板） | 部分完成 | 已有 `DesktopDriver` 抽象、确定性沙盒、Windows 只读探针（屏幕尺寸/前台窗口元数据）、Windows UIA 只读观察（`windows-uia`，`actions=()`）与 **Windows 受控输入预览**（`windows-input`：SendInput 点击/输入/按键/滚动/等待，默认关闭、需显式启用，另可逐个授权启动系统应用，拒绝禁用/离屏控件）；另有独立前台截图助手，无剪贴板与 macOS/Linux 输入 |
 | 屏幕感知（截图 + 活动窗口/应用；Accessibility Tree） | 部分完成 | 沙盒元素树、Windows 只读窗口元数据，以及 **Windows UI Automation 只读观察预览**（前台窗口控件树：角色/名称/AutomationId/边界/密码脱敏，深度与数量上限，含 `enabled`/`offscreen` 与 3 秒观察超时，仅 `--driver windows-uia` 显式启用）；可选 Windows 前台截图、矩形遮罩、本地 OCR 和模型文字上下文，尚无视觉坐标定位、macOS AX、Linux AT-SPI |
-| Agent 循环（观察→规划→动作→状态复核，多步） | 沙盒已实现，Windows 部分完成 | 每步后重新观察，应用切换后重新规划剩余步骤，总计最多 8 步。仅已验证前缀的部分瞬时失败可手动恢复一次。Windows 支持受限启动、文本读回与等待计时，点击、按键和滚动保持 `unverified` |
+| Agent 循环（观察→规划→动作→状态复核，多步） | 沙盒已实现，Windows 部分完成 | 每步后重新观察，应用切换后重新规划剩余步骤，单段 ≤8 步、总预算 32 步分段续跑。已验证前缀的瞬时失败/重启可手动恢复（最多 3 次，ADR 0014）。Windows 支持受限启动、文本读回与等待计时，点击、按键和滚动保持 `unverified` |
 | 模型 Provider（OpenAI、Anthropic、Gemini、DeepSeek、OpenAI-compatible） | 部分完成 | 5 类适配器 + 演示 Provider；当前仅文本结构化规划，图像/流式能力均未实现；商业 Provider 只用本地模拟服务测试，真实连通性待自备凭据验证 |
 | 模型设置（Base URL、Key 安全保存、模型、连接测试、能力检测） | 部分完成 | Base URL/模型/连接测试/能力声明/清除密钥已有；**Windows 上已支持显式勾选“记住密钥”保存到 Windows 凭据管理器，并在重启后恢复模型/Base URL 与密钥**；macOS/Linux 仍仅进程内存，尚未实现；能力检测是静态声明 + 连通性测试，不是自动模型探针 |
 | 语音输入基础版 | 预览 | `--dictation` 显式开启本地中文听写入口，需要浏览器支持、语言包和麦克风授权。未实测录音与转写质量 |

@@ -19,10 +19,13 @@ from typing import Any
 
 from . import __version__
 from . import checkpoints
+from . import workflow_templates
 from .workflows import parse_workflow, plan_windows
 from .domain import (
     MAX_GOAL_LENGTH,
     MAX_PLAN_STEPS,
+    MAX_RECOVERIES,
+    MAX_TASK_STEPS,
     TERMINAL_STATUSES,
     Action,
     ActionType,
@@ -30,6 +33,8 @@ from .domain import (
     AppError,
     ExecutionMode,
     Observation,
+    Plan,
+    PlanStep,
     PolicyAction,
     StepState,
     TaskStatus,
@@ -236,9 +241,47 @@ class ControlPlane:
             raise CredentialVaultError("系统凭据库操作失败；Provider 配置未修改。") from exc
 
     def _recover_interrupted_tasks(self) -> None:
+        """Restart: fail interrupted tasks; offer checkpoint recovery once.
+
+        Only the most recent task whose checkpoint prefix is fully verified
+        (shared driver, act mode, no consumed approval, recoveries left)
+        keeps a recovery offer. Any pending approval is discarded, never
+        revived; recovery re-observes and fails closed on frame drift.
+        """
         now = isoformat()
         with self._lock:
-            for task in self.repo.unfinished_tasks(include_recovery=True):
+            tasks = self.repo.unfinished_tasks(include_recovery=True)
+            candidate = None
+            for task in sorted(tasks, key=lambda t: t.get("updated_at", ""), reverse=True):
+                cp = task.get("checkpoint") or {}
+                if (
+                    task.get("mode") == ExecutionMode.ACT.value
+                    and not task.get("remote_desktop")
+                    and task.get("driver_id") == self.driver.capabilities().id
+                    and cp.get("verified")
+                    and cp.get("next_step") == task.get("current_step", 0) > 0
+                    and int(task.get("recovery_count", 0)) < MAX_RECOVERIES
+                    and not any(step.get("approval") for step in task.get("plan", []))
+                ):
+                    candidate = task["id"]
+                    break
+            for task in tasks:
+                if task["id"] == candidate:
+                    task["status"] = TaskStatus.FAILED.value
+                    task["verification"] = VerificationStatus.UNVERIFIED.value
+                    task["pending_approval"] = None
+                    task["can_recover"] = True
+                    task["error_code"] = "INTERRUPTED_BY_RESTART"
+                    task["error_message"] = "服务重启导致任务中断；可从已验证检查点手动恢复，未执行动作不会自动重放，待审批已作废。"
+                    task["result_summary"] = "任务因服务重启中断，可从检查点恢复。"
+                    task["version"] = int(task.get("version", 0)) + 1
+                    task["updated_at"] = now
+                    self.repo.save_task(task)
+                    self.repo.append_event(task["id"], "checkpoint.recovery_offered",
+                                           {"reason": "restart", "next_step": task["current_step"]})
+                    self._recovery_id = task["id"]
+                    self._last_shared_task = task["id"]
+                    continue
                 if task.get("can_recover"):
                     task["can_recover"] = False
                     self._persist_locked(task)
@@ -502,6 +545,8 @@ class ControlPlane:
             "limits": {
                 "max_goal_length": MAX_GOAL_LENGTH,
                 "max_plan_steps": MAX_PLAN_STEPS,
+                "max_task_steps": MAX_TASK_STEPS,
+                "max_recoveries": MAX_RECOVERIES,
                 "max_active_tasks": MAX_ACTIVE_TASKS,
                 "approval_ttl_seconds": int(self.approval_ttl_seconds),
             },
@@ -567,7 +612,8 @@ class ControlPlane:
             return {"cleared": count}
 
     def create_task(self, *, goal: str, mode: str = "act", provider_id: str = "demo",
-                    private_sandbox: bool = False, remote_desktop: bool = False) -> dict[str, Any]:
+                    private_sandbox: bool = False, remote_desktop: bool = False,
+                    _workflow: dict[str, Any] | None = None) -> dict[str, Any]:
         if private_sandbox and provider_id != "demo":
             raise AppError("INVALID_DRIVER", "独立沙盒仅供演示任务使用。", status=422)
         if not isinstance(goal, str):
@@ -623,6 +669,7 @@ class ControlPlane:
                 "total_steps": 0,
                 "plan": [],
                 "pending_approval": None,
+                "workflow": _workflow,
                 "error_code": None,
                 "error_message": None,
                 "result_summary": "",
@@ -699,7 +746,7 @@ class ControlPlane:
             self._check_version(task, expected_version)
             cp = task.get("checkpoint")
             if (self._recovery_id != task_id or not task.get("can_recover")
-                    or task["status"] != TaskStatus.FAILED or task["recovery_count"]
+                    or task["status"] != TaskStatus.FAILED or task["recovery_count"] >= MAX_RECOVERIES
                     or not cp or not cp["verified"] or cp["next_step"] != task["current_step"]
                     or task["pending_approval"] or task["mode"] != ExecutionMode.ACT):
                 raise AppError("TASK_NOT_RECOVERABLE", "该任务没有可恢复的检查点。", status=409)
@@ -710,7 +757,7 @@ class ControlPlane:
             if len(self.repo.unfinished_tasks()) >= MAX_ACTIVE_TASKS:
                 raise AppError("RATE_LIMITED", "活跃任务已达上限。", status=429)
             self._recovery_id = None
-            task.update(status=TaskStatus.QUEUED.value, recovery_count=1, can_recover=False,
+            task.update(status=TaskStatus.QUEUED.value, recovery_count=int(task["recovery_count"]) + 1, can_recover=False,
                         error_code=None, error_message=None, result_summary="", pending_approval=None)
             task["plan"] = task["plan"][:task["current_step"]]
             task["total_steps"] = task["current_step"]
@@ -718,6 +765,71 @@ class ControlPlane:
             self.repo.append_event(task_id, "checkpoint.recovery_requested", {"next_step": task["current_step"]})
             self._start_worker_locked(task_id, resume=False)
             return task
+
+    # ------------------------------------------------- checkpoints & workflows
+    def list_checkpoints(self) -> list[dict[str, Any]]:
+        """Checkpoint summaries for tasks that have one (read-only view)."""
+        with self._lock:
+            out = []
+            for task in self.repo.list_tasks(limit=200):
+                cp = task.get("checkpoint")
+                if cp:
+                    out.append({
+                        "task_id": task["id"], "status": task["status"],
+                        "goal_preview": task["goal"][:80],
+                        "can_recover": bool(task.get("can_recover")),
+                        "recovery_count": int(task.get("recovery_count", 0)),
+                        "checkpoint": {k: cp.get(k) for k in (
+                            "next_step", "segment_index", "completed_steps",
+                            "verified_steps", "remaining_step_budget", "verified",
+                            "app", "observed_at")},
+                    })
+            return out
+
+    def compile_workflow(self, task_id: str, name: str) -> dict[str, Any]:
+        with self._lock:
+            task = self._require_task_locked(task_id)
+            template = workflow_templates.compile_template(task, name)
+            self.repo.save_workflow_template(template)
+            self.repo.append_event(task_id, "workflow.compiled",
+                                   {"template_id": template["id"], "name": template["name"],
+                                    "steps": len(template["steps"])})
+            return template
+
+    def list_workflows(self) -> list[dict[str, Any]]:
+        return self.repo.list_workflow_templates()
+
+    def delete_workflow(self, template_id: str) -> dict[str, Any]:
+        if not self.repo.delete_workflow_template(template_id):
+            raise AppError("WORKFLOW_NOT_FOUND", "工作流模板不存在。", status=404)
+        return {"deleted": template_id}
+
+    def replay_workflow(self, template_id: str, params: dict[str, Any] | None = None,
+                        mode: str = "act") -> dict[str, Any]:
+        """Replay through the same pipeline: policy re-graded, approvals fresh."""
+        template = self.repo.get_workflow_template(template_id)
+        if template is None:
+            raise AppError("WORKFLOW_NOT_FOUND", "工作流模板不存在。", status=404)
+        steps = workflow_templates.render_steps(template, params)
+        return self.create_task(
+            goal=f"工作流回放：{template['name']}",
+            mode=mode,
+            provider_id="demo",
+            _workflow={"template_id": template["id"], "name": template["name"], "steps": steps},
+        )
+
+    @staticmethod
+    def _workflow_segment(task: dict[str, Any], offset: int) -> Plan:
+        steps = task["workflow"]["steps"]
+        chunk = steps[offset:offset + MAX_PLAN_STEPS]
+        return Plan(
+            summary=f"工作流「{task['workflow']['name']}」第 {offset // MAX_PLAN_STEPS + 1} 段（回放仍逐次审批）。",
+            steps=tuple(
+                PlanStep(item["title"], Action.from_dict(item["action"]).normalized())
+                for item in chunk
+            ),
+            replan=offset + len(chunk) < len(steps),
+        )
 
     def stop_task(self, task_id: str, expected_version: int | None = None) -> dict[str, Any]:
         with self._lock:
@@ -1193,7 +1305,12 @@ class ControlPlane:
         self._checkpoint(task_id, session)
         try:
             context = checkpoints.with_progress(observation, completed)
-            plan = plan_windows(goal, context) if task.get("remote_desktop") else provider.plan(goal, context)
+            if task.get("workflow"):
+                plan = self._workflow_segment(task, offset)
+            elif task.get("remote_desktop"):
+                plan = plan_windows(goal, context)
+            else:
+                plan = provider.plan(goal, context)
         except AppError as exc:
             if offset and exc.code in {"PROVIDER_TIMEOUT", "PROVIDER_RATE_LIMITED", "PROVIDER_UNAVAILABLE",
                                       "PROVIDER_UNREACHABLE"}:
@@ -1362,8 +1479,8 @@ class ControlPlane:
         cp = task.get("checkpoint")
         if (task["status"] not in TERMINAL_STATUSES and not session.stop_event.is_set()
                 and not task.get("remote_desktop") and session.driver is self.driver
-                and not task["recovery_count"] and cp and cp["verified"]
-                and cp["next_step"] == task["current_step"] < MAX_PLAN_STEPS
+                and task["recovery_count"] < MAX_RECOVERIES and cp and cp["verified"]
+                and cp["next_step"] == task["current_step"] < MAX_TASK_STEPS
                 and not any(step.get("approval") for step in task["plan"])):
             task["can_recover"] = True
             self._recovery_id = task["id"]
@@ -1582,7 +1699,7 @@ class ControlPlane:
                 if replan and not task["checkpoint"]["verified"]:
                     self._fail_task_locked(task, "REPLAN_UNVERIFIED", "已执行步骤尚未验证，拒绝自动重规划。")
                     return
-                if replan and task["current_step"] >= MAX_PLAN_STEPS:
+                if replan and task["current_step"] >= MAX_TASK_STEPS:
                     self._fail_task_locked(task, "STEP_BUDGET_EXCEEDED", "任务已达到总步数上限。")
                     return
 

@@ -16,7 +16,9 @@ from enum import StrEnum
 from typing import Any, Mapping
 from uuid import uuid4
 
-MAX_PLAN_STEPS = 8
+MAX_PLAN_STEPS = 8  # 单段计划上限
+MAX_TASK_STEPS = 32  # 长任务总预算：分段规划续跑，段间落检查点
+MAX_RECOVERIES = 3
 MAX_GOAL_LENGTH = 2000
 MAX_TEXT_LENGTH = 2000
 

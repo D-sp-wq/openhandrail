@@ -61,7 +61,7 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(metrics["silent_error_rate"], 0.0)
         self.assertEqual(metrics["silent_error_steps"], 0)
         # 审批负担：2 次批准 / 7 个成功任务；另有 1 次拒绝。
-        self.assertEqual(metrics["approvals_per_successful_task"], round(2 / 7, 2))
+        self.assertEqual(metrics["approvals_per_successful_task"], round(2 / 8, 2))
         self.assertEqual(metrics["approvals_rejected"], 1)
         # 拦截精确性：无误拦。
         self.assertEqual(metrics["block_precision"], 1.0)

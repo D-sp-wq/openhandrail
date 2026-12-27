@@ -104,7 +104,7 @@ class PlanningTests(PlaneTests):
         self.assertEqual(done["current_step"], 3)
         second = self.provider.frames[1]
         self.assertEqual(second.app, "notes")
-        self.assertEqual(second.state["progress"]["remaining_steps"], 7)
+        self.assertEqual(second.state["progress"]["remaining_steps"], 31)
         self.assertEqual(second.state["progress"]["completed"][0]["action"], OPEN)
         self.assertEqual(self.plane.driver.snapshot()["note"]["saved"], "复盘")
 
@@ -116,7 +116,6 @@ class PlanningTests(PlaneTests):
 
     def test_no_unbounded_or_duplicate_or_empty_replans(self):
         for plan, code in [(segment(dict(OPEN, label="改名")), "REPLAN_REPLAY"),
-                           (segment(*([WAIT] * 8)), "STEP_BUDGET_EXCEEDED"),
                            (segment(), "REPLAN_EMPTY")]:
             self.start(segment(OPEN, more=True), plan)
             self.assertFalse(self.failed(code)["can_recover"])
@@ -131,10 +130,10 @@ class PlanningTests(PlaneTests):
         self.assertEqual(self.plane.driver.snapshot()["executed_count"], 2)
 
     def test_total_budget_halts_without_one_more_call(self):
-        self.start(*[segment(WAIT, more=True) for _ in range(8)])
+        self.start(*[segment(WAIT, more=True) for _ in range(32)])
         self.failed("STEP_BUDGET_EXCEEDED")
-        self.assertEqual(len(self.provider.frames), 8)
-        self.assertEqual(self.plane.driver.snapshot()["executed_count"], 8)
+        self.assertEqual(len(self.provider.frames), 32)
+        self.assertEqual(self.plane.driver.snapshot()["executed_count"], 32)
 
     def transient(self, *rest):
         self.start(segment(OPEN, more=True), ProviderError("PROVIDER_TIMEOUT", "暂时超时"), *rest)
@@ -181,9 +180,10 @@ class PlanningTests(PlaneTests):
         self.assertEqual(len(self.provider.frames), 2)
         task = self.transient(ProviderError("PROVIDER_TIMEOUT", "再次超时"))
         self.plane.recover_task(self.tid, task["version"])
-        self.assertFalse(self.failed("PROVIDER_TIMEOUT")["can_recover"])
+        # 长任务允许多次恢复（上限 MAX_RECOVERIES），第二次瞬时失败仍可恢复
+        self.assertTrue(self.failed("PROVIDER_TIMEOUT")["can_recover"])
 
-    def test_stop_hotkey_and_restart_each_disable_recovery(self):
+    def test_stop_disables_recovery_and_restart_offers_checkpoint_recovery(self):
         for stop in (lambda: self.plane.stop_task(self.tid), self.plane.emergency_stop):
             self.transient()
             stop()
@@ -195,9 +195,13 @@ class PlanningTests(PlaneTests):
         restarted = ControlPlane(self.plane.repo)
         self.addCleanup(restarted.shutdown)
         latest = restarted.get_task(self.tid)
-        self.assertFalse(latest["can_recover"])
-        with self.assertRaises(AppError):
-            restarted.recover_task(self.tid, latest["version"])
+        # 重启后保留已验证检查点的恢复资格，待审批作废；但新驱动状态与
+        # 检查点指纹不一致时恢复必须 fail-closed，不重放任何步。
+        self.assertTrue(latest["can_recover"])
+        self.assertIsNone(latest["pending_approval"])
+        restarted.recover_task(self.tid, latest["version"])
+        recovered = wait_for(restarted, self.tid, {"failed"})
+        self.assertEqual(recovered["error_code"], "CHECKPOINT_CHANGED")
         self.assertEqual(restarted.driver.snapshot()["executed_count"], 0)
 
     def test_emergency_stop_wins_during_replanning(self):

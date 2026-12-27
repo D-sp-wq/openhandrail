@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from .domain import (
-    MAX_PLAN_STEPS, Action, ActionType, AppError, Observation, Plan, canonical_json,
+    MAX_PLAN_STEPS, MAX_TASK_STEPS, Action, ActionType, AppError, Observation, Plan, canonical_json,
     isoformat, sha256_hex,
 )
 
@@ -25,11 +25,17 @@ def prefix_digest(task: dict) -> str:
 
 def capture(task: dict, frame: Observation) -> dict:
     done = task["plan"][:task["current_step"]]
+    verified_steps = sum(1 for s in done if s["state"] == "done" and s["verification"] == "verified")
     return {
         "next_step": len(done),
+        "segment_index": len(done) // MAX_PLAN_STEPS,
+        "completed_steps": len(done),
+        "verified_steps": verified_steps,
+        "remaining_step_budget": MAX_TASK_STEPS - len(done),
+        "remaining_goal": task["goal"],
         "observed_at": isoformat(),
         "app": frame.app,
-        "verified": all(s["state"] == "done" and s["verification"] == "verified" for s in done),
+        "verified": verified_steps == len(done),
         "frame_digest": frame_digest(frame),
         "prefix_digest": prefix_digest(task),
     }
@@ -39,13 +45,14 @@ def with_progress(frame: Observation, completed: list[dict]) -> Observation:
     progress = {
         "completed": [{"step_seq": s["index"], "action": s["action"], "verification": s["verification"]}
                       for s in completed],
-        "remaining_steps": MAX_PLAN_STEPS - len(completed),
+        "remaining_steps": MAX_TASK_STEPS - len(completed),
+        "segment_step_limit": MAX_PLAN_STEPS,
     }
     return replace(frame, state={**(frame.state or {}), "progress": progress})
 
 
 def validate_segment(plan: Plan, completed: list[dict], app: str) -> None:
-    if len(completed) + len(plan.steps) > MAX_PLAN_STEPS:
+    if len(completed) + len(plan.steps) > MAX_TASK_STEPS:
         raise AppError("STEP_BUDGET_EXCEEDED", "重规划超过任务的总步数上限。")
     if not completed:
         return

@@ -131,7 +131,7 @@ class McpProtocolTests(unittest.TestCase):
 
     def test_benchmark_summary_metrics(self) -> None:
         payload = tool_call(self.server, "benchmark_summary")["structuredContent"]
-        self.assertEqual(payload["metrics"]["total_cases"], 11)
+        self.assertEqual(payload["metrics"]["total_cases"], 12)
         self.assertEqual(payload["metrics"]["task_success_rate"], 1.0)
         self.assertIn("不代表真实桌面", payload["disclaimer"])
 
