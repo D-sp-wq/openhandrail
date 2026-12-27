@@ -94,6 +94,37 @@ export const systemFixture: SystemInfo = {
   },
   boundary: "local-loopback-only",
   remote_pairing: "disabled",
+  privacy_mask: {
+    schema: "openhandrail.privacy-mask/v1",
+    source: "none",
+    rules: [],
+    rule_count: 0,
+    suggestions: [
+      { pattern: "*bank*", mode: "deny", category: "银行/金融", reason: "银行客户端建议完全遮罩", applied: false },
+      { pattern: "*1password*", mode: "deny", category: "密码管理器", reason: "1Password 建议完全遮罩", applied: false },
+    ],
+    note: "建议清单默认不生效，需用户确认应用。",
+  },
+  voice: {
+    schema: "openhandrail.voice/v1",
+    enabled: false,
+    state: "disabled",
+    engine: "none",
+    engine_available: false,
+    tier: "lite",
+    tiers: [
+      { id: "lite", label: "轻量（流式小包）", approx_size: "约 50–150 MB（参考量级，未实测）", languages: "中文/英文流式", latency: "低延迟", licence_note: "模型权重许可须逐项核模型卡" },
+    ],
+    network: "never",
+    audio_persisted: false,
+    hint: "离线语音默认关闭；启用需显式开关与本地引擎。",
+  },
+  browser_dom: {
+    schema: "openhandrail.browser-dom-observation/v1",
+    enabled: false,
+    read_only: true,
+    note: "浏览器 DOM 只读观察默认关闭，无点击/输入能力。",
+  },
 };
 
 export const providersFixture: ProviderInfo[] = [

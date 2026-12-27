@@ -219,7 +219,7 @@ class Companion:
             require(time.monotonic() - d.last_preview >= 3, "RATE_LIMITED", "请稍后重试。", 429)
             d.last_preview = time.monotonic()
         # Capture must not block Stop, approval expiry or a concurrent revoke.
-        frame = self.plane.vision.capture()
+        frame = self.plane.mask_capture_result(self.plane.vision.capture(), surface="companion_preview")
         with self.lock:
             self._expire(int(time.time()))
             require(self.devices.get(d.id) is d and self.online and not self._closed.is_set(),

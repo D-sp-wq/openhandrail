@@ -13,7 +13,43 @@ export interface DriverCapabilities {
   experimental: boolean;
 }
 
+export type MaskMode = "allow" | "mask_all" | "deny";
+
+export interface PrivacyMaskRule { pattern: string; mode: MaskMode; }
+
+export interface PrivacyMaskInfo {
+  schema: string;
+  source: string;
+  rules: PrivacyMaskRule[];
+  rule_count: number;
+  suggestions: Array<PrivacyMaskRule & { category: string; reason: string; applied: boolean }>;
+  note: string;
+}
+
+export interface VoiceInfo {
+  schema: string;
+  enabled: boolean;
+  state: "disabled" | "engine_unavailable" | "ready";
+  engine: string;
+  engine_available: boolean;
+  tier: string;
+  tiers: Array<{ id: string; label: string; approx_size: string; languages: string; latency: string; licence_note: string }>;
+  network: string;
+  audio_persisted: boolean;
+  hint: string;
+}
+
+export interface BrowserDomInfo {
+  schema: string;
+  enabled: boolean;
+  read_only: boolean;
+  note: string;
+}
+
 export interface SystemInfo {
+  privacy_mask?: PrivacyMaskInfo;
+  voice?: VoiceInfo;
+  browser_dom?: BrowserDomInfo;
   vision?: { apps: string[]; mask_count: number; ocr_context: boolean } | null;
   allowed_apps?: string[];
   name: string;

@@ -36,7 +36,7 @@ export interface WindowFrame {
   height: number;
   mask_count: number;
   jpeg: string;
-  status: "ok" | "disabled" | "empty" | "unavailable";
+  status: "ok" | "disabled" | "empty" | "unavailable" | "masked";
   text: string;
 }
 

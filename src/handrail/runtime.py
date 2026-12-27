@@ -63,7 +63,17 @@ from .providers import (
     validate_api_key,
     validate_model_id,
 )
+from .browser_dom import BrowserDomObserver
+from .privacy_mask import (
+    MaskConfig,
+    apply_mask_to_capture,
+    apply_mask_to_observation,
+    parse_mask_rules,
+    rules_to_json,
+    with_suggestions,
+)
 from .safety import PolicyDecision, SafetyPolicy, scan_untrusted_text
+from .voice import VoiceInputService
 from .storage import Repository
 from .vault import CredentialVault, CredentialVaultError, SessionVault
 
@@ -138,8 +148,76 @@ class ControlPlane:
                 "key_source": "none",
                 "configured": provider_id == "demo",
             }
+        self.mask_config = MaskConfig()
+        self.voice = VoiceInputService(enabled=False)
+        self.browser_dom = BrowserDomObserver(enabled=False)
+        self._load_persisted_mask()
         self._load_persisted_providers()
         self._recover_interrupted_tasks()
+
+    # ---------------------------------------------------------- privacy mask
+    def _load_persisted_mask(self) -> None:
+        raw = self.repo.load_privacy_mask()
+        try:
+            rules = parse_mask_rules(raw.get("rules"))
+        except AppError:
+            rules = ()
+        if rules:
+            self.mask_config = MaskConfig(rules=rules, source="console")
+
+    def get_privacy_mask(self) -> dict[str, Any]:
+        with self._lock:
+            return self.mask_config.describe()
+
+    def update_privacy_mask(
+        self, rules: Any = None, *, apply_suggestions: bool = False,
+        source: str = "console", persist: bool = True,
+    ) -> dict[str, Any]:
+        with self._lock:
+            config = MaskConfig(
+                rules=parse_mask_rules(rules) if rules is not None else self.mask_config.rules,
+                source=source,
+            )
+            if apply_suggestions:
+                config = with_suggestions(config)
+            self.mask_config = config
+            if persist:
+                self.repo.save_privacy_mask({"rules": rules_to_json(config.rules)})
+            self.repo.append_audit(
+                "privacy_mask.configured",
+                {"source": source, "rules": rules_to_json(config.rules),
+                 "apply_suggestions": bool(apply_suggestions)},
+            )
+            return config.describe()
+
+    def set_mask_config(self, config: MaskConfig, *, persist: bool = False) -> None:
+        """Install a startup (CLI/config-file) mask config; audited."""
+        with self._lock:
+            self.mask_config = config
+            if persist:
+                self.repo.save_privacy_mask({"rules": rules_to_json(config.rules)})
+            self.repo.append_audit(
+                "privacy_mask.configured",
+                {"source": config.source, "rules": rules_to_json(config.rules),
+                 "apply_suggestions": False},
+            )
+
+    def audit_mask_decision(self, detail: dict[str, Any], *, surface: str,
+                            task_id: str | None = None) -> None:
+        if not self.mask_config.rules:
+            return
+        payload = {**detail, "surface": surface}
+        self.repo.append_audit("privacy_mask.decision", payload)
+        if task_id:
+            try:
+                self.repo.append_event(task_id, "privacy_mask.decision", payload)
+            except AppError:
+                pass
+
+    def mask_capture_result(self, result: dict[str, Any], *, surface: str) -> dict[str, Any]:
+        masked, detail = apply_mask_to_capture(result, self.mask_config)
+        self.audit_mask_decision(detail, surface=surface)
+        return masked
 
     # ------------------------------------------------------------- lifecycle
     def _load_persisted_providers(self) -> None:
@@ -537,6 +615,9 @@ class ControlPlane:
                 if self.driver.capabilities().id == "windows-input"
                 else {},
             },
+            "privacy_mask": self.mask_config.describe(),
+            "voice": self.voice.status(),
+            "browser_dom": self.browser_dom.describe(),
             "emergency_stop": self.emergency_stop_info(),
             "summon_hotkey": self.summon_hotkey_info(),
             "safety": self.policy.describe(),
@@ -1270,10 +1351,15 @@ class ControlPlane:
             if offset and checkpoints.frame_digest(observation) != task["checkpoint"]["frame_digest"]:
                 raise AppError("CHECKPOINT_CHANGED", "窗口、控件或应用状态与检查点不一致，未恢复执行。")
         session.driver.bind_plan(observation)
+        # Privacy mask blanks only the planning copy; driver identity binding
+        # above is untouched and approval/policy semantics do not change.
+        observation, mask_detail = apply_mask_to_observation(observation, self.mask_config)
+        self.audit_mask_decision(mask_detail, surface="observation", task_id=task_id)
         # Only this ephemeral planning copy carries OCR text. Never put it in
         # checkpoints, audit payloads or the normal mobile task response.
         vision = self.vision
         if (vision and vision.context and task["provider_id"] != "demo"
+                and mask_detail["decision"] == "allow"
                 and observation.app.lower() in vision.apps and session.driver is self.driver):
             self._checkpoint(task_id, session)
             result = vision.capture(preview=False, expected=observation.state["window"])
@@ -1299,6 +1385,7 @@ class ControlPlane:
                     "element_count": len(observation.elements),
                     "ocr_characters": len((observation.state or {}).get("ocr_text", "")),
                     "injection_flags": injection_flags,
+                    "mask_decision": mask_detail["decision"],
                 },
             )
 

@@ -16,6 +16,7 @@ from typing import Any
 from .domain import AppError, isoformat
 
 _PROVIDER_SETTINGS_META_KEY = "provider_settings.v1"
+_PRIVACY_MASK_META_KEY = "privacy_mask.v1"
 _PROVIDER_SETTING_FIELDS = ("model", "base_url")
 
 
@@ -61,6 +62,12 @@ class Repository:
                     FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
                 );
                 CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id, seq);
+                CREATE TABLE IF NOT EXISTS audit_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts TEXT NOT NULL,
+                    type TEXT NOT NULL,
+                    payload TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS workflow_templates (
                     id TEXT PRIMARY KEY,
                     created_at TEXT NOT NULL,
@@ -266,9 +273,64 @@ class Repository:
             )
         return cursor.rowcount > 0
 
+    # ------------------------------------------------------ privacy mask / audit
+    def load_privacy_mask(self) -> dict[str, Any]:
+        """Load persisted per-app mask rules (non-secret configuration)."""
+
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM meta WHERE key = ?", (_PRIVACY_MASK_META_KEY,)
+            ).fetchone()
+        if not row:
+            return {}
+        try:
+            raw = json.loads(row["value"])
+        except (TypeError, json.JSONDecodeError):
+            return {}
+        return raw if isinstance(raw, dict) else {}
+
+    def save_privacy_mask(self, config: dict[str, Any]) -> None:
+        serialized = json.dumps(config, ensure_ascii=False, separators=(",", ":"))
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO meta(key, value) VALUES(?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (_PRIVACY_MASK_META_KEY, serialized),
+            )
+
+    def append_audit(self, event_type: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Append a task-independent audit event (mask decisions/config)."""
+
+        timestamp = isoformat()
+        body = payload or {}
+        with self._lock, self._conn:
+            cursor = self._conn.execute(
+                "INSERT INTO audit_events(ts, type, payload) VALUES(?, ?, ?)",
+                (timestamp, event_type,
+                 json.dumps(body, ensure_ascii=False, separators=(",", ":"))),
+            )
+        return {"id": int(cursor.lastrowid), "type": event_type,
+                "timestamp": timestamp, "payload": body}
+
+    def list_audit(self, limit: int = 100) -> list[dict[str, Any]]:
+        bounded = max(1, min(int(limit), 1000))
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, ts, type, payload FROM audit_events ORDER BY id DESC LIMIT ?",
+                (bounded,),
+            ).fetchall()
+        return [
+            {"id": int(row["id"]), "type": row["type"], "timestamp": row["ts"],
+             "payload": json.loads(row["payload"])}
+            for row in reversed(rows)
+        ]
+
     def clear_all(self) -> int:
         with self._lock, self._conn:
             count = int(self._conn.execute("SELECT COUNT(*) AS n FROM tasks").fetchone()["n"])
             self._conn.execute("DELETE FROM events")
+            self._conn.execute("DELETE FROM audit_events")
             self._conn.execute("DELETE FROM tasks")
         return count
