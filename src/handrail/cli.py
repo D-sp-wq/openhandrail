@@ -33,6 +33,7 @@ from .hotkey import (
     probe_hotkey,
     validate_hotkey_pair,
 )
+from .benchmark import format_summary, run_benchmark
 from .runtime import ControlPlane
 from .server import make_server, serve_forever
 from .storage import Repository
@@ -144,6 +145,12 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    benchmark = sub.add_parser(
+        "benchmark", help="运行确定性沙盒任务基准（离线，不代表真实桌面成功率）"
+    )
+    benchmark.add_argument("--json", action="store_true", dest="as_json", help="输出 JSON 报告")
+    benchmark.add_argument("--output", type=Path, default=None, help="把 JSON 报告写入该文件")
+
     doctor = sub.add_parser("doctor", help="输出本地能力与环境自检，不联网、不截屏")
     doctor.add_argument("--json", action="store_true", dest="as_json")
     doctor.add_argument("--data-dir", type=Path, default=None)
@@ -250,6 +257,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
                 summon_hotkey, on_trigger=lambda: open_overlay(bound_port)
             )
             summon_controller.start()
+            plane.attach_summon_hotkey(summon_controller)
         else:
             print(
                 "提示：全局唤起热键当前仅 Windows 可用；"
@@ -295,8 +303,6 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         print("\n正在停止 OpenHandrail…", flush=True)
     finally:
-        if summon_controller is not None:
-            summon_controller.stop()
         if server.companion:
             server.companion.close()
         plane.shutdown()
@@ -465,6 +471,20 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_benchmark(args: argparse.Namespace) -> int:
+    report = run_benchmark()
+    if args.output is not None:
+        args.output.write_text(
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        print(f"基准 JSON 报告已写入 {args.output}", flush=True)
+    if args.as_json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        print(format_summary(report))
+    return 0 if report["metrics"]["passed_cases"] == report["metrics"]["total_cases"] else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -472,6 +492,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_serve(args)
     if args.command == "doctor":
         return _cmd_doctor(args)
+    if args.command == "benchmark":
+        return _cmd_benchmark(args)
     parser.print_help()
     return 0
 

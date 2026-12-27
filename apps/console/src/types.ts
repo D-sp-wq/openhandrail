@@ -56,6 +56,17 @@ export interface SystemInfo {
     error_code: string | null;
     error_message: string | null;
   };
+  summon_hotkey: {
+    supported: boolean;
+    enabled: boolean;
+    hotkey: string | null;
+    hotkey_label: string | null;
+    default_hotkey: string;
+    trigger_count: number;
+    last_triggered_at: string | null;
+    error_code: string | null;
+    error_message: string | null;
+  };
   safety: {
     version: string;
     default_action: string;
