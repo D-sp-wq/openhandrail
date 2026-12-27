@@ -7,6 +7,12 @@ import { BrandMark } from "./components/BrandMark";
 import { Button } from "./components/Button";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { HistorySidebar } from "./components/HistorySidebar";
+import {
+  OnboardingCard,
+  dismissOnboarding,
+  onboardingDismissed,
+  shouldShowOnboarding,
+} from "./components/OnboardingCard";
 import { OverlayView } from "./components/OverlayView";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { TaskComposer } from "./components/TaskComposer";
@@ -41,6 +47,9 @@ export default function App() {
   const [composerError, setComposerError] = useState<string | null>(null);
 
   const [dialog, setDialog] = useState<DialogState | null>(null);
+  const [onboardingClosed, setOnboardingClosed] = useState(() =>
+    onboardingDismissed(window.localStorage),
+  );
   const [clearOpen, setClearOpen] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
@@ -328,6 +337,12 @@ export default function App() {
     );
   }
 
+  const showOnboarding = shouldShowOnboarding({
+    taskCount: tasks.length,
+    providers,
+    dismissed: onboardingClosed,
+  });
+
   return (
     <div className="paper-grid min-h-dvh lg:flex">
       <HistorySidebar
@@ -404,6 +419,27 @@ export default function App() {
 
         <main>
           {view === "composer" ? (
+            <>
+            {showOnboarding ? (
+              <div className="mx-auto w-full max-w-[1240px] px-4 pt-5 sm:px-6 lg:px-10 lg:pt-10">
+                <OnboardingCard
+                  busy={busyAction === "create"}
+                  onTryDemo={() =>
+                    void handleCreate({
+                      goal: "在便签写入“周报要点”并保存草稿，然后给团队发送消息：周报已更新",
+                      mode: "act",
+                      provider_id: "demo",
+                    })
+                  }
+                  onOpenProviderSettings={() => openSettings("providers")}
+                  onOpenSystemSettings={() => openSettings("system")}
+                  onDismiss={() => {
+                    dismissOnboarding(window.localStorage);
+                    setOnboardingClosed(true);
+                  }}
+                />
+              </div>
+            ) : null}
             <TaskComposer
               providers={providers}
               driverName={system?.driver.display_name ?? "确定性沙盒 (Demo Sandbox)"}
@@ -413,10 +449,12 @@ export default function App() {
               allowedApps={system?.allowed_apps}
               dictation={system?.local_dictation}
               busy={busyAction === "create"}
+              showDemoEntry={!showOnboarding}
               error={composerError}
               onCreate={(input) => void handleCreate(input)}
               onOpenSettings={(providerId) => openSettings("providers", providerId)}
             />
+            </>
           ) : activeTask ? (
             <TaskView
               task={activeTask}

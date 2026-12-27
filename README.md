@@ -62,14 +62,38 @@
 
 <img src="docs/assets/console-mobile.png" alt="移动端布局" width="320">
 
-## 快速开始
+## 三分钟上手
 
-要求：Python 3.11+（本地用 3.12.6 验证）；Node.js 24+ 与自带 npm（本地用 Node 24.15.0 验证，前端依赖以 `apps/console/package-lock.json` 为准）。
+要求：Python 3.11+（本地用 3.12.6 验证）；Node.js 24+ 与自带 npm（本地用 Node 24.15.0 验证，前端依赖以 `apps/console/package-lock.json` 为准）。当前没有代码签名/公证的安装包，从源码一键脚本安装是受支持路径。
 
 ```bash
 git clone https://github.com/D-sp-wq/openhandrail.git
 cd openhandrail
+```
 
+Windows（PowerShell，`Bypass` 只对这一次运行生效）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+
+macOS / Linux：
+
+```bash
+bash scripts/install.sh
+```
+
+脚本检测 Python/Node、创建 `.venv`、安装包、构建控制台并运行 `handrail doctor` 自检，可重复运行；不下载来路不明的二进制、不改系统设置、不静默提权。装好后：
+
+1. **免 Key 体验**：`.venv/bin/handrail demo`（Windows：`.venv\Scripts\handrail demo`），或启动控制台后按三步新手引导点「免 Key 一键体验」——沙盒里走完计划、审批与验证，不联网、不碰真实桌面。
+2. **启动控制台**：`.venv/bin/handrail serve`，打开 <http://127.0.0.1:8787>（仅绑定 `127.0.0.1`）。Windows 上 `Ctrl+Alt+Space` 唤起悬浮模式，`Ctrl+Alt+Shift+Escape` 紧急停止。
+3. **配置模型（可选）**：控制台「模型设置」中填写自己的 Provider；不配置也能一直用演示 Provider。
+
+Release 附件的 SHA256 校验、doctor 输出解读、热键冲突与端口占用等常见问题见 [docs/install.md](docs/install.md)。
+
+### 手动安装（等价步骤）
+
+```bash
 python -m venv .venv
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 # macOS / Linux:        source .venv/bin/activate
