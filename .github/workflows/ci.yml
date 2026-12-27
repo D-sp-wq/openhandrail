@@ -90,3 +90,5 @@ jobs:
         run: npm --prefix apps/console test
       - name: Type-check and build console
         run: npm --prefix apps/console run build
+      - name: Test desktop URL and window restrictions
+        run: npm --prefix apps/desktop/shell test

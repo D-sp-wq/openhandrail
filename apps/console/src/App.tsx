@@ -14,6 +14,7 @@ import {
   shouldShowOnboarding,
 } from "./components/OnboardingCard";
 import { OverlayView } from "./components/OverlayView";
+import { DesktopCapsule } from "./components/DesktopCapsule";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { TaskComposer } from "./components/TaskComposer";
 import { TaskView } from "./components/TaskView";
@@ -97,6 +98,39 @@ export default function App() {
   useEffect(() => {
     void boot();
   }, [boot]);
+
+  // The desktop console can create a task while the capsule is hidden.
+  useEffect(() => {
+    if (!window.handrailWindow || !overlay) return;
+    let cancelled = false;
+    let pending = false;
+    const sync = async () => {
+      if (pending || busyAction || (activeTaskId && (!activeTask || !isTerminal(activeTask.status)))) return;
+      pending = true;
+      try {
+        const latest = await api.listTasks();
+        const current = latest.find(task => !isTerminal(task.status));
+        if (!cancelled && current) {
+          setView("task");
+          setActiveTaskId(current.id);
+        }
+      } catch {
+        // The next tick retries without clearing the user's draft.
+      } finally {
+        pending = false;
+      }
+    };
+    const timer = window.setInterval(sync, 1800);
+    const remove = window.handrailWindow.onSummon(() => {
+      void sync();
+      void refreshProviders().catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      remove();
+    };
+  }, [overlay, activeTaskId, activeTask?.status, busyAction, refreshProviders]);
 
   // Load a selected task and its full event history once.
   useEffect(() => {
@@ -201,8 +235,10 @@ export default function App() {
       setEvents([]);
       await refreshTasks();
       window.scrollTo(0, 0);
+      return true;
     } catch (error) {
       setComposerError(errorMessage(error));
+      return false;
     } finally {
       setBusyAction(null);
     }
@@ -322,15 +358,16 @@ export default function App() {
   }
 
   if (overlay) {
+    const Surface = window.handrailWindow ? DesktopCapsule : OverlayView;
     return (
-      <OverlayView
+      <Surface
         providers={providers}
         system={system}
         task={view === "task" ? activeTask : null}
         busyAction={busyAction}
         composerError={composerError}
         actionError={actionError}
-        onCreate={(input) => void handleCreate(input)}
+        onCreate={handleCreate}
         onControl={(command) => void handleControl(command)}
         onResolve={(decision) => void handleResolve(decision)}
       />

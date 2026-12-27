@@ -29,6 +29,7 @@
 | 模型 Provider | 内置演示脚本，以及 OpenAI、Anthropic Claude、Google Gemini、DeepSeek、OpenAI-compatible（Ollama / LM Studio / vLLM）适配器；当前仅文本结构化规划 |
 | 系统凭据库（Windows） | Windows 上 `handrail serve` 自动检测 Windows 凭据管理器；只在保存配置时显式勾选“记住密钥”才写入当前 Windows 用户凭据库，默认仍是进程内存；清除密钥会同时删除持久条目；模型 ID/Base URL 作为非敏感配置存入 SQLite（不含 Key）；macOS/Linux 仍为会话内存 |
 | 环境自检 | `handrail doctor` 输出驱动、控制台、数据目录、网络边界、凭据状态、UIA 只读观察、受控输入与全局紧急停止热键支持情况，不联网、不截屏 |
+| [桌面胶囊](docs/desktop.md) | Windows Preview。系统托盘、置顶可拖动输入框、Ctrl+Alt+Space 唤起、状态与逐次审批、Esc 停止、可选本地语音。桌面版使用独立沙盒，Windows x64 安装包未签名。 |
 | Windows 前台截图和离线 OCR | 可选的独立截图助手。按进程名授权，支持固定区域遮罩、单帧预览、文字草稿与可选的 OCR 模型上下文 |
 | 视觉观察输入 | Preview，**默认关闭**：`handrail serve --driver windows-input --capture-app NAME.EXE --vision` 显式启用；把授权窗口的内存 JPEG 截图（长边 ≤1280、单帧 ≤400 KiB、每任务 ≤8 帧，**不落盘、不进 SQLite/事件/导出**，事件只记哈希元数据）随规划发给声明 `supports_image_input` 的 Provider（openai / anthropic / gemini / openai-compatible；demo / deepseek 不发图）；隐私遮罩 `deny`/`mask_all` 先于采集一律不截；采集失败/超时/无效帧降级为无图规划而不失败任务；配合下一条 `click_at` 可对无可用 UIA 元素的画面位置点击；**真实视觉模型尚未实测**。见 [ADR 0017](docs/adr/0017-vision-observation-input.md) |
 | 坐标点击与点击前预览 | Preview，**默认关闭**：`windows-input` 新增 `click_at`（仅归一化 0–1 坐标 + 必填 `label`，拒绝屏幕绝对像素）；**仅在随规划附带授权窗口截图帧时可用**（否则 `POLICY_PROHIBITED`）；**始终逐次审批**（`approval.coordinate_click`，支付/删除/凭据类 label 照常硬拦截不可绕过）；步骤只存帧 sha256 与窗口身份，批准后执行前重新抓取内存帧比对，画面变化即 `FRAME_CHANGED` 零输入；审批卡显示内存截图 + 蓝点 + 坐标预览（`GET /api/v1/tasks/{id}/approval-preview`，仅等待审批时可用、不落盘）；客户区归一化坐标换算为物理像素并回读光标，越界/多屏外/客户区不可用一律零输入；点击不验证业务效果（保持 `unverified`）；手机端不支持。多屏/混合 DPI 与真实视觉模型端到端未实测。见 [ADR 0018](docs/adr/0018-coordinate-click-and-preview.md) |
@@ -51,7 +52,7 @@
 ### 尚未实现（请勿误认为已有）
 
 - 完整感知与跨平台输入：视觉输入（ADR 0017）与坐标点击（ADR 0018）只是默认关闭的 Preview，真实视觉模型与真实 Windows 桌面端到端尚未实测，视觉定位准确率未测，坐标点击也不验证业务效果；**没有通用视觉坐标定位**（`click_at` 的坐标由模型给出，仍优先元素级动作），未实测多屏/混合 DPI/负坐标；高帧率视频、剪贴板、macOS Accessibility、Linux AT-SPI 未做；Windows 受控输入只是默认关闭的 preview（受限启动待真实应用验证，点击、按键、滚动无法验证业务效果、runtime id 稳定性仅在 Win32 控件实测、单次观察有 3 秒超时）。全局紧急停止热键仅 Windows，未实现 macOS/Linux 热键，锁屏/UAC 安全桌面/其它会话收不到。
-- 桌面壳与分发：Tauri/Electron 桌面应用、Windows/macOS/Linux 安装包、代码签名与自动更新。
+- 桌面分发仍需验证 Windows 安装与卸载、macOS 和 Linux 构建、代码签名、公证与自动更新。
 - macOS/Linux 系统凭据库持久化：目前只交付并实测了 Windows 凭据管理器适配器；其他平台仍只使用当前服务进程内存，`remember_key: true` 会明确返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`。没有主密码派生、硬件密钥或企业密钥策略；不把 Key 写入 SQLite、浏览器存储或日志。
 - 语音与实时协作还缺真实麦克风和中英文模型实测、实时字幕、流式 TTS、全双工音视频与语音打断。浏览器真实 CDP 连接与 DOM 写操作同样未实现（仅快照脱敏只读观察）。
 - 移动端推送、远程中继、真实桌面远控与多用户认证；MCP 写工具（只读版已交付，见上表）、插件 SDK、第三方驱动市场。

@@ -1,0 +1,40 @@
+{
+  "name": "openhandrail-desktop",
+  "version": "0.4.0-beta.1",
+  "private": true,
+  "description": "OpenHandrail desktop capsule and local sandbox",
+  "author": "OpenHandrail contributors",
+  "homepage": "https://github.com/D-sp-wq/openhandrail",
+  "license": "Apache-2.0",
+  "main": "main.cjs",
+  "scripts": {
+    "prestart": "node icon.cjs",
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "presmoke": "node icon.cjs",
+    "smoke": "node test/smoke.cjs",
+    "prepackage": "node icon.cjs && python build.py",
+    "package": "electron-builder --publish never"
+  },
+  "build": {
+    "appId": "org.openhandrail.desktop",
+    "productName": "OpenHandrail",
+    "directories": { "output": "../../../dist/desktop" },
+    "files": ["main.cjs", "preload.cjs", "policy.cjs", "assets/icon.png"],
+    "extraResources": [
+      { "from": "../../../build/shell/handrail-service", "to": "backend" },
+      { "from": "../../../LICENSE", "to": "LICENSE-OpenHandrail.txt" }
+    ],
+    "icon": "assets/icon.png",
+    "win": { "target": "nsis" },
+    "nsis": { "oneClick": false, "perMachine": false, "runAfterFinish": false },
+    "mac": { "target": "dmg", "category": "public.app-category.productivity" },
+    "linux": { "target": ["AppImage", "deb"], "category": "Utility", "maintainer": "OpenHandrail contributors" }
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1",
+    "sharp": "0.35.6"
+  }
+}

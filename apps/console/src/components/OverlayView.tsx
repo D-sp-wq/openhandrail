@@ -8,7 +8,7 @@ import { BrandMark } from "./BrandMark";
 import { Button } from "./Button";
 import { TaskComposer } from "./TaskComposer";
 
-interface OverlayViewProps {
+export interface OverlayViewProps {
   providers: ProviderInfo[];
   system: SystemInfo | null;
   task: Task | null;

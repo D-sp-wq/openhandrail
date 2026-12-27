@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Mic } from "lucide-react";
 import { api, ApiError } from "../api";
 import type { VoiceInfo } from "../types";
@@ -25,6 +25,7 @@ export function VoiceButton({ voice, busy, onActive, onText }: {
   const hintId = useId();
   const ready = voice?.state === "ready";
   const recording = phase === "recording";
+  const talkEnabled = window.handrailWindow?.talkEnabled;
 
   const finish = useCallback((note: string) => {
     const session = current.current;
@@ -109,6 +110,14 @@ export function VoiceButton({ voice, busy, onActive, onText }: {
     }
   }
 
+  const onTalk = useEffectEvent((down: boolean) => {
+    if (!down) void release("desktop");
+    else if (!document.hidden && document.hasFocus()) void begin("desktop");
+  });
+  useEffect(() => {
+    if (talkEnabled) return window.handrailWindow?.onTalk(onTalk);
+  }, [talkEnabled]);
+
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <Button
@@ -142,7 +151,7 @@ export function VoiceButton({ voice, busy, onActive, onText }: {
         {recording ? "录音中" : phase === "transcribing" ? "识别中…" : "按住说话"}
       </Button>
       <span id={hintId} role="status" className="min-w-0 flex-1 basis-48 text-xs leading-5 text-ink-600">
-        {ready ? hint || `本机识别（${voice.language === "en-US" ? "英文" : "中文"}），按住按钮或空格键说话，仅填草稿。`
+        {ready ? hint || `本机识别（${voice.language === "en-US" ? "英文" : "中文"}），按住按钮或${talkEnabled ? " Ctrl+Alt+V " : "空格键"}说话，仅填草稿。`
           : voice?.hint ?? "离线语音默认关闭。"}
       </span>
     </div>
