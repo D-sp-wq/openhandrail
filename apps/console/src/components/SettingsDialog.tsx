@@ -670,6 +670,19 @@ export function SettingsDialog({
                       </span>
                       ；按下后立即停止所有活跃任务（只停不启，不依赖控制台在前台）。
                     </p>
+                    <p className="mt-1.5">
+                      全局唤起热键（RegisterHotKey）：
+                      <span className="font-semibold text-ink-900">
+                        {system.summon_hotkey.enabled
+                          ? `已启用（${system.summon_hotkey.hotkey_label ?? system.summon_hotkey.hotkey}）`
+                          : system.summon_hotkey.error_code
+                            ? `未启用（${system.summon_hotkey.error_message ?? system.summon_hotkey.error_code}）`
+                            : system.summon_hotkey.supported
+                              ? `未启用（默认 ${system.summon_hotkey.default_hotkey}；handrail serve 启动时注册，--summon-hotkey off 关闭）`
+                              : "当前平台不可用（仅 Windows）"}
+                      </span>
+                      ；按下仅打开本机控制台悬浮模式，不能创建/批准/执行任务。
+                    </p>
                     <p className="mt-1.5 text-ink-500">
                       {system.vision ? "已允许单次截取 " + system.vision.apps.join("、") + "，遮罩 " + system.vision.mask_count + " 处。" : "窗口截图与 OCR 默认关闭，可用 --capture-app 指定进程。"}
                       {system.input_control.allowed_apps?.length

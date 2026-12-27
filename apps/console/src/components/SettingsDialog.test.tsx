@@ -248,4 +248,28 @@ describe("SettingsDialog", () => {
     );
     expect(screen.getByText(/未启用（该组合键已被其他程序注册占用/)).toBeInTheDocument();
   });
+  it("shows the global summon hotkey as reported by the server", () => {
+    const summonSystem = {
+      ...systemFixture,
+      summon_hotkey: {
+        ...systemFixture.summon_hotkey,
+        enabled: true,
+        hotkey: "ctrl+alt+space",
+        hotkey_label: "Ctrl+Alt+Space",
+      },
+    };
+    render(
+      <SettingsDialog
+        open
+        tab="system"
+        providers={providersFixture}
+        system={summonSystem}
+        onClose={vi.fn()}
+        onTabChange={vi.fn()}
+        onProvidersChanged={vi.fn(async () => undefined)}
+      />,
+    );
+    expect(screen.getByText(/已启用（Ctrl\+Alt\+Space）/)).toBeInTheDocument();
+    expect(screen.getByText(/按下仅打开本机控制台悬浮模式/)).toBeInTheDocument();
+  });
 });

@@ -50,6 +50,17 @@ export const systemFixture: SystemInfo = {
     error_code: null,
     error_message: null,
   },
+  summon_hotkey: {
+    supported: true,
+    enabled: false,
+    hotkey: null,
+    hotkey_label: null,
+    default_hotkey: "ctrl+alt+space",
+    trigger_count: 0,
+    last_triggered_at: null,
+    error_code: null,
+    error_message: null,
+  },
   safety: {
     version: "2026.12.1",
     default_action: "deny_unknown_actions",

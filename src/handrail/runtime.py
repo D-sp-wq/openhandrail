@@ -45,7 +45,7 @@ from .drivers.sandbox import SandboxDriver
 from .drivers.windows_probe import probe_supported
 from .drivers.windows_input_driver import ACTION_RESULT_CONTRACT, LAUNCH_CODES, input_supported
 from .drivers.windows_uia_driver import uia_supported
-from .hotkey import DEFAULT_HOTKEY, hotkey_supported
+from .hotkey import DEFAULT_HOTKEY, DEFAULT_SUMMON_HOTKEY, hotkey_supported
 from .providers import (
     CATALOG,
     DemoProvider,
@@ -121,6 +121,7 @@ class ControlPlane:
         self._provider_revision = {provider_id: 0 for provider_id in CATALOG}
         self._threads: set[threading.Thread] = set()
         self._emergency_hotkey: Any | None = None
+        self._summon_hotkey: Any | None = None
         self._last_emergency_stop_at: str | None = None
         self._emergency_stop_count = 0
         self._provider_state: dict[str, dict[str, Any]] = {}
@@ -261,6 +262,11 @@ class ControlPlane:
                 )
 
     def shutdown(self, timeout: float = 3.0) -> None:
+        if self._summon_hotkey is not None:
+            try:
+                self._summon_hotkey.stop()
+            except Exception:  # pragma: no cover - defensive containment
+                logger.warning("Could not stop the summon hotkey listener during shutdown")
         if self._emergency_hotkey is not None:
             try:
                 self._emergency_hotkey.stop()
@@ -489,6 +495,7 @@ class ControlPlane:
                 else {},
             },
             "emergency_stop": self.emergency_stop_info(),
+            "summon_hotkey": self.summon_hotkey_info(),
             "safety": self.policy.describe(),
             "storage": {"backend": "sqlite", "screenshots_persisted": False, "keys_persisted_in_db": False},
             "credential_vault": self._credential_vault_info(),
@@ -767,6 +774,30 @@ class ControlPlane:
 
         with self._lock:
             self._emergency_hotkey = controller
+
+    def attach_summon_hotkey(self, controller: Any | None) -> None:
+        """Attach the summon hotkey controller so system_info reports it (read-only)."""
+
+        with self._lock:
+            self._summon_hotkey = controller
+
+    def summon_hotkey_info(self) -> dict[str, Any]:
+        controller = self._summon_hotkey
+        if controller is not None:
+            status = dict(controller.status())
+        else:
+            status = {
+                "supported": hotkey_supported(),
+                "enabled": False,
+                "hotkey": None,
+                "hotkey_label": None,
+                "trigger_count": 0,
+                "last_triggered_at": None,
+                "error_code": None,
+                "error_message": None,
+            }
+        status["default_hotkey"] = DEFAULT_SUMMON_HOTKEY
+        return status
 
     def emergency_stop_info(self) -> dict[str, Any]:
         controller = self._emergency_hotkey

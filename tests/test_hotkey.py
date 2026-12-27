@@ -500,6 +500,53 @@ class ControlPlaneEmergencyStopTests(unittest.TestCase):
         plane.shutdown()
         self.assertEqual(controller.stop_calls, 1)
 
+    def test_system_info_reports_summon_hotkey_state_without_a_controller(self) -> None:
+        plane = new_plane()
+        try:
+            info = plane.system_info()["summon_hotkey"]
+            self.assertEqual(info["supported"], IS_WINDOWS)
+            self.assertFalse(info["enabled"])
+            self.assertIsNone(info["hotkey"])
+            self.assertIsNone(info["hotkey_label"])
+            self.assertEqual(info["default_hotkey"], DEFAULT_SUMMON_HOTKEY)
+            self.assertEqual(info["trigger_count"], 0)
+            self.assertIsNone(info["last_triggered_at"])
+            self.assertIsNone(info["error_code"])
+            self.assertIsNone(info["error_message"])
+        finally:
+            plane.shutdown()
+
+    def test_attached_summon_controller_status_is_exposed_and_stopped_on_shutdown(self) -> None:
+        class FakeController:
+            def __init__(self) -> None:
+                self.stop_calls = 0
+
+            def status(self) -> dict[str, Any]:
+                return {
+                    "supported": True,
+                    "enabled": True,
+                    "hotkey": "ctrl+alt+space",
+                    "hotkey_label": "Ctrl+Alt+Space",
+                    "trigger_count": 3,
+                    "last_triggered_at": "2026-12-27T00:00:00.000Z",
+                    "error_code": None,
+                    "error_message": None,
+                }
+
+            def stop(self) -> None:
+                self.stop_calls += 1
+
+        plane = new_plane()
+        controller = FakeController()
+        plane.attach_summon_hotkey(controller)
+        info = plane.system_info()["summon_hotkey"]
+        self.assertTrue(info["enabled"])
+        self.assertEqual(info["hotkey"], "ctrl+alt+space")
+        self.assertEqual(info["trigger_count"], 3)
+        self.assertEqual(info["default_hotkey"], DEFAULT_SUMMON_HOTKEY)
+        plane.shutdown()
+        self.assertEqual(controller.stop_calls, 1)
+
     def test_hotkey_trigger_invokes_emergency_stop(self) -> None:
         plane = new_plane()
         hk = EmergencyHotkey("ctrl+alt+shift+f9", on_trigger=lambda: plane.emergency_stop(by="emergency_hotkey"))

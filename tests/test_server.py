@@ -268,6 +268,9 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(info["emergency_stop"]["default_hotkey"], "ctrl+alt+shift+escape")
         self.assertIn("enabled", info["emergency_stop"])
         self.assertIn("trigger_count", info["emergency_stop"])
+        self.assertEqual(info["summon_hotkey"]["default_hotkey"], "ctrl+alt+space")
+        self.assertIn("enabled", info["summon_hotkey"])
+        self.assertIn("trigger_count", info["summon_hotkey"])
         self.assertNotIn("api_key", json.dumps(info))
 
 

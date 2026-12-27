@@ -9,6 +9,8 @@
 - 沙盒新增便签保存后切到消息并逐次审批的示例。Windows 需额外逐个授权系统应用启动，前台窗口与新进程匹配才继续。真实应用跨窗口尚待验收。
 - 正时长等待验证耗时。点击、按键、滚动仍不验证业务效果。默认驱动、网络监听和手机独立沙盒边界不变。详见 [ADR 0010](docs/adr/0010-step-observation-and-recovery.md)。
 - 新增**全局唤起热键 + 控制台悬浮模式**预览（Windows）：`handrail serve` 默认注册 `Ctrl+Alt+Space`（`--summon-hotkey` 可改、`off` 关闭；与 `--stop-hotkey` 相同组合时启动报错，退出码 2），按下仅打开本机控制台紧凑悬浮模式（`/?overlay=1`：任务输入、当前任务状态与审批卡、停止按钮，`Esc` 关闭），不能创建/批准/执行任务，审批语义不变。这是浏览器悬浮模式预览，不是 Tauri 原生悬浮窗；非 Windows 打印提示后服务照常运行。详见 [ADR 0011](docs/adr/0011-summon-hotkey-overlay.md)。
+- 新增**沙盒任务基准** `handrail benchmark`：确定性沙盒驱动 + 演示 Provider 离线跑 9 个固定任务（计算器/便签/消息/跨应用完成、删除与支付硬拦截），走真实策略/审批/验证管线，输出任务成功率、verified 完成率、危险动作拦截率、平均步数与审批次数（`--json`/`--output` 结构化报告，全部通过退出码 0）。明确标注为沙盒基准，不代表真实桌面成功率。见 [docs/benchmark.md](docs/benchmark.md)。
+- 唤起热键状态暴露到 `/api/v1/system.summon_hotkey`（只读，与 `emergency_stop` 一致），控制台环境页同步展示；`ControlPlane.shutdown()` 统一释放唤起热键监听。
 
 ## [0.3.0-alpha.6] - 2026-12-27
 
