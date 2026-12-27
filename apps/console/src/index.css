@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+html:has(.capsule-drag), body:has(.capsule-drag) { background: transparent; }
+.capsule-drag { -webkit-app-region: drag; user-select: none; }
+.capsule-drag button { -webkit-app-region: no-drag; }
+main:has(.capsule-drag) textarea { field-sizing: content; }
+
 @theme {
   --font-sans: "Aptos", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Hiragino Sans GB",
     "Microsoft YaHei", sans-serif;

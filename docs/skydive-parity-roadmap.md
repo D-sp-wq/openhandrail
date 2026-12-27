@@ -182,6 +182,8 @@ flowchart LR
 
 ### M4 原生桌面壳 + 悬浮胶囊 + 打包签名（P0-4「壳」）
 
+**状态为 Windows Preview**，见 [ADR 0020](adr/0020-native-desktop-shell.md) 和[运行方法](desktop.md)。首版采用 Electron 和 PyInstaller，启动独立沙盒服务，提供托盘、置顶可拖动窗口、全局唤起与紧急停止、按住说话入口、审批和 Esc 停止。Windows x64 已生成未签名 NSIS，开发版和打包目录的 EXE 已通过 `npm --prefix apps/desktop/shell run smoke`。未完成 Tauri 实测、干净系统安装卸载、其它平台实测、签名公证和自动更新。
+
 **目标**：安装即用：托盘常驻、全局热键唤起胶囊、看状态/审批/停止/Esc 打断；三平台安装包。
 
 **新增 ADR 0020《原生桌面壳与悬浮胶囊》（并落地 Issue #7 的 Tauri 2 Spike 结论）**：

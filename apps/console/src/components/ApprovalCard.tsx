@@ -12,9 +12,10 @@ interface ApprovalCardProps {
   error: string | null;
   onResolve: (decision: "approve_once" | "reject") => void;
   taskId?: string;
+  compact?: boolean;
 }
 
-export function ApprovalCard({ approval, busy, error, onResolve, taskId }: ApprovalCardProps) {
+export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact = false }: ApprovalCardProps) {
   const [now, setNow] = useState(() => Date.now());
   const remote = ["approval.mobile_desktop", "approval.registered_app"].includes(approval.rule_id);
   const clickAt = approval.action.type === "click_at";
@@ -73,18 +74,19 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId }: Appro
       role="group"
       aria-labelledby="approval-title"
       data-testid="approval-card"
-      className="overflow-hidden rounded-[1.75rem] border border-signal-500/35 bg-signal-50 shadow-lift"
+      className={compact ? "border-t border-signal-500/35 bg-signal-50" :
+        "overflow-hidden rounded-[1.75rem] border border-signal-500/35 bg-signal-50 shadow-lift"}
     >
-      <div className="border-b border-signal-500/20 bg-gradient-to-r from-signal-100/90 to-signal-50 px-5 py-4 sm:px-7">
+      <div className={compact ? "px-4 pt-3" : "border-b border-signal-500/20 bg-gradient-to-r from-signal-100/90 to-signal-50 px-5 py-4 sm:px-7"}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span className="flex size-9 items-center justify-center rounded-xl bg-signal-500 text-white shadow-sm">
               <ShieldAlert className="size-4.5" aria-hidden="true" />
             </span>
             <div>
-              <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-signal-700">
+              {!compact && <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-signal-700">
                 Human approval required
-              </div>
+              </div>}
               <h2 id="approval-title" className="text-base font-bold text-ink-950">
                 这个动作需要你亲自决定
               </h2>
@@ -97,7 +99,7 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId }: Appro
         </div>
       </div>
 
-      <div className="space-y-4 px-5 py-5 sm:px-7 sm:py-6">
+      <div className={compact ? "space-y-2.5 px-4 pt-2.5 pb-4" : "space-y-4 px-5 py-5 sm:px-7 sm:py-6"}>
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="amber">步骤 #{approval.step_seq + 1}</Badge>
           <Badge tone="amber">{riskLabel(approval.risk)}</Badge>
@@ -159,14 +161,14 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId }: Appro
           </ul>
         </div>
 
-        <div className="rounded-xl border border-signal-500/15 bg-signal-50/60 px-3.5 py-2.5">
-          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-signal-700">
+        <details open={!compact} className="rounded-xl border border-signal-500/15 bg-signal-50/60 px-3.5 py-2.5">
+          <summary className="cursor-pointer text-[10px] font-bold uppercase tracking-[0.16em] text-signal-700">
             绑定动作哈希 · 一次性
-          </div>
+          </summary>
           <code className="mt-1 block break-all text-[11px] leading-5 text-ink-700">
             {approval.action_hash}
           </code>
-        </div>
+        </details>
 
         <p className="text-xs leading-5 text-ink-500">
           批准只对当前步骤的精确动作生效，且仅可使用一次；动作变化、审批过期或任务停止后立即失效。
@@ -186,7 +188,7 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId }: Appro
         {remote && <p role="status" className="text-sm font-semibold text-signal-700">
           {waiting ? "请立即切回审批前的目标窗口，保持前台。" : "即将操作真实桌面。点击批准后有 3 秒切回原前台窗口，目标不符会停止。"}
         </p>}
-        <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-end">
+        <div className={compact ? "flex flex-wrap justify-end gap-2" : "flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-end"}>
           <Button variant="secondary" disabled={busy || expired || waiting} onClick={() => onResolve("reject")}>
             <X className="size-4" aria-hidden="true" />
             拒绝并终止
