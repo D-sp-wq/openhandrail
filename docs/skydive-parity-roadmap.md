@@ -100,6 +100,8 @@ flowchart LR
 
 ### M1 视觉输入到模型（P0-1「眼睛」）
 
+**状态（2026-12-27）**：已实现为 Preview（[ADR 0017](adr/0017-vision-observation-input.md)）：`--vision` + `--capture-app` + Provider `supports_image_input`；内存 JPEG 帧（长边 ≤1280、≤400 KiB、每任务 ≤8 帧、不落盘、仅事件记哈希元数据）；遮罩先于采集；失败降级为无图规划；带图请求体上限 2 MiB。已用本地模拟服务验证多模态请求体与不落盘，并在真实 Windows 上跑通 `serve --vision` + 真实 UIA 观察 + 真实截图助手 + 本地模拟视觉服务端到端；**真实云端/本地视觉模型尚未实网验证**（需自备 Key 回填 Issue #8）。感知部分取 `width/height` 为客户区原始尺寸，实际图像长边由助手缩到 ≤1280。
+
 **目标**：模型能收到授权窗口的截图（+ OCR 文本）并据此规划，输出仍为受控 JSON 计划。
 
 **新增 ADR 0017《视觉观察输入与上传边界》**，明确：

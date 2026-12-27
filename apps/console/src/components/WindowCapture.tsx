@@ -46,6 +46,7 @@ export function WindowCapture({ vision, canWrite, draft }: {
         "仅允许 " + vision.apps.join("、") + " · 遮罩 " + vision.mask_count + " 处 · 预览不会写入任务历史"}
     </p>
     {vision.ocr_context && <p className="mt-2 text-xs text-danger-700">已启用 OCR 上下文。使用外部模型规划时，将额外发送获准前台窗口的识别文字。</p>}
+    {vision.vision_input && <p className="mt-2 text-xs text-danger-700">已启用视觉输入（--vision，ADR 0017）：授权窗口的内存截图会随规划发送给支持图像输入的模型，不落盘、失败降级为无图规划。</p>}
     {error && <p role="alert" className="mt-2 text-danger-700">{error}</p>}
     {frame && frame.status === "masked" && <p role="status" className="mt-3 text-xs leading-5">
       前台应用 {frame.app} 已按隐私遮罩丢弃截图预览与识别文字（遮罩决策已写入审计）。

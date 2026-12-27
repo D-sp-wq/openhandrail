@@ -18,7 +18,12 @@ from .drivers.windows_input_driver import WindowsInputDriver, input_supported
 from .drivers.windows_input import SYSTEM_APPS
 from .drivers.windows_apps import registrations
 from .drivers.desktop_stream import DesktopStream
-from .drivers.windows_vision import WindowVision
+from .drivers.windows_vision import (
+    MAX_VISION_FRAME_BYTES,
+    MAX_VISION_FRAMES_PER_TASK,
+    VISION_FRAME_MAX_EDGE,
+    WindowVision,
+)
 from .drivers.windows_uia_driver import WindowsUiaObserverDriver, uia_supported
 from .hotkey import (
     DEFAULT_HOTKEY,
@@ -49,7 +54,7 @@ from .privacy_mask import (
 )
 from .voice import VoiceInputService
 from .watch import VisionWatchSource, WatchEngine, WatchService, WatchSpec, format_watch
-from .providers import CATALOG, build_provider, make_config
+from .providers import CATALOG, MAX_REQUEST_BYTES, build_provider, make_config
 from .validation import DEFAULT_KEY_ENV, format_validation, run_validation
 from .runtime import ControlPlane
 from .server import make_server, serve_forever
@@ -132,6 +137,13 @@ def _build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--mask-region", action="append", default=[], metavar="X,Y,W,H",
                        help="截图及 OCR 前遮蔽客户区像素矩形，可重复指定。")
     serve.add_argument("--ocr-context", action="store_true", help="将允许窗口的本地 OCR 文字加入所选模型上下文")
+    serve.add_argument(
+        "--vision", action="store_true",
+        help=(
+            "启用视觉输入（ADR 0017）：把授权窗口的内存截图（不落盘）发给声明支持图像输入的模型；"
+            "默认关闭，需同时指定 --capture-app 与 windows-uia / windows-input 驱动"
+        ),
+    )
     mobile = serve.add_argument_group("可选手机伴侣")
     mobile.add_argument("--mobile-relay", metavar="HOST:PORT", help="主动连接自托管公网中继的 TLS 控制端口")
     mobile.add_argument("--relay-ca", type=Path, help="可选中继专用 CA 证书")
@@ -331,6 +343,9 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     if not 30 <= args.approval_ttl <= 600:
         print("错误：审批有效期必须在 30–600 秒之间。", file=sys.stderr)
         return 2
+    if args.vision and not args.capture_app:
+        print("错误：--vision 需要同时用 --capture-app NAME.EXE 显式授权可截图的进程。", file=sys.stderr)
+        return 2
     try:
         stop_hotkey = parse_hotkey_setting(args.stop_hotkey)
         summon_hotkey = parse_hotkey_setting(args.summon_hotkey)
@@ -342,10 +357,12 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         driver = build_driver(args.driver, tuple(args.allow_app), registrations(args.app, args.window))
         stream = DesktopStream(args.screen_mask) if args.mobile_stream else None
         vision = None
-        if args.capture_app or args.ocr_context or args.mask_region:
+        if args.capture_app or args.ocr_context or args.mask_region or args.vision:
             if args.driver not in ("windows-input", "windows-uia"):
                 raise ValueError("截图只适用于 Windows UIA 或受控输入驱动。")
-            vision = WindowVision(args.capture_app, args.mask_region, context=args.ocr_context)
+            vision = WindowVision(
+                args.capture_app, args.mask_region, context=args.ocr_context, vision=args.vision
+            )
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
@@ -429,6 +446,12 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         f"控制台仅本机回环访问；驱动：{caps.display_name}（真实输入：{'开启' if caps.real_input else '关闭'}）。按 Ctrl+C 停止。",
         flush=True,
     )
+    if vision is not None and vision.vision:
+        print(
+            f"视觉输入：已启用（授权进程：{', '.join(vision.apps)}；仅对声明支持图像输入的模型附带；"
+            "截图仅内存、不落盘、失败降级为无图规划）",
+            flush=True,
+        )
     if hotkey_controller is not None:
         hotkey_status = hotkey_controller.status()
         if hotkey_status["enabled"]:
@@ -562,6 +585,26 @@ def _doctor_payload(data_dir: Path, web_dir: Path) -> dict[str, object]:
         "emergency_stop": emergency_stop,
         "summon_hotkey": summon_hotkey_info,
         "perception_fusion": FusedObserver(enabled=False).describe(),
+        "vision_input": {
+            "supported": bool(uia_supported()),
+            "default_enabled": False,
+            "requires": ["--vision", "--capture-app NAME.EXE", "--driver windows-input|windows-uia"],
+            "providers_with_image_input": sorted(
+                provider_id for provider_id, caps in CATALOG.items() if caps.supports_image_input
+            ),
+            "limits": {
+                "max_frame_edge": VISION_FRAME_MAX_EDGE,
+                "max_frame_bytes": MAX_VISION_FRAME_BYTES,
+                "max_frames_per_task": MAX_VISION_FRAMES_PER_TASK,
+                "max_request_bytes": MAX_REQUEST_BYTES,
+            },
+            "frames_persisted": False,
+            "note": (
+                "视觉输入 Preview（ADR 0017），默认关闭：handrail serve --driver windows-input "
+                "--capture-app NAME.EXE --vision 显式启用；把授权窗口的内存截图（不落盘、不进 SQLite/事件/导出）"
+                "发给支持图像输入的模型；隐私遮罩先于采集；失败/超时降级为无图规划；真实视觉模型尚未实测。"
+            ),
+        },
         "privacy_mask": MaskConfig().describe(),
         "voice": VoiceInputService(enabled=False).status(),
         "browser_dom": BrowserDomObserver(enabled=False).describe(),
@@ -641,6 +684,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     else:
         print("唤起热键：当前平台不支持（仅 Windows；可手动打开 /?overlay=1）")
     print("感知融合只读观察：默认关闭（handrail observe --enable-perception-fusion 显式启用；密码剔除、截图不落盘）")
+    print("视觉输入：默认关闭（handrail serve --driver windows-input --capture-app NAME.EXE --vision 显式启用；截图仅内存不落盘，视觉模型尚未实测，见 ADR 0017）")
     mask = payload["privacy_mask"]
     print(
         f"按应用隐私遮罩：已配置 {mask['rule_count']} 条规则"

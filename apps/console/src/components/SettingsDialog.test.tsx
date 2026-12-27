@@ -35,7 +35,8 @@ describe("SettingsDialog", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("待真实连通验证")).toBeInTheDocument();
     expect(screen.getByText("图像输入")).toBeInTheDocument();
-    expect(screen.getAllByText("未实现").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText("图像输入").closest("div")).toHaveTextContent("已实现");
+    expect(screen.getAllByText("未实现").length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.getByText(/当前凭据后端仅支持服务进程内存/)).toBeInTheDocument();
 

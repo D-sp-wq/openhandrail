@@ -137,6 +137,20 @@ export const systemFixture: SystemInfo = {
     read_only: true,
     note: "浏览器 DOM 只读观察默认关闭，无点击/输入能力。",
   },
+  vision_input: {
+    supported: true,
+    enabled: false,
+    capture_apps: [],
+    providers_with_image_input: ["anthropic", "gemini", "openai", "openai-compatible"],
+    frames_persisted: false,
+    limits: {
+      max_frame_edge: 1280,
+      max_frame_bytes: 409600,
+      max_frames_per_task: 8,
+      max_request_bytes: 2097152,
+    },
+    note: "视觉输入默认关闭，需 --vision 与 --capture-app 显式启用；截图仅内存、不落盘。",
+  },
 };
 
 export const providersFixture: ProviderInfo[] = [
@@ -168,7 +182,7 @@ export const providersFixture: ProviderInfo[] = [
     adapter: "openai-compatible",
     description: "OpenAI Chat Completions 兼容适配器。",
     requires_api_key: true,
-    supports_image_input: false,
+    supports_image_input: true,
     supports_structured_plan: true,
     supports_streaming: false,
     local_capable: false,

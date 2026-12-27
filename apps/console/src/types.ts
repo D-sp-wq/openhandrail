@@ -67,12 +67,28 @@ export interface WatchInfo {
   note: string;
 }
 
+export interface VisionInputInfo {
+  supported: boolean;
+  enabled: boolean;
+  capture_apps: string[];
+  providers_with_image_input: string[];
+  frames_persisted: boolean;
+  limits: {
+    max_frame_edge: number;
+    max_frame_bytes: number;
+    max_frames_per_task: number;
+    max_request_bytes: number;
+  };
+  note: string;
+}
+
 export interface SystemInfo {
   watch?: WatchInfo;
   privacy_mask?: PrivacyMaskInfo;
   voice?: VoiceInfo;
   browser_dom?: BrowserDomInfo;
-  vision?: { apps: string[]; mask_count: number; ocr_context: boolean } | null;
+  vision?: { apps: string[]; mask_count: number; ocr_context: boolean; vision_input?: boolean; frames_persisted?: boolean } | null;
+  vision_input?: VisionInputInfo;
   allowed_apps?: string[];
   name: string;
   version: string;

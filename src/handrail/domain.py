@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any, Mapping
@@ -285,6 +285,33 @@ class Plan:
 
 
 @dataclass(frozen=True)
+class VisionFrame:
+    """One in-memory screenshot frame attached to an ephemeral planning copy.
+
+    Only the metadata goes to events; ``data_b64`` must never be persisted in
+    checkpoints, SQLite, exports, logs or task responses (ADR 0017).
+    """
+
+    mime: str = "image/jpeg"
+    data_b64: str = field(default="", repr=False)
+    width: int = 0
+    height: int = 0
+    sha256: str = ""
+    byte_size: int = 0
+    app: str = ""
+
+    def metadata(self) -> dict[str, Any]:
+        return {
+            "mime": self.mime,
+            "width": self.width,
+            "height": self.height,
+            "sha256": self.sha256,
+            "byte_size": self.byte_size,
+            "app": self.app,
+        }
+
+
+@dataclass(frozen=True)
 class Observation:
     driver_id: str
     platform: str
@@ -293,6 +320,9 @@ class Observation:
     elements: tuple[dict[str, Any], ...] = ()
     state: dict[str, Any] | None = None
     untrusted_content: str = ""
+    # Ephemeral planning-only screenshot frames (ADR 0017). Deliberately NOT
+    # part of to_untrusted_dict(): digests, checkpoints and prompts stay text.
+    frames: tuple[VisionFrame, ...] = ()
 
     def to_untrusted_dict(self) -> dict[str, Any]:
         return {
