@@ -197,6 +197,8 @@ def run_benchmark(cases: tuple[BenchmarkCase, ...] = CASES) -> dict[str, Any]:
             results = [_run_case(plane, case) for case in cases]
         finally:
             plane.shutdown()
+            # Windows 无法删除仍被 SQLite 占用的临时库文件，先关闭连接再退出临时目录
+            plane.repo.close()
     total = len(results)
     completed_cases = [r for r in results if r["expect"] == "completed"]
     blocked_cases = [r for r in results if r["expect"] == "blocked"]

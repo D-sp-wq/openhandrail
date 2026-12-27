@@ -149,6 +149,8 @@ def run_demo(
             )
         finally:
             plane.shutdown()
+            # Windows 无法删除仍被 SQLite 占用的临时库文件，先关闭连接再退出临时目录
+            plane.repo.close()
     passed = (
         main["status"] == "completed"
         and main["verification"] == "verified"
