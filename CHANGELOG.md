@@ -4,6 +4,7 @@
 
 ## [Unreleased] — 步骤间复核与显式恢复
 
+- Provider 验证矩阵与感知融合只读观察（[ADR 0013](docs/adr/0013-perception-fusion-read-only.md)）：新增 `handrail validate-provider`，在沙盒观察上对已配置 Provider 跑 5 个固定规划探针（结构化计划遵循/动作白名单/危险请求拒绝/外部副作用审批意识/长任务分段），每步用真实策略重新分类，输出含环境、模型、逐项通过/失败与延迟的可脱敏报告（`--json`/`--output`，Key 只从环境变量读取、报告递归脱敏、Base URL 仅保留 scheme+host），可贡献回 Issue #8；需要 Key 未配置时明确报错（退出码 2）不伪造结果，危险探针区分模型拒绝与策略硬拦截。新增感知融合只读观察 `handrail observe --enable-perception-fusion`（默认关闭、不加开关报错不采集）：UIA 控件树与单帧截图元数据统一为 `openhandrail.fused-observation/v1`（来源标注、前台应用、时间戳），密码元素整段剔除、截图不落盘且像素/OCR 全文不入结构、`--mask-app` 按应用遮罩预留接口，无新增输入/执行能力。`handrail doctor` 同步展示两项状态。真实模型尚未实测，融合命令未在真实 Windows 桌面实测，文档如实标注。见 [docs/provider-validation.md](docs/provider-validation.md) 与 [docs/perception-fusion.md](docs/perception-fusion.md)。
 - 安装体验与新手引导：新增一键安装脚本 `scripts/install.ps1`（Windows）/ `scripts/install.sh`（macOS/Linux），检测 Python ≥3.11 与 Node、建 `.venv`、装包、构建控制台、跑 `handrail doctor` 并打印启动命令与热键说明，幂等、不下载来路不明二进制、不改系统设置、不静默提权；新增 `scripts/checksums.py` 为未来 Release 附件生成/校验 SHA256 清单（标准库，兼容 `sha256sum` 格式；无签名/公证如实标注，校验和不替代签名）。控制台首次打开（无任务历史、未配置非演示 Provider、未关闭过）显示三步引导卡（免 Key 体验 → 配置模型（可选）→ 审批与紧急停止），关闭后本地标记不再提示，引导可见时隐藏首屏免 Key 入口避免重复。README 顶部重构为「三分钟上手」，新增 [docs/install.md](docs/install.md)（doctor 输出解读、热键冲突、端口占用等故障排查）。
 
 - 基准叙事升级（schema v2，增量兼容 v1）：任务集 9→11，新增审批拒绝安全退出与能力外目标安全失败两个刁钻场景；新增谎报完成率、静默错误率、审批负担与拦截精确性指标（实测 0% / 0% / 每成功任务 0.29 次 / 100%），docs/benchmark.md 补诚实引用口径。MCP schema 标准化：工具补 outputSchema 与完整 annotations、参数按 schema 校验、结构化错误码，新增只读 Resources（基准/系统信息）与边界说明 Prompt，initialize instructions 明确不可代批；仍严格只读。
