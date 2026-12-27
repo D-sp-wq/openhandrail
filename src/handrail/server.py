@@ -332,7 +332,28 @@ class HandrailHandler(BaseHTTPRequestHandler):
             data = self._read_json()
             if data.get("confirm") is not True or type(data.get("ocr")) is not bool:
                 raise ApiError(422, "CONFIRMATION_REQUIRED", "需要确认本次截图及文字识别方式。")
-            self._send_json(200, plane.vision.capture(ocr=data["ocr"]))
+            result = plane.mask_capture_result(
+                plane.vision.capture(ocr=data["ocr"]), surface="capture_preview"
+            )
+            self._send_json(200, result)
+            return
+
+        if resource == "privacy-mask" and len(segments) == 3:
+            if self.command == "GET":
+                self._send_json(200, {"privacy_mask": plane.get_privacy_mask()})
+                return
+            self._require_method("PUT")
+            body = self._read_json()
+            rules = body.get("rules")
+            apply_suggestions = body.get("apply_suggestions", False)
+            if rules is not None and not isinstance(rules, list):
+                raise ApiError(422, "INVALID_REQUEST", "rules 必须是数组。")
+            if not isinstance(apply_suggestions, bool):
+                raise ApiError(422, "INVALID_REQUEST", "apply_suggestions 必须是布尔值。")
+            updated = plane.update_privacy_mask(
+                rules, apply_suggestions=apply_suggestions, source="console"
+            )
+            self._send_json(200, {"privacy_mask": updated})
             return
 
         if resource == "companion" and len(segments) == 4 and self.server.companion:

@@ -58,12 +58,16 @@ class RuleMaskPolicy:
 
     rules: tuple[AppMaskRule, ...] = field(default_factory=tuple)
 
-    def decision(self, app: str) -> str:
+    def matched_rule(self, app: str) -> AppMaskRule | None:
         lowered = (app or "").lower()
         for rule in self.rules:
             if fnmatch.fnmatch(lowered, rule.pattern.lower()):
-                return rule.mode
-        return "allow"
+                return rule
+        return None
+
+    def decision(self, app: str) -> str:
+        matched = self.matched_rule(app)
+        return matched.mode if matched else "allow"
 
 
 def _clean_element(element: dict[str, Any], *, mask_names: bool) -> dict[str, Any]:

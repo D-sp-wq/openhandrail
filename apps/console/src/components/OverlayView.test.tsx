@@ -39,6 +39,9 @@ describe("OverlayView", () => {
     expect(screen.getByLabelText("任务目标")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /开始任务/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "关闭悬浮窗" })).toBeInTheDocument();
+    // 离线语音预留按钮：默认关闭时禁用并说明降级，不联网。
+    expect(screen.getByRole("button", { name: "离线语音输入" })).toBeDisabled();
+    expect(screen.getByText(/离线语音默认关闭/)).toBeInTheDocument();
     // 完整控制台的首屏文案、受控示例、信任侧栏与设置入口都不出现。
     expect(screen.queryByText(/把重复操作交给它/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /便签 · 保存草稿/ })).not.toBeInTheDocument();

@@ -47,7 +47,10 @@ export function WindowCapture({ vision, canWrite, draft }: {
     </p>
     {vision.ocr_context && <p className="mt-2 text-xs text-danger-700">已启用 OCR 上下文。使用外部模型规划时，将额外发送获准前台窗口的识别文字。</p>}
     {error && <p role="alert" className="mt-2 text-danger-700">{error}</p>}
-    {frame && <div className="mt-3 space-y-3">
+    {frame && frame.status === "masked" && <p role="status" className="mt-3 text-xs leading-5">
+      前台应用 {frame.app} 已按隐私遮罩丢弃截图预览与识别文字（遮罩决策已写入审计）。
+    </p>}
+    {frame && frame.status !== "masked" && <div className="mt-3 space-y-3">
       <img className="max-h-80 w-full rounded-xl bg-ink-950 object-contain" src={"data:image/jpeg;base64," + frame.jpeg}
         alt={frame.app + " 窗口预览"} />
       <p className="text-xs">{frame.app} · {frame.width} × {frame.height}</p>

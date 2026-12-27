@@ -27,7 +27,7 @@ handrail observe --enable-perception-fusion --mask-app "bank*.exe=deny" --mask-a
 - **默认不采集**：融合不新增采集，只读取已单独授权的来源（UIA 驱动显式选择、`--capture-app` 进程白名单）；截图侧「发现密码字段/控件树不完整拒绝截图」规则不变。
 - **截图不落盘、像素不入结构**：只保留宽高、遮罩数、应用与 OCR 字符数；像素/编码字段与 OCR 全文剔除并在 `dropped_fields` 列出。
 - **密码元素整段剔除**：`is_password` 元素不进入融合结构，只计数 `password_elements_removed`；元素 `value` 截断 200 字符。
-- **按应用遮罩**：`--mask-app PATTERN=deny|mask_all|allow`（fnmatch，首个命中生效）。`deny` 丢弃元素与截图元数据，`mask_all` 抹除元素名称/值。这是预留接口，后续默认敏感应用名单在此扩展。
+- **按应用遮罩**：`--mask-app PATTERN=deny|mask_all|allow`（fnmatch，首个命中生效）。`deny` 丢弃元素与截图元数据，`mask_all` 抹除元素名称/值。第八版已落地为用户可配置的按应用隐私遮罩（控制台/CLI/配置文件、建议清单确认才生效、决策进审计），见 [ADR 0015](adr/0015-privacy-mask-voice-dom.md) 与 [privacy-voice-dom.md](privacy-voice-dom.md)。
 
 ## 未覆盖
 

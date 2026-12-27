@@ -40,6 +40,9 @@
 | MCP 只读服务 | `handrail mcp`（stdio，JSON-RPC，标准库实现）：只暴露 `system_info` / `list_tasks` / `get_task` / `benchmark_summary` 四个只读工具（规范化 input/output schema 与 annotations）及只读 Resources/Prompts，**不提供创建/批准/执行/停止等写工具**，未知与写工具名一律拒绝；任务数据以 SQLite 只读模式打开，输出字段白名单并剔除凭据类字段，不回显 Key 与审批哈希。写工具需单独 ADR 评审。见 [ADR 0012](docs/adr/0012-mcp-read-only-and-demo.md) 与 [docs/mcp.md](docs/mcp.md) |
 | Provider 验证矩阵 | `handrail validate-provider`：在沙盒观察上对已配置 Provider 跑 5 个固定规划探针（结构化计划/动作白名单/危险拒绝/审批意识/长任务分段），每步用真实策略重新分类，输出含环境、模型、逐项通过/失败与延迟的可脱敏报告（`--json`/`--output`），可贡献回 Issue #8；Key 只从环境变量读取，未配置明确报错不伪造。**真实模型尚未实测**，通过不代表真实桌面成功率。见 [docs/provider-validation.md](docs/provider-validation.md) |
 | 长任务检查点与工作流回放 | 单段 ≤8 步、总预算 32 步分段续跑，每步检查点落 SQLite 审计；`handrail checkpoints` / `GET /api/v1/checkpoints` 只读查看，恢复最多 3 次且不重放已验证步、待审批不复活。已完成且 verified 的任务可编译为工作流模板（输入文本参数化），`handrail workflows list|compile|delete|replay` 或 `/api/v1/workflows` 管理；**回放走同一策略/审批管线，外部副作用仍逐次审批，不是免审批**。借鉴 OpenAdapt/Skyvern/UFO 原理自行实现，未复制代码。见 [ADR 0014](docs/adr/0014-long-task-checkpoints-workflow-replay.md) 与 [docs/workflows.md](docs/workflows.md) |
+| 按应用隐私遮罩 | 规则 `PATTERN=deny\|mask_all\|allow`（首个命中生效）：控制台设置、`handrail mask` CLI 或 `--mask-config` JSON 配置（CLI > 文件 > 控制台保存值）；银行/密码管理器建议清单**默认不生效、确认才应用**；覆盖规划观察、OCR 上下文、截图预览、手机伴侣预览与感知融合，决策与配置变更进本地审计。见 [ADR 0015](docs/adr/0015-privacy-mask-voice-dom.md) 与 [docs/privacy-voice-dom.md](docs/privacy-voice-dom.md) |
+| 离线语音分级（接口先行） | `SpeechEngine` 可插拔本地引擎抽象，轻量/标准/高精度三级（体积为参考量级、许可证逐项核模型卡）；**默认关闭**（`handrail serve --voice`），无引擎明确降级为文字输入，不联网、不上传/落盘音频，**不打包模型权重**；悬浮模式预留语音按钮与状态，识别文本仅填草稿。`handrail voice status\|tiers` 查看。见 [docs/privacy-voice-dom.md](docs/privacy-voice-dom.md) |
+| 浏览器 DOM 只读观察 | Preview，**默认关闭**：`handrail observe --enable-browser-dom --dom-snapshot FILE` 脱敏调用方 DOM 快照（标题/可交互元素摘要，密码/验证码/支付字段剔除、输入值抹除、URL 去查询参数）；不连接浏览器，**无点击/输入/导航能力**。见 [docs/privacy-voice-dom.md](docs/privacy-voice-dom.md) |
 | 感知融合只读观察 | Preview，**默认关闭**：`handrail observe --enable-perception-fusion`（不加开关报错不采集）把 UIA 控件树与单帧截图元数据融合成统一只读结构（来源标注、前台应用、时间戳）；密码元素整段剔除、截图不落盘且像素/OCR 全文不入结构、支持 `--mask-app` 按应用遮罩（deny/mask_all）；无任何输入/执行能力。见 [ADR 0013](docs/adr/0013-perception-fusion-read-only.md) 与 [docs/perception-fusion.md](docs/perception-fusion.md) |
 
 ### 尚未实现（请勿误认为已有）
@@ -47,7 +50,7 @@
 - 完整感知与跨平台输入：高帧率视频、视觉坐标定位、剪贴板、macOS Accessibility、Linux AT-SPI；Windows 受控输入只是默认关闭的 preview（受限启动待真实应用验证，点击、按键、滚动无法验证业务效果、runtime id 稳定性仅在 Win32 控件实测、未实测多屏/混合 DPI；单次观察有 3 秒超时）。全局紧急停止热键仅 Windows，未实现 macOS/Linux 热键，锁屏/UAC 安全桌面/其它会话收不到。
 - 桌面壳与分发：Tauri/Electron 桌面应用、Windows/macOS/Linux 安装包、代码签名与自动更新。
 - macOS/Linux 系统凭据库持久化：目前只交付并实测了 Windows 凭据管理器适配器；其他平台仍只使用当前服务进程内存，`remember_key: true` 会明确返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`。没有主密码派生、硬件密钥或企业密钥策略；不把 Key 写入 SQLite、浏览器存储或日志。
-- 语音与实时协作：流式 ASR/TTS、全双工音视频、语音打断。
+- 语音与实时协作：真实离线 ASR 引擎接入与实测、流式 TTS、全双工音视频、语音打断（本版仅交付分级接口与降级语义）。浏览器真实 CDP 连接与 DOM 写操作同样未实现（仅快照脱敏只读观察）。
 - 移动端推送、远程中继、真实桌面远控与多用户认证；MCP 写工具（只读版已交付，见上表）、插件 SDK、第三方驱动市场。
 - 针对真实云端或本地模型服务的实网验证：商业 Provider 适配器只通过本地模拟服务测试；`handrail validate-provider` 已提供可复现探针与可脱敏报告（见上表），但尚无真实模型实测报告回填 Issue #8，需要你自备 Key/服务运行并贡献。
 

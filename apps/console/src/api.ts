@@ -2,6 +2,8 @@ import type { DeviceList, PairingQR, WindowFrame } from "../../../packages/share
 import type {
   ErrorEnvelope,
   ExecutionMode,
+  PrivacyMaskInfo,
+  PrivacyMaskRule,
   ProviderInfo,
   SystemInfo,
   Task,
@@ -81,6 +83,20 @@ export const api = {
     request<DeviceList>(`/companion/${op}`, { method: "POST", body: jsonBody(input) }),
 
   getSystem: () => request<SystemInfo>("/system"),
+
+  getPrivacyMask: async (): Promise<PrivacyMaskInfo> => {
+    const data = await request<{ privacy_mask: PrivacyMaskInfo }>("/privacy-mask");
+    return data.privacy_mask;
+  },
+
+  updatePrivacyMask: async (input: {
+    rules?: PrivacyMaskRule[]; apply_suggestions?: boolean;
+  }): Promise<PrivacyMaskInfo> => {
+    const data = await request<{ privacy_mask: PrivacyMaskInfo }>("/privacy-mask", {
+      method: "PUT", body: jsonBody(input),
+    });
+    return data.privacy_mask;
+  },
 
   listProviders: async (): Promise<ProviderInfo[]> => {
     const data = await request<{ providers: ProviderInfo[] }>("/providers");

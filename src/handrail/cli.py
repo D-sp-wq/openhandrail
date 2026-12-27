@@ -37,7 +37,17 @@ from .benchmark import format_summary, run_benchmark
 from .demo import format_demo, run_demo
 from .domain import AppError
 from .mcp_server import ReadOnlyStore, serve_stdio
+from .browser_dom import BrowserDomObserver
 from .perception import AppMaskRule, FusedObserver, RuleMaskPolicy
+from .privacy_mask import (
+    MaskConfig,
+    load_mask_config_file,
+    parse_mask_rules,
+    rules_to_json,
+    save_mask_config_file,
+    with_suggestions,
+)
+from .voice import VoiceInputService
 from .providers import CATALOG, build_provider, make_config
 from .validation import DEFAULT_KEY_ENV, format_validation, run_validation
 from .runtime import ControlPlane
@@ -103,6 +113,16 @@ def _build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--data-dir", type=Path, default=None)
     serve.add_argument("--web-dir", type=Path, default=None)
     serve.add_argument("--dictation", action="store_true", help="启用浏览器本地听写入口，需浏览器支持和单独授权")
+    serve.add_argument("--voice", action="store_true",
+                       help="启用离线语音输入抽象层（默认关闭；无本地引擎时明确降级，不联网）")
+    serve.add_argument("--voice-tier", choices=("lite", "standard", "high"), default="lite",
+                       help="离线语音分级（轻量/标准/高精度；不打包模型权重）")
+    serve.add_argument("--browser-dom", action="store_true",
+                       help="启用浏览器 DOM 只读观察状态（默认关闭；无点击/输入能力）")
+    serve.add_argument("--mask-app", action="append", default=[], metavar="PATTERN=MODE",
+                       help="按应用隐私遮罩：PATTERN=deny|mask_all|allow，可重复；优先于配置文件与控制台保存值")
+    serve.add_argument("--mask-config", type=Path, default=None,
+                       help="隐私遮罩配置文件（JSON：{\"rules\":[{\"pattern\":...,\"mode\":...}]}）")
     serve.add_argument("--open-browser", action="store_true", help="服务启动后打开控制台")
     serve.add_argument("--app", action="append", default=[], metavar="ALIAS=EXE", help="注册本地程序路径，不带参数")
     serve.add_argument("--window", action="append", default=[], metavar="ALIAS=HWND", help="注册已打开的主窗口")
@@ -204,7 +224,30 @@ def _build_parser() -> argparse.ArgumentParser:
         "--mask-app", action="append", default=[], metavar="PATTERN=MODE",
         help="按应用遮罩：PATTERN=deny|mask_all|allow，可重复指定",
     )
+    observe.add_argument("--mask-config", type=Path, default=None, help="隐私遮罩配置文件（JSON）")
+    observe.add_argument("--data-dir", type=Path, default=None,
+                         help="读取控制台已保存的遮罩配置并把遮罩决策写入审计（可选）")
+    observe.add_argument("--enable-browser-dom", action="store_true",
+                         help="显式启用浏览器 DOM 只读观察（需 --dom-snapshot，不加开关报错）")
+    observe.add_argument("--dom-snapshot", type=Path, default=None,
+                         help="DOM 快照 JSON 文件（调用方已取得；本命令不连接浏览器）")
     observe.add_argument("--json", action="store_true", dest="as_json", help="输出 JSON（默认即 JSON）")
+
+    mask_cmd = sub.add_parser(
+        "mask", help="按应用隐私遮罩配置：show 查看 / suggest 查看建议清单 / apply-suggestions 确认应用建议 / set 设置规则 / clear 清空"
+    )
+    mask_cmd.add_argument("action", choices=("show", "suggest", "apply-suggestions", "set", "clear"))
+    mask_cmd.add_argument("--rule", action="append", default=[], metavar="PATTERN=MODE",
+                          help="set 时的规则，可重复")
+    mask_cmd.add_argument("--data-dir", type=Path, default=None, help="配置保存到该数据目录（与控制台共用）")
+    mask_cmd.add_argument("--config", type=Path, default=None, help="改为读写该 JSON 配置文件")
+
+    voice_cmd = sub.add_parser(
+        "voice", help="离线语音分级与状态（接口先行：默认关闭、无引擎降级、不打包权重）"
+    )
+    voice_cmd.add_argument("action", choices=("status", "tiers"), nargs="?", default="status")
+    voice_cmd.add_argument("--enable", action="store_true", help="按已启用状态展示（仍需本地引擎）")
+    voice_cmd.add_argument("--tier", choices=("lite", "standard", "high"), default="lite")
 
     checkpoints_cmd = sub.add_parser(
         "checkpoints", help="列出任务检查点与恢复资格（只读，不执行/不批准）"
@@ -286,6 +329,19 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     )
     plane.vision = vision
     plane.stream = stream
+    plane.voice = VoiceInputService(enabled=args.voice, tier=args.voice_tier)
+    plane.browser_dom = BrowserDomObserver(enabled=args.browser_dom)
+    try:
+        startup_mask = _resolve_mask_config(
+            cli_rules=args.mask_app, config_path=args.mask_config,
+            saved=plane.mask_config,
+        )
+    except AppError as exc:
+        print(f"错误：{exc.message}", file=sys.stderr)
+        plane.shutdown(); repo.close()
+        return 2
+    if startup_mask.source in {"cli", "config_file"}:
+        plane.set_mask_config(startup_mask)
     hotkey_controller: EmergencyHotkey | None = None
     if stop_hotkey is not None:
         if hotkey_supported():
@@ -477,6 +533,9 @@ def _doctor_payload(data_dir: Path, web_dir: Path) -> dict[str, object]:
         "emergency_stop": emergency_stop,
         "summon_hotkey": summon_hotkey_info,
         "perception_fusion": FusedObserver(enabled=False).describe(),
+        "privacy_mask": MaskConfig().describe(),
+        "voice": VoiceInputService(enabled=False).status(),
+        "browser_dom": BrowserDomObserver(enabled=False).describe(),
         "provider_validation": {
             "command": "handrail validate-provider",
             "note": (
@@ -629,6 +688,25 @@ def _cmd_validate_provider(args: argparse.Namespace) -> int:
 
 
 def _cmd_observe(args: argparse.Namespace) -> int:
+    if args.enable_browser_dom:
+        if args.dom_snapshot is None:
+            print("错误：浏览器 DOM 观察需 --dom-snapshot 指定快照文件（本命令不连接浏览器）。",
+                  file=sys.stderr)
+            return 2
+        try:
+            raw = json.loads(args.dom_snapshot.expanduser().read_text(encoding="utf-8"))
+            observed = BrowserDomObserver(enabled=True, source=raw).observe()
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"错误：DOM 快照无法读取：{exc}", file=sys.stderr)
+            return 2
+        except AppError as exc:
+            print(f"错误：{exc.message}", file=sys.stderr)
+            return 2
+        print(json.dumps(observed, ensure_ascii=False, indent=2))
+        return 0
+    if args.dom_snapshot is not None:
+        print("错误：浏览器 DOM 观察默认关闭，需显式加 --enable-browser-dom。", file=sys.stderr)
+        return 2
     if not args.enable_perception_fusion:
         print(
             "错误：感知融合观察默认关闭。显式加 --enable-perception-fusion 才会采集；"
@@ -636,35 +714,119 @@ def _cmd_observe(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    rules = []
-    for raw in args.mask_app:
-        pattern, sep, mode = raw.rpartition("=")
-        if not sep or not pattern:
-            print(f"错误：--mask-app 格式应为 PATTERN=deny|mask_all|allow，收到：{raw}", file=sys.stderr)
-            return 2
-        try:
-            rules.append(AppMaskRule(pattern=pattern, mode=mode))
-        except ValueError as exc:
-            print(f"错误：{exc}", file=sys.stderr)
-            return 2
+    plane = None
     try:
+        saved = MaskConfig()
+        if args.data_dir is not None:
+            plane = _plane_for_data_dir(args)
+            saved = plane.mask_config
+        mask_config = _resolve_mask_config(
+            cli_rules=args.mask_app, config_path=args.mask_config, saved=saved
+        )
         driver = build_driver("windows-uia")
         vision = WindowVision(args.capture_app) if args.capture_app else None
-    except ValueError as exc:
-        print(f"错误：{exc}", file=sys.stderr)
+    except (ValueError, AppError) as exc:
+        message = exc.message if isinstance(exc, AppError) else str(exc)
+        print(f"错误：{message}", file=sys.stderr)
+        if plane is not None:
+            plane.shutdown(); plane.repo.close()
         return 2
     observer = FusedObserver(
         enabled=True,
         uia_driver=driver,
         vision=vision,
-        mask_policy=RuleMaskPolicy(tuple(rules)) if rules else None,
+        mask_policy=mask_config.policy if mask_config.rules else None,
     )
     try:
         fused = observer.observe()
     except AppError as exc:
         print(f"错误：{exc.message}", file=sys.stderr)
+        if plane is not None:
+            plane.shutdown(); plane.repo.close()
         return 1
+    if plane is not None:
+        plane.mask_config = mask_config
+        plane.audit_mask_decision(
+            mask_config.decision_detail(fused.get("foreground_app", "")),
+            surface="perception_fusion",
+        )
+        plane.shutdown(); plane.repo.close()
     print(json.dumps(fused, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _parse_cli_mask_rules(raw_rules: list[str]) -> tuple[AppMaskRule, ...]:
+    items = []
+    for raw in raw_rules:
+        pattern, sep, mode = raw.rpartition("=")
+        if not sep or not pattern:
+            raise AppError("INVALID_MASK_RULES", f"--mask-app 格式应为 PATTERN=deny|mask_all|allow，收到：{raw}")
+        items.append({"pattern": pattern, "mode": mode})
+    return parse_mask_rules(items)
+
+
+def _resolve_mask_config(*, cli_rules: list[str], config_path: Path | None,
+                         saved: MaskConfig) -> MaskConfig:
+    """Precedence: CLI rules > config file > console-saved > none."""
+
+    if cli_rules:
+        return MaskConfig(rules=_parse_cli_mask_rules(cli_rules), source="cli")
+    if config_path is not None:
+        return load_mask_config_file(config_path.expanduser())
+    return saved
+
+
+def _cmd_mask(args: argparse.Namespace) -> int:
+    try:
+        if args.config is not None:
+            config = load_mask_config_file(args.config.expanduser())
+            if args.action == "show":
+                print(json.dumps(config.describe(), ensure_ascii=False, indent=2)); return 0
+            if args.action == "suggest":
+                print(json.dumps({"suggestions": config.describe()["suggestions"],
+                                  "note": "建议清单默认不生效，apply-suggestions 确认后才写入。"},
+                                 ensure_ascii=False, indent=2)); return 0
+            if args.action == "apply-suggestions":
+                config = with_suggestions(config)
+            elif args.action == "set":
+                config = MaskConfig(rules=_parse_cli_mask_rules(args.rule), source="config_file")
+            elif args.action == "clear":
+                config = MaskConfig(source="config_file")
+            save_mask_config_file(args.config.expanduser(), config)
+            print(json.dumps(config.describe(), ensure_ascii=False, indent=2)); return 0
+        plane = _plane_for_data_dir(args)
+        try:
+            if args.action == "show":
+                print(json.dumps(plane.get_privacy_mask(), ensure_ascii=False, indent=2)); return 0
+            if args.action == "suggest":
+                described = plane.get_privacy_mask()
+                print(json.dumps({"suggestions": described["suggestions"],
+                                  "note": "建议清单默认不生效，apply-suggestions 确认后才写入。"},
+                                 ensure_ascii=False, indent=2)); return 0
+            if args.action == "apply-suggestions":
+                updated = plane.update_privacy_mask(apply_suggestions=True, source="cli")
+            elif args.action == "set":
+                updated = plane.update_privacy_mask(
+                    rules_to_json(_parse_cli_mask_rules(args.rule)), source="cli")
+            else:
+                updated = plane.update_privacy_mask([], source="cli")
+            print(json.dumps(updated, ensure_ascii=False, indent=2)); return 0
+        finally:
+            plane.shutdown(); plane.repo.close()
+    except AppError as exc:
+        print(f"错误：{exc.message}", file=sys.stderr)
+        return 2
+
+
+def _cmd_voice(args: argparse.Namespace) -> int:
+    service = VoiceInputService(enabled=args.enable, tier=args.tier)
+    status = service.status()
+    if args.action == "tiers":
+        print(json.dumps({"tiers": status["tiers"],
+                          "note": "体积为参考量级（未实测）；本项目不打包/下载模型权重，许可证逐项核模型卡。"},
+                         ensure_ascii=False, indent=2))
+    else:
+        print(json.dumps(status, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -768,6 +930,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_checkpoints(args)
     if args.command == "workflows":
         return _cmd_workflows(args)
+    if args.command == "mask":
+        return _cmd_mask(args)
+    if args.command == "voice":
+        return _cmd_voice(args)
     parser.print_help()
     return 0
 

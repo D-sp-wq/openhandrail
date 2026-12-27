@@ -24,6 +24,7 @@ import { errorMessage } from "../format";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { CompanionPanel } from "./CompanionPanel";
+import { PrivacyMaskCard } from "./PrivacyMaskCard";
 
 type Tab = "providers" | "system";
 type Busy = "save" | "test" | "clear" | null;
@@ -755,11 +756,38 @@ export function SettingsDialog({
                     </div>
                   </SystemCard>
 
+                  <SystemCard icon={<ShieldCheck className="size-4" aria-hidden="true" />} title="按应用隐私遮罩">
+                    <PrivacyMaskCard initial={system.privacy_mask} />
+                  </SystemCard>
+
+                  <SystemCard icon={<Cpu className="size-4" aria-hidden="true" />} title="离线语音与浏览器 DOM（只读预览）">
+                    <p className="text-xs leading-5">
+                      离线语音：{system.voice
+                        ? `${system.voice.enabled ? "已启用" : "默认关闭"} · 状态 ${system.voice.state} · 分级 ${system.voice.tier}。${system.voice.hint}`
+                        : "状态未知。"}
+                      本项目不打包/下载模型权重，音频不联网、不落盘；识别文本仅填入草稿。
+                    </p>
+                    {system.voice ? (
+                      <ul className="mt-2 space-y-1 text-xs leading-5 text-ink-600">
+                        {system.voice.tiers.map((tier) => (
+                          <li key={tier.id}>
+                            {tier.label}：{tier.approx_size}，{tier.languages}；{tier.licence_note}。
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    <p className="mt-2 text-xs leading-5">
+                      浏览器 DOM 只读观察：{system.browser_dom
+                        ? `${system.browser_dom.enabled ? "已启用" : "默认关闭"}。${system.browser_dom.note}`
+                        : "状态未知。"}
+                    </p>
+                  </SystemCard>
+
                   <SystemCard icon={<FlaskConical className="size-4" aria-hidden="true" />} title="已知缺口（基础预览）">
                     <ul className="list-disc space-y-1.5 pl-4 text-xs leading-5">
                       <li>截图仅支持获准的 Windows 前台窗口，尚无剪贴板与 macOS AX / Linux AT-SPI 驱动。</li>
                       <li>手机伴侣支持局域网和自托管公网中继，真实 Windows 任务需要电脑授权。</li>
-                      <li>本地听写入口{system.local_dictation ? "已启用，需浏览器提供中文离线识别" : "已关闭，可通过 --dictation 开启"}。尚无语音输出与 MCP Server。</li>
+                      <li>本地听写入口{system.local_dictation ? "已启用，需浏览器提供中文离线识别" : "已关闭，可通过 --dictation 开启"}；离线语音为接口先行（默认关闭、无引擎降级、不打包权重），尚无语音输出；MCP 为只读版。</li>
                       <li>尚无签名安装包；模型真实连通性需自备 Key 验证。</li>
                     </ul>
                   </SystemCard>
