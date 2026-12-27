@@ -796,7 +796,7 @@ export function SettingsDialog({
             </div>
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-950/8 bg-paper-100/60 px-5 py-4 sm:px-7">
               <p className="text-[11px] leading-5 text-ink-500">
-                当前版本号 {system?.version ?? "0.3.0a6"} · 状态：v0.3 Alpha Preview
+                当前版本号 {system?.version ?? "0.4.0b1"} · 状态：v0.4 Beta Preview
               </p>
               <a
                 href="https://github.com/D-sp-wq/openhandrail/blob/main/docs/security-model.md"

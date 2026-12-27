@@ -778,7 +778,7 @@ class WindowsInputDriverTests(unittest.TestCase):
         self.assertTrue(block["real_input"])
         self.assertNotIn("open_app", block["actions"])
         self.assertIn("windows-input", block["note"])
-        self.assertEqual(payload["release_channel"], "v0.3-alpha")
+        self.assertEqual(payload["release_channel"], "v0.4-beta")
         # The read-only observer block stays accurate: it is not an input capability.
         self.assertFalse(payload["uia_observer"]["real_input"])
 

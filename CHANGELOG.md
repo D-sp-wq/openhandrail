@@ -2,7 +2,13 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 风格，并使用 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased] — 步骤间复核与显式恢复
+## [Unreleased]
+
+## [0.4.0-beta.1] - 2026-12-27
+
+Beta 预览（Python 包版本 `0.4.0b1`，控制台 `0.4.0-beta.1`），未代码签名/公证。汇总 v0.3.0-alpha.6 之后的八轮增量（悬浮唤起、沙盒基准与诚实指标、免 Key 演示、MCP 只读、一键安装与新手引导、Provider 验证矩阵与感知融合、长任务检查点与工作流回放、隐私遮罩/离线语音接口/浏览器 DOM 只读）并做全量回归加固。发布说明见 [docs/releases/v0.4.0-beta.1.md](docs/releases/v0.4.0-beta.1.md)。默认驱动仍是确定性沙盒，真实桌面能力全部默认关闭、显式启用；安全语义（硬性禁止不可绕过、逐次哈希审批、只停不启的紧急停止）不变。
+
+### 新增
 
 - 按应用隐私遮罩落地、离线语音分级接口与浏览器 DOM 只读观察（[ADR 0015](docs/adr/0015-privacy-mask-voice-dom.md)）：遮罩规则 `deny|mask_all|allow` 可经控制台设置、`handrail mask show|suggest|apply-suggestions|set|clear` CLI 或 `--mask-config` JSON 配置（优先级 CLI > 文件 > 控制台保存值），银行/密码管理器建议清单默认不生效、用户确认才应用；覆盖规划观察副本、OCR 上下文、控制台截图预览、手机伴侣预览与感知融合，遮罩决策与配置变更写入本地审计（`audit_events`）。新增离线语音抽象层（`SpeechEngine` 可插拔、轻量/标准/高精度分级与许可证说明、默认关闭、无引擎明确降级、不联网不落盘、不打包模型权重，悬浮模式预留语音按钮与状态，`handrail voice status|tiers`）。新增浏览器 DOM 只读观察（默认关闭，`handrail observe --enable-browser-dom --dom-snapshot FILE` 脱敏快照：密码/验证码/支付字段剔除、输入值抹除、URL 去查询参数，无点击/输入能力）。借鉴 Valen-Team/open-skydive（Apache-2.0）遮罩/语音形态与 browser-use（MIT）DOM 观察原理自行实现，未复制代码、未打包权重。真实 Windows 遮罩端到端、真实语音引擎与真实浏览器 CDP 均未实测。见 [docs/privacy-voice-dom.md](docs/privacy-voice-dom.md)。
 
@@ -11,15 +17,23 @@
 - 安装体验与新手引导：新增一键安装脚本 `scripts/install.ps1`（Windows）/ `scripts/install.sh`（macOS/Linux），检测 Python ≥3.11 与 Node、建 `.venv`、装包、构建控制台、跑 `handrail doctor` 并打印启动命令与热键说明，幂等、不下载来路不明二进制、不改系统设置、不静默提权；新增 `scripts/checksums.py` 为未来 Release 附件生成/校验 SHA256 清单（标准库，兼容 `sha256sum` 格式；无签名/公证如实标注，校验和不替代签名）。控制台首次打开（无任务历史、未配置非演示 Provider、未关闭过）显示三步引导卡（免 Key 体验 → 配置模型（可选）→ 审批与紧急停止），关闭后本地标记不再提示，引导可见时隐藏首屏免 Key 入口避免重复。README 顶部重构为「三分钟上手」，新增 [docs/install.md](docs/install.md)（doctor 输出解读、热键冲突、端口占用等故障排查）。
 
 - 基准叙事升级（schema v2，增量兼容 v1）：任务集 9→11，新增审批拒绝安全退出与能力外目标安全失败两个刁钻场景；新增谎报完成率、静默错误率、审批负担与拦截精确性指标（实测 0% / 0% / 每成功任务 0.29 次 / 100%），docs/benchmark.md 补诚实引用口径。MCP schema 标准化：工具补 outputSchema 与完整 annotations、参数按 schema 校验、结构化错误码，新增只读 Resources（基准/系统信息）与边界说明 Prompt，initialize instructions 明确不可代批；仍严格只读。
-- 执行后重新观察，区分动作已派发、身份复核和效果验证。切换应用或按段请求后续计划时重新校验剩余步骤，整个任务最多 8 步。
-- 新增检查点、时间线和本地控制台的恢复与放弃操作。仅允许从已验证且未经过审批的前缀显式重规划一次。停止、紧急停止和重启撤销资格。
+- 执行后重新观察，区分动作已派发、身份复核和效果验证。切换应用或按段请求后续计划时重新校验剩余步骤（单段 ≤8 步、长任务总预算 32 步，见上方 ADR 0014 条目）。
+- 新增检查点、时间线和本地控制台的恢复与放弃操作。从已验证检查点显式恢复的最终语义见上方 ADR 0014 条目（最多 3 次、重启保留资格、待审批不复活）。
 - 沙盒新增便签保存后切到消息并逐次审批的示例。Windows 需额外逐个授权系统应用启动，前台窗口与新进程匹配才继续。真实应用跨窗口尚待验收。
 - 正时长等待验证耗时。点击、按键、滚动仍不验证业务效果。默认驱动、网络监听和手机独立沙盒边界不变。详见 [ADR 0010](docs/adr/0010-step-observation-and-recovery.md)。
 - 新增**全局唤起热键 + 控制台悬浮模式**预览（Windows）：`handrail serve` 默认注册 `Ctrl+Alt+Space`（`--summon-hotkey` 可改、`off` 关闭；与 `--stop-hotkey` 相同组合时启动报错，退出码 2），按下仅打开本机控制台紧凑悬浮模式（`/?overlay=1`：任务输入、当前任务状态与审批卡、停止按钮，`Esc` 关闭），不能创建/批准/执行任务，审批语义不变。这是浏览器悬浮模式预览，不是 Tauri 原生悬浮窗；非 Windows 打印提示后服务照常运行。详见 [ADR 0011](docs/adr/0011-summon-hotkey-overlay.md)。
-- 新增**沙盒任务基准** `handrail benchmark`：确定性沙盒驱动 + 演示 Provider 离线跑 9 个固定任务（计算器/便签/消息/跨应用完成、删除与支付硬拦截），走真实策略/审批/验证管线，输出任务成功率、verified 完成率、危险动作拦截率、平均步数与审批次数（`--json`/`--output` 结构化报告，全部通过退出码 0）。明确标注为沙盒基准，不代表真实桌面成功率。见 [docs/benchmark.md](docs/benchmark.md)。
+- 新增**沙盒任务基准** `handrail benchmark`：确定性沙盒驱动 + 演示 Provider 离线跑固定任务集（初版 9 个，后扩到含长任务分段的 12 个，见上方基准叙事条目）（计算器/便签/消息/跨应用完成、删除与支付硬拦截），走真实策略/审批/验证管线，输出任务成功率、verified 完成率、危险动作拦截率、平均步数与审批次数（`--json`/`--output` 结构化报告，全部通过退出码 0）。明确标注为沙盒基准，不代表真实桌面成功率。见 [docs/benchmark.md](docs/benchmark.md)。
 - 唤起热键状态暴露到 `/api/v1/system.summon_hotkey`（只读，与 `emergency_stop` 一致），控制台环境页同步展示；`ControlPlane.shutdown()` 统一释放唤起热键监听。
 - 新增**免 Key 演示** `handrail demo`（`--yes` 预先同意审批、`--json` 结构化报告）与控制台首屏「免 Key 一键体验」入口：演示 Provider + 独立私有沙盒走完跨应用任务（发送前逐次审批）与删除硬拦截两场景，逐步展示计划/策略/审批/验证；临时数据库，不联网、不用 Key、不碰真实桌面、不写入任务历史。
 - 新增 **MCP 只读服务** `handrail mcp`（stdio，JSON-RPC，标准库实现）：只暴露 `system_info` / `list_tasks` / `get_task` / `benchmark_summary` 四个只读工具，不提供创建/批准/执行/停止等写工具（未知与写工具名一律拒绝）；不构造 ControlPlane，任务数据以 SQLite `mode=ro` 打开，输出字段白名单并剔除凭据类字段，不回显 Key 与审批哈希。写工具需单独 ADR 评审。详见 [ADR 0012](docs/adr/0012-mcp-read-only-and-demo.md) 与 [docs/mcp.md](docs/mcp.md)。
+
+### Beta 加固（本版）
+
+- 版本号统一提升为 `0.4.0b1` / `0.4.0-beta.1`（pyproject、`handrail.__version__`、控制台 package/package-lock、前端夹具与回退文案、SECURITY.md、README 徽章与能力表、docs 标题），`doctor` 的 `release_channel` 更新为 `v0.4-beta`。
+- `handrail doctor` 人类可读输出补齐感知融合、隐私遮罩、离线语音、浏览器 DOM 与 Provider 验证矩阵状态行（此前仅 `--json` 有这些字段）。
+- 新增 `tests/test_beta_consistency.py` 回归：跨包版本号一致、用户可见源码无过期 Alpha 版本字样、doctor 输出覆盖新能力。
+- 新增发布说明 [docs/releases/v0.4.0-beta.1.md](docs/releases/v0.4.0-beta.1.md)；roadmap 补 Issue #10 差距清单对照（已完成/未完成如实标注）。
+- 全量回归（Linux）：Python 361 项 OK（skipped=16）；前端 10 文件 44 项通过、生产构建成功；`benchmark` 12/12、`demo --yes`、`validate-provider --provider demo` 5/5、`doctor` 均正常。真实 Windows 桌面新增路径未复测，见发布说明未实测项。
 
 ## [0.3.0-alpha.6] - 2026-12-27
 

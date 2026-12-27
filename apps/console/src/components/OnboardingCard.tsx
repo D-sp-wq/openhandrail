@@ -78,7 +78,7 @@ export function OnboardingCard({
     },
     {
       title: "最后了解审批与紧急停止",
-      body: "发送、提交等外部副作用逐次审批；支付、删除等硬性禁止，审批也绕不过。Windows 上 Ctrl+Alt+Shift+Escape 可紧急停止全部任务，只停不启。当前是 v0.3 Alpha 预览，默认沙盒，真实桌面输入默认关闭。",
+      body: "发送、提交等外部副作用逐次审批；支付、删除等硬性禁止，审批也绕不过。Windows 上 Ctrl+Alt+Shift+Escape 可紧急停止全部任务，只停不启。当前是 v0.4 Beta 预览，默认沙盒，真实桌面输入默认关闭。",
       action: (
         <Button variant="secondary" size="sm" onClick={onOpenSystemSettings}>
           <Hand className="size-4" aria-hidden="true" />

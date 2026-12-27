@@ -553,7 +553,7 @@ def _doctor_payload(data_dir: Path, web_dir: Path) -> dict[str, object]:
             "remember_key_supported": bool(vault.persistent),
         },
         "network_boundary": "loopback-only",
-        "release_channel": "v0.3-alpha",
+        "release_channel": "v0.4-beta",
     }
 
 
@@ -610,6 +610,15 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
             print(f"唤起热键：{summon['default_hotkey_label']} 当前不可用（{summon['error_message']}）")
     else:
         print("唤起热键：当前平台不支持（仅 Windows；可手动打开 /?overlay=1）")
+    print("感知融合只读观察：默认关闭（handrail observe --enable-perception-fusion 显式启用；密码剔除、截图不落盘）")
+    mask = payload["privacy_mask"]
+    print(
+        f"按应用隐私遮罩：已配置 {mask['rule_count']} 条规则"
+        "（建议清单默认不生效；handrail mask suggest 查看、apply-suggestions 确认应用）"
+    )
+    print("离线语音：默认关闭（接口先行、无引擎降级文字输入；handrail voice status 查看分级）")
+    print("浏览器 DOM 只读观察：默认关闭（handrail observe --enable-browser-dom --dom-snapshot FILE；无点击/输入能力）")
+    print("Provider 验证矩阵：handrail validate-provider（沙盒探针、脱敏报告；真实模型尚未实测）")
     return 0
 
 
