@@ -32,7 +32,7 @@ describe("OnboardingCard", () => {
     expect(screen.getByText("最后了解审批与紧急停止")).toBeInTheDocument();
     expect(screen.getByText(/不联网、不碰真实桌面/)).toBeInTheDocument();
     expect(screen.getByText(/Ctrl\+Alt\+Shift\+Escape/)).toBeInTheDocument();
-    expect(screen.getByText(/Alpha 预览/)).toBeInTheDocument();
+    expect(screen.getByText(/Beta 预览/)).toBeInTheDocument();
   });
 
   it("wires each step action and both dismiss controls", async () => {

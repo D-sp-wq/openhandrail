@@ -2,20 +2,20 @@
 
 > **工作区预览** · [Windows 便携版、Android 安装包、局域网与公网配对说明](docs/MOBILE.md)。保留 Python 执行内核，新增 Go TLS 网关、Expo 手机应用和可选的本地听写。手机默认使用独立沙盒。可在电脑上单独授权前台截图与离线 OCR、已注册应用和窗口、主屏连续画面与逐次审批。支持自托管 Go 公网中继。默认关闭远程连接。
 
-**先过护栏，再动桌面。** OpenHandrail 是一个安全优先、模型中立的开源桌面智能体（Computer-Use Agent）基础项目。v0.1 把“动作不越权、审批不可绕过、结果可验证、过程可审计”做成可运行、可测试的本地控制面与控制台；v0.2 Alpha 在 Windows 上补齐了显式可选的系统凭据库持久化与 UI Automation 只读观察预览；v0.3 Alpha 进一步交付默认关闭、显式启用的 **Windows 受控输入预览**（SendInput 点击/输入/按键/滚动）。连续视觉感知、实时语音与跨平台安装包按[路线图](docs/roadmap.md)推进。
+**先过护栏，再动桌面。** OpenHandrail 是一个安全优先、模型中立的开源桌面智能体（Computer-Use Agent）基础项目。v0.1 把“动作不越权、审批不可绕过、结果可验证、过程可审计”做成可运行、可测试的本地控制面与控制台；v0.2 Alpha 在 Windows 上补齐了显式可选的系统凭据库持久化与 UI Automation 只读观察预览；v0.3 Alpha 进一步交付默认关闭、显式启用的 **Windows 受控输入预览**（SendInput 点击/输入/按键/滚动）；**v0.4 Beta（v0.4.0-beta.1）** 在此基础上补齐悬浮唤起、沙盒基准与诚实指标、免 Key 演示、MCP 只读服务、一键安装与新手引导、Provider 验证矩阵、感知融合只读观察、长任务检查点与工作流回放、按应用隐私遮罩、离线语音接口与浏览器 DOM 只读观察。连续视觉感知、实时语音与跨平台安装包按[路线图](docs/roadmap.md)推进。
 
 [![CI](https://github.com/D-sp-wq/openhandrail/actions/workflows/ci.yml/badge.svg)](https://github.com/D-sp-wq/openhandrail/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Status](https://img.shields.io/badge/status-v0.3%20alpha%20preview-orange.svg)](CHANGELOG.md)
+[![Status](https://img.shields.io/badge/status-v0.4%20beta%20preview-orange.svg)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-> **v0.3.0-alpha.6 预发布版（2026-12-27）**：默认仍只运行确定性沙盒驱动，**不会读取或控制真实桌面**。Windows 上已有：显式可选的 Windows 凭据管理器持久化；需显式选择（`handrail serve --driver windows-uia`）的 UI Automation 只读观察预览；以及需显式选择（`handrail serve --driver windows-input`）的**受控输入预览**（SendInput 点击/输入/按键/滚动/等待，默认关闭；每个输入事件前复核前台窗口与控件指纹，密码字段拒绝输入）。v0.3.0-alpha.2 追加：UIA 只读观察读取 `Enabled`/`Offscreen` 并有单次 3 秒超时保护；受控输入在输入前拒绝 `enabled=false`/`offscreen=true` 的控件。v0.3.0-alpha.3 追加：`windows-input` 的 `ActionResult` 返回契约（`ACTION_RESULT_CONTRACT`，`OBSERVATION_TIMEOUT` 只属于会重新观察的 `click_element`/`type_text`）与对应回归测试。v0.3.0-alpha.4 追加：`type_text` 的只读 ValuePattern 文本读回校验（读回与 `before + text` 一致才 `verified=True`，其余动作、不可读回或不一致时仍为 `unverified`）。v0.3.0-alpha.5 追加：UIA 观察元素新增跨帧稳定的 `runtime_id`（UIA RuntimeId），`windows-input` 按 runtime id（缺失时回退指纹）定位控件——控件改名后仍可定位、同名控件可按 runtime id 区分、runtime id 变化即拒绝。v0.3.0-alpha.6 追加：**Windows 全局紧急停止热键**（`handrail serve` 默认注册 `Ctrl+Alt+Shift+Escape`，`--stop-hotkey` 可改、`off` 关闭；按下立即停止所有活跃任务，只停不启，[ADR 0009](docs/adr/0009-emergency-stop-hotkey.md)）。尚未实现：高帧率音视频、剪贴板、macOS Accessibility、Linux AT-SPI、通用跨应用操作、全双工语音、Tauri 安装包、macOS/Linux 系统凭据库适配器、手机全链路真机验收、MCP 写工具 / 插件生态与多用户认证（MCP 只读版见下表）。下文包含未发布的步骤间观察与恢复增量，详见 [ADR 0010](docs/adr/0010-step-observation-and-recovery.md)。
+> **v0.4.0-beta.1 预发布版（2026-12-27）**：Beta 预览，**未代码签名/公证**，默认仍只运行确定性沙盒驱动，**不会读取或控制真实桌面**；真实桌面能力（Windows UIA 只读观察、受控输入、截图/OCR、感知融合、浏览器 DOM）全部默认关闭、显式启用。亮点、已知限制与未实测项见 [发布说明](docs/releases/v0.4.0-beta.1.md)，能力细节见下表。
 
 ![OpenHandrail 控制台首页](docs/assets/console-home.png)
 
 ## 现在能做什么
 
-| 能力 | v0.3 Alpha 实际状态 |
+| 能力 | v0.4 Beta 实际状态 |
 | --- | --- |
 | 本地控制面 + Web 控制台 | Python 本地 HTTP 服务 + React 19 / TypeScript / Tailwind CSS 4 控制台；仅绑定 `127.0.0.1`，可打包为 Windows 便携程序，无常驻后台服务 |
 | 确定性沙盒驱动 | 计算器、便签、消息、文件、结账 5 个模拟应用；有真实内存状态变化，可验证动作结果；**不接触真实桌面** |
@@ -118,7 +118,7 @@ Windows 上 `handrail serve` 会自动检测 Windows 凭据管理器。在“模
 
 Windows 上想体验只读控件树观察，可显式选择只读驱动：`handrail serve --driver windows-uia`（默认仍是 `sandbox`）。该驱动没有动作能力，`act` 模式会以 `DRIVER_READ_ONLY` 诚实失败，适合配合 `dry_run` / `guide` 或真实模型做规划验证；`--driver windows-probe` 只读取屏幕尺寸与前台窗口元数据。非 Windows 平台选择这两个驱动会直接报错退出。
 
-默认 `handrail serve` 使用确定性沙盒。选择演示模型和执行模式，输入「在便签写入“周五复盘”并保存草稿，然后给团队发送消息：周五复盘」。任务经过两次跨窗口规划，第 6 步需一次性审批。任务详情显示检查点。仅指定的瞬时失败有一次恢复机会，恢复会重新观察并只规划剩余工作。拒绝、停止、紧急停止、服务重启或动作送达后复核失败都不能恢复。
+默认 `handrail serve` 使用确定性沙盒。选择演示模型和执行模式，输入「在便签写入“周五复盘”并保存草稿，然后给团队发送消息：周五复盘」。任务经过两次跨窗口规划，第 6 步需一次性审批。任务详情显示检查点。瞬时失败或服务重启后可从全验证检查点手动恢复（最多 3 次，不重放已验证步、待审批不复活、指纹不一致 fail-closed）；拒绝、停止、紧急停止或已消费审批的前缀不能恢复。
 
 Windows 受控输入需显式选择 `handrail serve --driver windows-input`。若再指定 `--allow-app notepad`，演示模型可尝试「打开记事本并输入“hello”」。只有新前台窗口属于启动的子进程，且 UIA 观察未截断并有唯一可编辑目标时才输入。程序转交、复用窗口或目标不明确时停止。`--allow-app mspaint` 可单独授权画图启动。可组合授权 `--allow-app charmap --allow-app notepad`，尝试「打开字符映射表，然后打开记事本并输入“周五复盘”」。截图另需 `--capture-app notepad.exe`。手机真实桌面需 `--mobile-desktop`、局域网 HTTPS 网关和设备授权。见 [截图与跨应用示例](docs/MOBILE.md)。详情见 [安全模型](docs/security-model.md)。
 
@@ -141,7 +141,7 @@ npm --prefix apps/console test
 npm --prefix apps/console run build
 ```
 
-v0.3.0-alpha.6 在 Windows 上实测：Python 234 项测试中 216 项通过、18 项默认跳过（真实 Windows 凭据管理器 1 项、真实 UIA 只读观察 1 项、真实受控输入 9 项、真实全局热键 4 项、非 Windows 降级路径 3 项）；显式启用后全部通过（`OPENHANDRAIL_TEST_OS_VAULT=1`、`OPENHANDRAIL_TEST_UIA=1`、`OPENHANDRAIL_TEST_INPUT=1`、`OPENHANDRAIL_TEST_HOTKEY=1`），全量 231 passed / 3 skipped（仅剩非 Windows 平台条件跳过）。`pytest tests -q -rs` 结果一致（216 passed, 18 skipped；显式启用后 231 passed, 3 skipped）。前端 21 项测试通过，生产构建成功。CI 在 Ubuntu / Windows 上运行 Python 3.11 / 3.12 / 3.13 矩阵，在 macOS 上运行 Python 3.12，Python 步骤先 `python -m pip install -e ".[dev]"`，再用 `python -m pytest -q -rs` 与 `python -m unittest discover -s tests -q` 运行测试；另在 Ubuntu 上运行前端测试与构建。详细验证范围与未覆盖项见 [CHANGELOG.md](CHANGELOG.md)。
+v0.4.0-beta.1 在 Linux 上全量回归：Python 361 项测试 OK（skipped=16，跳过项为真实 Windows 凭据管理器/UIA/受控输入/热键等 opt-in 集成与平台条件项）；前端 10 个文件 44 项测试通过，生产构建成功；`handrail benchmark` 12/12 通过（沙盒基准），`handrail demo --yes` 与 `handrail validate-provider --provider demo`（5/5）均退出码 0。真实 Windows 集成需在 Windows 上显式启用 `OPENHANDRAIL_TEST_OS_VAULT=1`、`OPENHANDRAIL_TEST_UIA=1`、`OPENHANDRAIL_TEST_INPUT=1`、`OPENHANDRAIL_TEST_HOTKEY=1` 运行，本 Beta 未在真实 Windows 桌面复测新增的遮罩/感知融合/回放路径。CI 在 Ubuntu / Windows 上运行 Python 3.11 / 3.12 / 3.13 矩阵，在 macOS 上运行 Python 3.12，Python 步骤先 `python -m pip install -e ".[dev]"`，再用 `python -m pytest -q -rs` 与 `python -m unittest discover -s tests -q` 运行测试；另在 Ubuntu 上运行前端测试与构建。详细验证范围与未覆盖项见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 5 分钟安全演示（演示 Provider，无需 API Key）
 

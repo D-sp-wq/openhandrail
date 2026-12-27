@@ -1,6 +1,6 @@
 # 安装与故障排查
 
-OpenHandrail 目前是 v0.3 Alpha 预览，**没有代码签名（Windows）/ 公证（macOS）的安装包**，
+OpenHandrail 目前是 v0.4 Beta 预览（v0.4.0-beta.1），**没有代码签名（Windows）/ 公证（macOS）的安装包**，
 也没有自动更新。受支持的安装方式是从源码一键脚本安装；默认运行确定性沙盒，
 不读取、不控制真实桌面。
 

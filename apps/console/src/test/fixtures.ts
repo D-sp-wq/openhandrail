@@ -2,7 +2,7 @@ import type { PlanStep, ProviderInfo, SystemInfo, Task, TaskEvent } from "../typ
 
 export const systemFixture: SystemInfo = {
   name: "OpenHandrail",
-  version: "0.3.0a6",
+  version: "0.4.0b1",
   runtime: "python",
   python: "3.12.6",
   platform: "windows",

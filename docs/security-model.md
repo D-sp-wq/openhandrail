@@ -1,6 +1,6 @@
-# 安全模型（v0.3.0-alpha.6 与未发布增量）
+# 安全模型（v0.4.0-beta.1）
 
-本文说明 v0.3.0-alpha.6 的信任边界、已实施控制与残余风险。它不是“完整桌面 Agent 安全认证”；默认驱动不控制真实桌面。Windows 上新增的 **受控输入预览**（`--driver windows-input`，默认关闭）是第一个会注入真实键鼠输入的驱动，其安全评审记录见 [ADR 0008](adr/0008-windows-controlled-input-preview.md)；已有 UI Automation 观察仍为只读 preview。Windows 上另有默认开启的**全局紧急停止热键**（`RegisterHotKey`，只停不启，评审见 [ADR 0009](adr/0009-emergency-stop-hotkey.md)）。工作区新增了可选的 Windows 截图、离线 OCR 与手机受控任务。剪贴板和 macOS/Linux 驱动仍未实现。
+本文说明 v0.4.0-beta.1 的信任边界、已实施控制与残余风险。它不是“完整桌面 Agent 安全认证”；默认驱动不控制真实桌面。Windows 上新增的 **受控输入预览**（`--driver windows-input`，默认关闭）是第一个会注入真实键鼠输入的驱动，其安全评审记录见 [ADR 0008](adr/0008-windows-controlled-input-preview.md)；已有 UI Automation 观察仍为只读 preview。Windows 上另有默认开启的**全局紧急停止热键**（`RegisterHotKey`，只停不启，评审见 [ADR 0009](adr/0009-emergency-stop-hotkey.md)）。工作区新增了可选的 Windows 截图、离线 OCR 与手机受控任务。剪贴板和 macOS/Linux 驱动仍未实现。
 
 ## 资产与信任边界
 
