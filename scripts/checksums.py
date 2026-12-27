@@ -30,6 +30,16 @@ from pathlib import Path
 _CHUNK = 1024 * 1024
 
 
+def _report(message: str, *, error: bool = False) -> None:
+    stream = sys.stderr if error else sys.stdout
+    try:
+        print(message, file=stream)
+    except UnicodeEncodeError:
+        # Windows 重定向输出可能使用 cp1252。只转义无法显示的字符，不改清单或全局编码。
+        encoding = stream.encoding or "ascii"
+        print(message.encode(encoding, "backslashreplace").decode(encoding), file=stream)
+
+
 def sha256_of(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -42,20 +52,20 @@ def generate(files: list[Path], output: Path) -> int:
     lines: list[str] = []
     for file in files:
         if not file.is_file():
-            print(f"错误：文件不存在：{file}", file=sys.stderr)
+            _report(f"错误：文件不存在：{file}", error=True)
             return 2
         # 清单只记文件名，方便用户在附件目录直接校验。
         lines.append(f"{sha256_of(file)}  {file.name}")
     output.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"已写入 {output}（{len(lines)} 个文件）")
+    _report(f"已写入 {output}（{len(lines)} 个文件）")
     for line in lines:
-        print(line)
+        _report(line)
     return 0
 
 
 def verify(manifest: Path) -> int:
     if not manifest.is_file():
-        print(f"错误：清单不存在：{manifest}", file=sys.stderr)
+        _report(f"错误：清单不存在：{manifest}", error=True)
         return 2
     base = manifest.resolve().parent
     failures = 0
@@ -66,27 +76,27 @@ def verify(manifest: Path) -> int:
             continue
         parts = line.split(None, 1)
         if len(parts) != 2 or len(parts[0]) != 64:
-            print(f"无法解析的行：{raw}", file=sys.stderr)
+            _report(f"无法解析的行：{raw}", error=True)
             failures += 1
             continue
         expected, name = parts[0].lower(), parts[1].lstrip("*").strip()
         target = base / name
         checked += 1
         if not target.is_file():
-            print(f"{name}: 缺失")
+            _report(f"{name}: 缺失")
             failures += 1
         elif sha256_of(target) == expected:
-            print(f"{name}: OK")
+            _report(f"{name}: OK")
         else:
-            print(f"{name}: 校验失败（文件与发布版本不一致，不要运行）")
+            _report(f"{name}: 校验失败（文件与发布版本不一致，不要运行）")
             failures += 1
     if checked == 0:
-        print("错误：清单里没有可校验的条目。", file=sys.stderr)
+        _report("错误：清单里没有可校验的条目。", error=True)
         return 2
     if failures:
-        print(f"校验未通过：{failures}/{checked} 个文件有问题。", file=sys.stderr)
+        _report(f"校验未通过：{failures}/{checked} 个文件有问题。", error=True)
         return 1
-    print(f"全部 {checked} 个文件校验通过。")
+    _report(f"全部 {checked} 个文件校验通过。")
     return 0
 
 

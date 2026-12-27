@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "checksums.py"
@@ -15,6 +17,21 @@ _spec.loader.exec_module(checksums)
 
 
 class ChecksumsScriptTests(unittest.TestCase):
+    def test_redirected_output_with_limited_encoding(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            artifact = Path(tmp) / "附件.zip"
+            manifest = Path(tmp) / "SHA256SUMS"
+            artifact.write_bytes(b"release")
+            with io.TextIOWrapper(io.BytesIO(), encoding="cp1252", write_through=True) as stream:
+                with redirect_stdout(stream), redirect_stderr(stream):
+                    self.assertEqual(checksums.generate([artifact], manifest), 0)
+                    self.assertIn("  附件.zip", manifest.read_text(encoding="utf-8"))
+                    self.assertEqual(checksums.verify(manifest), 0)
+                    artifact.unlink()
+                    self.assertEqual(checksums.verify(manifest), 1)
+                    self.assertEqual(checksums.generate([artifact], manifest), 2)
+                self.assertIn(b".zip: OK", stream.buffer.getvalue())
+
     def test_generate_then_verify_roundtrip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
