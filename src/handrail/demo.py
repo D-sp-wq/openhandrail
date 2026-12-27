@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Callable
 
@@ -135,8 +136,11 @@ def run_demo(
     decide = approve or (lambda pending: True)
     say = emit or (lambda line: None)
     say(DISCLAIMER)
-    with tempfile.TemporaryDirectory(prefix="openhandrail-demo-") as tmp:
-        plane = ControlPlane(Repository(Path(tmp) / "demo.db"))
+    with (
+        tempfile.TemporaryDirectory(prefix="openhandrail-demo-") as tmp,
+        closing(Repository(Path(tmp) / "demo.db")) as repo,
+    ):
+        plane = ControlPlane(repo)
         try:
             say("\n场景一：跨应用任务（便签 → 消息，发送前逐次审批）")
             main = _run_scene(

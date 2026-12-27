@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import tempfile
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -158,8 +159,11 @@ def _run_case(plane: ControlPlane, case: BenchmarkCase, *, timeout: float = 10.0
 def run_benchmark(cases: tuple[BenchmarkCase, ...] = CASES) -> dict[str, Any]:
     """Run every case in a throwaway database; returns the report dict."""
 
-    with tempfile.TemporaryDirectory(prefix="openhandrail-benchmark-") as tmp:
-        plane = ControlPlane(Repository(Path(tmp) / "benchmark.db"))
+    with (
+        tempfile.TemporaryDirectory(prefix="openhandrail-benchmark-") as tmp,
+        closing(Repository(Path(tmp) / "benchmark.db")) as repo,
+    ):
+        plane = ControlPlane(repo)
         try:
             results = [_run_case(plane, case) for case in cases]
         finally:
