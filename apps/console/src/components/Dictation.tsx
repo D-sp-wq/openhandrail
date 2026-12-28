@@ -23,7 +23,7 @@ export function Dictation({ onText, onListen, busy }: {
 }) {
   const current = useRef<Recognizer | null>(null);
   const [active, setActive] = useState(false);
-  const [hint, setHint] = useState("听写内容只填入草稿，提交前请核对。");
+  const [hint, setHint] = useState("");
   useEffect(() => {
     function cancel() {
       const previous = current.current;

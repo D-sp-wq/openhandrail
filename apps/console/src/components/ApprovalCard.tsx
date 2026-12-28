@@ -120,9 +120,6 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact
               <ShieldAlert className="size-4.5" aria-hidden="true" />
             </span>
             <div>
-              {!compact && <div className="text-[11px] font-bold uppercase tracking-[0.18em] text-signal-700">
-                Human approval required
-              </div>}
               <h2 id="approval-title" className="text-base font-bold text-ink-950">
                 这个动作需要你亲自决定
               </h2>
@@ -218,18 +215,12 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact
           </ul>
         </div>
 
-        <details open={!compact} className="rounded-xl border border-signal-500/15 bg-signal-50/60 px-3.5 py-2.5">
-          <summary className="cursor-pointer text-[10px] font-bold uppercase tracking-[0.16em] text-signal-700">
-            绑定动作哈希 · 一次性
-          </summary>
-          <code className="mt-1 block break-all text-[11px] leading-5 text-ink-700">
-            {approval.action_hash}
-          </code>
+        <details className="text-xs text-ink-600">
+          <summary className="cursor-pointer">技术详情</summary>
+          动作摘要（一次性）<code className="block break-all">{approval.action_hash}</code>
         </details>
-
         <p className="text-xs leading-5 text-ink-500">
           批准只对当前步骤的精确动作生效，且仅可使用一次；动作变化、审批过期或任务停止后立即失效。
-          桌面策略引擎会在执行前再次校验授权与目标。
         </p>
 
         {error ? (

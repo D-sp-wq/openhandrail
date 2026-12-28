@@ -59,17 +59,12 @@ export function OverlayView({
     <div className="paper-grid min-h-dvh">
       <header className="sidebar-texture sticky top-0 z-30 border-b border-white/10 px-4 py-3 text-paper-50">
         <div className="mx-auto flex w-full max-w-[720px] items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <BrandMark className="size-8" />
-            <span>
+            <div className="flex items-center gap-2.5">
+              <BrandMark className="size-8" />
               <span className="block text-sm font-extrabold leading-tight tracking-tight">
                 OpenHandrail 悬浮模式
               </span>
-              <span className="block text-[11px] text-paper-200/70">
-                输入任务，或处理当前审批；Esc 关闭
-              </span>
-            </span>
-          </div>
+            </div>
           <button
             type="button"
             aria-label="关闭悬浮窗"
@@ -92,7 +87,6 @@ export function OverlayView({
           key={task?.id ?? "new-task"}
           compact
           providers={providers}
-          driverName={system?.driver.display_name ?? "确定性沙盒 (Demo Sandbox)"}
           realInput={system?.driver.real_input ?? false}
           vision={system?.vision}
           driverId={system?.driver.id}

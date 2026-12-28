@@ -10,6 +10,7 @@ Key invariants:
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import platform
 import threading
@@ -465,6 +466,7 @@ class ControlPlane:
             **caps.to_dict(),
             "config": {
                 "revision": self._provider_revision[provider_id],
+                "endpoint_id": hashlib.sha256((state["base_url"] or "").encode()).hexdigest(),
                 "model": state["model"],
                 "base_url": state["base_url"],
                 "has_api_key": bool(state["api_key"]),

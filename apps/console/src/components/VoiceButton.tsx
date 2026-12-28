@@ -104,7 +104,7 @@ export function VoiceButton({ voice, busy, onActive, onText, onInterrupt }: {
     const failed = () => {
       if (session === current.current) finish("无法录音，请检查浏览器支持和麦克风权限，或改用文字输入。");
     };
-    session.timer = window.setTimeout(failed, 30000);
+    session.timer = window.setTimeout(() => { if (session === current.current) finish("开启麦克风超时，请检查浏览器权限提示。"); }, 30000);
     try {
       session.stop = await startRecording(session.controller.signal, failed);
       if (session !== current.current) return;
@@ -112,8 +112,19 @@ export function VoiceButton({ voice, busy, onActive, onText, onInterrupt }: {
       session.timer = window.setTimeout(() => void release(trigger), 30000);
       setPhase("recording");
       setHint("松开或满 30 秒后识别，按 Esc 取消。");
-    } catch {
-      failed();
+    } catch (error) {
+      if (session !== current.current) return;
+      const code = error instanceof Error || error instanceof DOMException ? error.name : "";
+      const hints: Record<string, string> = {
+        NotAllowedError: "麦克风访问被拒绝（NotAllowedError）。检查站点权限；若内置浏览器未弹窗，请在独立 Edge 或 Chrome 中打开此地址。",
+        NotFoundError: "找不到麦克风（NotFoundError）。请在 Windows 声音设置中检查输入设备。",
+        NotReadableError: "无法读取麦克风（NotReadableError）。请检查设备是否被占用或已断开。",
+        SecurityError: "当前浏览环境限制了麦克风访问，请使用独立浏览器。",
+        NotSupportedError: "当前浏览器不支持所需音频格式，请换用 Edge 或 Chrome。",
+      };
+      if (!navigator.mediaDevices?.getUserMedia) finish("此浏览器未提供麦克风接口。请在独立 Edge 或 Chrome 中打开当前地址。");
+      else if (typeof AudioContext === "undefined" || typeof AudioWorkletNode === "undefined") finish("此浏览器不支持录音处理组件，请换用独立浏览器。");
+      else finish(hints[code] ?? "录音组件启动失败（" + (code || "未知错误") + "），请刷新页面或换用独立浏览器。");
     }
   }
 
@@ -158,10 +169,11 @@ export function VoiceButton({ voice, busy, onActive, onText, onInterrupt }: {
         {recording ? "录音中" : phase === "transcribing" ? "识别中…" : onInterrupt ? "按住打断改口" : "按住说话"}
       </Button>
       <span id={hintId} role="status" className="min-w-0 flex-1 basis-48 text-xs leading-5 text-ink-600">
-        {ready ? phase === "idle" && onInterrupt
-          ? `按下${talkEnabled ? "按钮或 Ctrl+Alt+V " : "按钮"}即请求停止，松开后核对新草稿。`
-          : hint || `本机识别（${voice.language === "en-US" ? "英文" : "中文"}），按住按钮或${talkEnabled ? " Ctrl+Alt+V " : "空格键"}说话，仅填草稿。`
-          : voice?.hint ?? "离线语音默认关闭。"}
+        {ready
+          ? phase === "idle" && onInterrupt
+            ? `按下${talkEnabled ? "按钮或 Ctrl+Alt+V " : "按钮"}即请求停止，松开后核对新草稿。`
+            : hint
+          : voice?.hint ?? ""}
       </span>
     </div>
   );

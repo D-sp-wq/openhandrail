@@ -28,6 +28,7 @@ describe("ApprovalCard", () => {
       const resolve = vi.fn();
       render(<ApprovalCard approval={approval({ rule_id: "approval.mobile_desktop" })}
         busy={false} error={null} onResolve={resolve} />);
+      expect(screen.getByText("a".repeat(64)).closest("details")).not.toHaveAttribute("open");
       fireEvent.click(screen.getByText("3 秒后批准这一次"));
       fireEvent.click(screen.getByText("取消倒计时"));
       act(() => { vi.advanceTimersByTime(3100); });
@@ -37,14 +38,13 @@ describe("ApprovalCard", () => {
       expect(resolve).toHaveBeenCalledWith("approve_once");
     } finally { vi.useRealTimers(); }
   });
-  it("shows the exact action, hash and one-time decision buttons", async () => {
+  it("shows the exact action and one-time decision buttons", async () => {
     const user = userEvent.setup();
     const onResolve = vi.fn();
     render(<ApprovalCard approval={approval()} busy={false} error={null} onResolve={onResolve} />);
 
     expect(screen.getByTestId("approval-card")).toBeInTheDocument();
     expect(screen.getByText("点击 [发送消息]（send-message）")).toBeInTheDocument();
-    expect(screen.getByText("a".repeat(64))).toBeInTheDocument();
     expect(screen.getByText("外部副作用")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /批准这一次/ }));

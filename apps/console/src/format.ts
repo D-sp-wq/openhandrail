@@ -164,17 +164,6 @@ export function modeLabel(mode: ExecutionMode): string {
   }
 }
 
-export function modeDetail(mode: ExecutionMode): string {
-  switch (mode) {
-    case "act":
-      return "按策略执行；高风险动作逐次审批。";
-    case "dry_run":
-      return "只生成计划，不执行任何动作。";
-    case "guide":
-      return "给出操作步骤，由你自己完成。";
-  }
-}
-
 export function stepStateLabel(state: StepState): string {
   switch (state) {
     case "pending":

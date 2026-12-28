@@ -31,7 +31,7 @@
 
 P0（让普通人能用起来）：
 
-- [x] 一键安装脚本与首次启动引导（`scripts/install.ps1` / `install.sh`、控制台三步引导、SHA256 校验工具）；Tauri 原生安装包与签名/公证仍未做（见 #7）。
+- [x] 一键安装脚本与任务入口（`scripts/install.ps1` / `install.sh`、控制台直接进入任务工作区、SHA256 校验工具）；Tauri 原生安装包与签名/公证仍未做（见 #7）。
 - [x] Windows 全局唤起悬浮模式。`Ctrl+Alt+Space` 在浏览器版打开紧凑悬浮页（ADR 0011），桌面版唤起单实例置顶胶囊（ADR 0020）。
 - [ ] 演示视频/GIF 与 README 首屏效果图：未做（README 仍为控制台截图）。
 

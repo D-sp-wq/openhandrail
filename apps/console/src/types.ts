@@ -197,6 +197,7 @@ export interface ProviderCapabilities {
 export interface ProviderInfo extends ProviderCapabilities {
   config: {
     revision?: number;
+    endpoint_id?: string;
     model: string;
     base_url: string;
     has_api_key: boolean;

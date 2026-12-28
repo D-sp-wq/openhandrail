@@ -47,10 +47,7 @@ export function WatchCard({ initial }: { initial?: WatchInfo }) {
   return (
     <div className="space-y-3">
       <p className="text-xs leading-5">
-        声明成功/失败词后显式启动：活动期 <strong>100ms 一帧</strong>自适应截帧，
-        空闲退避至 800ms，哈希去重+差分阈值，画面变化后才 OCR；
-        <strong>命中只通知、不执行任何动作</strong>，隐私遮罩全程生效、帧不落盘。
-        这是事件驱动感知，不是实时视频监控。
+        声明成功/失败词后显式启动；<strong>命中只通知、不执行任何动作</strong>，隐私遮罩全程生效、帧不落盘。
       </p>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <Badge tone={info.enabled ? "green" : "neutral"}>

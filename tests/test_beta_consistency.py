@@ -34,7 +34,7 @@ class VersionConsistencyTests(unittest.TestCase):
             "apps/console/src/components/HistorySidebar.tsx",
             "apps/console/src/components/SettingsDialog.tsx",
             "apps/console/src/components/TaskComposer.tsx",
-            "apps/console/src/components/OnboardingCard.tsx",
+            "apps/console/src/App.tsx",
         ):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertNotIn("0.3.0a6", text, rel)

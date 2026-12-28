@@ -18,6 +18,14 @@ class ServerApiTests(unittest.TestCase):
         self.server = ServerThread(self.plane).start()
         self.port = self.server.port
 
+    def test_endpoint_identity_distinguishes_paths_at_same_revision(self):
+        state = self.plane._provider_state["openai"]
+        def identity(path):
+            state["base_url"] = "https://example.org/" + path
+            return self.plane._public_provider("openai")["config"]["endpoint_id"]
+        self.assertNotEqual(identity("one"), identity("two"))
+        self.assertEqual(identity("one"), identity("one"))
+
     def tearDown(self) -> None:
         self.server.stop()
         self.plane.shutdown()
@@ -287,6 +295,14 @@ class StaticServingTests(unittest.TestCase):
         (root / "secret.txt").write_text("TOP-SECRET-OUTSIDE-WEBROOT", encoding="utf-8")
         self.server = ServerThread(self.plane, web_dir=self.web).start()
         self.port = self.server.port
+
+    def test_endpoint_identity_distinguishes_paths_at_same_revision(self):
+        state = self.plane._provider_state["openai"]
+        def identity(path):
+            state["base_url"] = "https://example.org/" + path
+            return self.plane._public_provider("openai")["config"]["endpoint_id"]
+        self.assertNotEqual(identity("one"), identity("two"))
+        self.assertEqual(identity("one"), identity("one"))
 
     def tearDown(self) -> None:
         self.server.stop()
