@@ -89,3 +89,21 @@ test("device controls stay frozen offline; pairing starts a clean session", () =
   assert.match(ui.content.innerHTML, /暂无任务/);
   assert.match(ui.paper.textContent, /九点开会/);
 });
+
+test("history is bounded and repeated pairing cannot replay old receipts", () => {
+  const { env, ui } = preview();
+  for (let i = 0; i < 105; i++) {
+    env.end("reject", "已拒绝");
+    env.resetTask();
+  }
+  env.tab(1);
+  assert.equal(ui.content.innerHTML.match(/class="card"/g).length, 100);
+  for (let i = 0; i < 3; i++) {
+    env.togglePairing();
+    env.togglePairing();
+    env.offline();
+    env.offline();
+    env.tab(1);
+    assert.match(ui.content.innerHTML, /暂无任务/);
+  }
+});

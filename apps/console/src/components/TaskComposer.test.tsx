@@ -140,7 +140,7 @@ it("restores a submitted provider only while configured", async () => {
     const next = render(<TaskComposer {...props} providers={enabled} />);
     expect(screen.getByRole("combobox")).toHaveValue("openai");
     next.unmount();
-    for (const change of [{ revision: 42 }, { model: "new-name" }, { base_url: "https://new.example.org" }]) {
+    for (const change of [{ revision: 42 }, { model: "new-name" }, { base_url: "https://new.example.org" }, { base_url: "https://api.openai.com/v2", endpoint_id: "changed" }, { base_url: "https://api.openai.com/v2" }]) {
       const changed = enabled.map(p => ({ ...p, config: { ...p.config, ...change } }));
       const view = render(<TaskComposer {...props} providers={changed} />);
       expect(screen.getByRole("combobox")).toHaveValue("demo");
@@ -166,4 +166,18 @@ it("offers a configured alternative without submitting or losing the goal", asyn
   expect(screen.getByLabelText("任务目标")).toHaveValue("保留草稿");
   expect(screen.queryByText(/密钥保存在当前服务会话/)).toBeNull();
   expect(onCreate).not.toHaveBeenCalled();
+});
+
+it.each(["act", "dry_run", "guide"] as const)("keeps %s on retry without automatic submission", async mode => {
+  const user = userEvent.setup();
+  const onCreate = vi.fn();
+  const props = { providers: providersFixture, realInput: false, busy: false, error: null,
+    onCreate, onOpenSettings: vi.fn() };
+  const view = render(<TaskComposer key="retry" {...props}
+    initialDraft={{ goal: "保留草稿", providerId: "demo", mode }} />);
+  expect(onCreate).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: /开始任务/ }));
+  expect(onCreate).toHaveBeenCalledWith({ goal: "保留草稿", provider_id: "demo", mode });
+  view.rerender(<TaskComposer key="fresh" {...props} />);
+  expect(screen.getByLabelText("任务目标")).toHaveValue("");
 });

@@ -147,6 +147,7 @@ export function SettingsDialog({
   const probe = useRef(0);
   useEffect(() => {
     probe.current++;
+    setBusy(current => current === "test" ? null : current);
     setConnection("尚未测试");
   }, [open, selectedId, model, baseUrl, apiKey, selected?.config.revision]);
 
@@ -225,7 +226,7 @@ export function SettingsDialog({
       setConnection("连接失败");
       setMessage({ tone: "error", text: errorMessage(error) });
     } finally {
-      setBusy(null);
+      if (attempt === probe.current) setBusy(null);
     }
   };
 

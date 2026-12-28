@@ -213,7 +213,7 @@ export default function App() {
   }, [view, activeTask]);
 
   const alternative = alternativeProvider(providers);
-  const [retryDraft, setRetryDraft] = useState<{goal: string; providerId: string}>();
+  const [retryDraft, setRetryDraft] = useState<{goal: string; providerId: string; mode: Task["mode"]}>();
   const goComposer = () => {
     setRetryDraft(undefined);
     setView("composer");
@@ -229,6 +229,7 @@ export default function App() {
   const selectTask = (taskId: string) => {
     if (view === "task" && activeTaskId === taskId) return;
     setView("task");
+    setRetryDraft(undefined);
     setActiveTaskId(taskId);
     window.scrollTo(0, 0);
   };
@@ -243,6 +244,7 @@ export default function App() {
         ? await api.reviseTask(stopped, input.goal, reviewed, input.vision_revision, input.vision_apps)
         : await api.createTask(input);
       setView("task");
+      setRetryDraft(undefined);
       setActiveTaskId(task.id);
       eventCursorRef.current = 0;
       setEvents([]);
@@ -325,8 +327,7 @@ export default function App() {
       setActiveTaskId(null);
       setActiveTask(null);
       setEvents([]);
-      setView("composer");
-      window.scrollTo(0, 0);
+      goComposer();
     } catch (error) {
       setClearError(errorMessage(error));
       await refreshTasks();
@@ -460,6 +461,7 @@ export default function App() {
         <main>
           {view === "composer" ? (
             <TaskComposer
+              key={retryDraft ? "retry" : "fresh"}
               initialDraft={retryDraft}
               providers={providers}
               realInput={system?.driver.real_input ?? false}
@@ -479,7 +481,7 @@ export default function App() {
                 <div className="mx-auto max-w-[900px] px-6 pt-5">
                   <Button variant="secondary" onClick={() => {
                     goComposer();
-                    setRetryDraft({goal: activeTask.goal, providerId: alternative.id});
+                    setRetryDraft({goal: activeTask.goal, mode: activeTask.mode, providerId: alternative.id});
                     if (!alternative.config.configured) openSettings("providers", alternative.id);
                   }}>
                     {alternative.config.configured ? "切换至 " + alternative.display_name + " 并编辑" : "配置其他模型"}

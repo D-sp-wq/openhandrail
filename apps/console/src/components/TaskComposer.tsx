@@ -17,7 +17,7 @@ import { Dictation } from "./Dictation";
 import { VoiceButton } from "./VoiceButton";
 
 interface TaskComposerProps {
-  initialDraft?: { goal: string; providerId: string };
+  initialDraft?: { goal: string; providerId: string; mode: ExecutionMode };
   vision?: SystemInfo["vision"];
   driverId?: string;
   allowedApps?: string[];
@@ -57,13 +57,16 @@ function endpoint(provider: ProviderInfo) {
 }
 
 function preference(provider: ProviderInfo) {
-  return JSON.stringify([provider.id, provider.config.model, endpoint(provider), provider.config.revision]);
+  // Older servers cannot identify custom paths. Never restore these by origin alone.
+  const { base_url, endpoint_id, model, revision } = provider.config;
+  if (!endpoint_id && base_url && base_url !== provider.default_base_url) return "";
+  return JSON.stringify([provider.id, model, endpoint(provider), endpoint_id ?? "default", revision]);
 }
 
 function preferredProvider(providers: ProviderInfo[]) {
   try {
     const saved = localStorage.getItem(preferenceKey);
-    const match = providers.find(p => p.config.configured && preference(p) === saved);
+    const match = providers.find(p => saved && p.config.configured && preference(p) === saved);
     if (match) return match.id;
   } catch { /* Storage is optional. */ }
   return providers.find(p => p.id === "demo")?.id ?? providers[0]?.id ?? "";
@@ -86,7 +89,7 @@ export function TaskComposer({
   const goalField = useRef<HTMLTextAreaElement>(null);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
-  const [mode, setMode] = useState<ExecutionMode>("act");
+  const [mode, setMode] = useState<ExecutionMode>(initialDraft?.mode ?? "act");
   const [providerId, setProviderId] = useState(() => compact ? "demo" : initialDraft?.providerId ?? preferredProvider(providers));
 
   useEffect(() => {

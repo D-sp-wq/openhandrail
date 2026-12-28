@@ -419,6 +419,7 @@
         at: time(),
         detail: t,
       });
+      if (desktopHistory.length > 100) desktopHistory.length = 100;
       draw();
     }
     function send() {

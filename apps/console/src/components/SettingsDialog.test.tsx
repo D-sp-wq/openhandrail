@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "../api";
@@ -244,4 +244,30 @@ it("separates connection results from adapter coverage and invalidates edited se
   } finally {
     probe.mockRestore();
   }
+});
+
+it("ignores a previous connection probe after reopening settings", async () => {
+  const user = userEvent.setup();
+  type Result = Awaited<ReturnType<typeof api.testProvider>>;
+  const pending: Array<(result: Result) => void> = [];
+  const mock = vi.spyOn(api, "testProvider").mockImplementation(() => new Promise<Result>(resolve => pending.push(resolve)));
+  const dialog = (open: boolean) => <SettingsDialog open={open} tab="providers" initialProviderId="openai"
+    providers={providersFixture} system={systemFixture} onClose={vi.fn()}
+    onTabChange={vi.fn()} onProvidersChanged={vi.fn(async () => undefined)} />;
+  const start = async () => {
+    await user.type(screen.getByLabelText(/模型 ID/), "model");
+    await user.click(screen.getByRole("button", { name: /测试连接/ }));
+  };
+  try {
+    const view = render(dialog(true));
+    await start();
+    view.rerender(dialog(false));
+    view.rerender(dialog(true));
+    await start();
+    await act(async () => pending[0]({ ok: false, provider_id: "openai", message: "过期响应" }));
+    expect(screen.queryByText("过期响应")).toBeNull();
+    expect(screen.getByRole("button", { name: /测试中/ })).toBeDisabled();
+    await act(async () => pending[1]({ ok: true, provider_id: "openai", message: "OK" }));
+    expect(screen.getByText("连接：连接成功")).toBeInTheDocument();
+  } finally { mock.mockRestore(); }
 });
