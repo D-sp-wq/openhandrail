@@ -38,7 +38,10 @@ src/handrail/
    ├─ windows_uia.py    Windows UIA 只读观察器（ctypes 直调 UIAutomationCore，仅读控件树；单次观察 3 秒超时）
    ├─ windows_uia_driver.py  `windows-uia` 只读驱动适配器（actions=()，execute 拒绝）
    ├─ windows_input.py  Windows SendInput 原语与纯函数（元素身份/指纹解析、边界/前台/编码/可用性校验）
-   └─ windows_input_driver.py  `windows-input` 受控输入预览驱动（显式启用；type_text 只读 ValuePattern 读回校验，按需授权启动、焦点检查和等待计时）
+   ├─ windows_input_driver.py  `windows-input` 受控输入预览驱动（显式启用；type_text 只读 ValuePattern 读回校验，按需授权启动、焦点检查和等待计时）
+   ├─ macos_probe.py / macos_ax.py / macos_ax_driver.py  `macos-probe`、`macos-ax` 只读驱动（CoreGraphics 窗口元数据、AXUIElement 只读控件树、TCC 权限报告；ADR 0023，未真机实测）
+   ├─ linux_probe.py / linux_atspi.py / linux_atspi_driver.py  `linux-probe`、`linux-atspi` 只读驱动（会话/显示探针、AT-SPI2 只读控件树；ADR 0023，未真机实测）
+   └─ a11y_tree.py      macOS/Linux 共享只读树形状化（深度/数量上限、密码掩码不下钻、无名容器过滤、超时守护）
 apps/console/           React 19 + TypeScript + Tailwind CSS 4 + Vite 控制台
 tests/                  Python 标准库 unittest 测试（策略、Provider、运行时、存储、服务端、探针、UIA 观察、受控输入）；可用 pytest 运行
 docs/                   架构、安全模型、路线图、ADR 与截图
@@ -97,8 +100,12 @@ flowchart LR
 | `windows-probe` | Windows | 否 | 屏幕尺寸、前台窗口标题/矩形/PID | 无（`execute` 直接拒绝） | 无 |
 | `windows-uia`（preview） | Windows | 否 | 前台窗口 UIA 控件树：角色、名称、AutomationId、边界、密码标记、`enabled`/`offscreen`（默认深度 10 / 最多 80 控件；密码名称脱敏；单次观察 3 秒超时 → `UIA_TIMEOUT`/503） | 无（`actions=()`，`execute` 抛 `DRIVER_READ_ONLY`） | 无（`verification="none"`） |
 | `windows-input`（preview，默认关闭） | Windows | 是（显式 `--driver windows-input`） | 前台窗口 UIA 观察，3 秒单次超时 | 点击、文本、按键、滚动、等待，另可逐个授权 `open_app` | `value_pattern`。文本验证追加一致，启动验证新窗口归属，正时长等待验证耗时，其余未验证 |
+| `macos-probe`（preview） | macOS | 否 | 主屏尺寸、最前普通窗口属主/标题/pid/边界（CoreGraphics） | 无（`execute` 抛 `DRIVER_READ_ONLY`） | 无 |
+| `macos-ax`（preview，未真机实测） | macOS | 否 | 前台应用焦点窗口 AXUIElement 控件树（需 TCC 辅助功能授权；未授权 403；密码掩码不下钻；深度 10 / 80 控件 / 3 秒超时） | 无 | 无 |
+| `linux-probe`（preview） | Linux | 否 | 会话类型、桌面名、显示/总线配置、X11 主屏尺寸 | 无 | 无 |
+| `linux-atspi`（preview，未真机实测） | Linux | 否 | 活动顶层窗口 AT-SPI2 控件树（需无障碍总线；缺失 503；密码掩码不下钻；深度 10 / 80 控件 / 3 秒超时） | 无 | 无 |
 
-驱动由 `handrail serve --driver sandbox|windows-probe|windows-uia|windows-input` 显式选择（默认 `sandbox`）。`windows-uia` 通过标准库 `ctypes` 直调 `UIAutomationCore` 的 Control View TreeWalker，只读取属性与只读标识（`ControlType`/`Name`/`AutomationId`/`RuntimeId`（`GetRuntimeId`，点分字符串 ≤64 字符）/`BoundingRectangle`/`IsPassword`/`IsEnabled`/`IsOffscreen`），不调用任何 UIA 写入/动作方法、不截图、不注入输入；单次观察在守护线程执行并默认 3 秒超时（`run_with_timeout`，超时抛 `UIA_TIMEOUT`，驱动映射为 HTTP 503），不可用（非 Windows）时 CLI 直接报错退出。`/api/v1/system` 的 `uia_observer` 字段报告 `supported` / `enabled` / `real_desktop_input` / `status`（当前驱动为 `windows-uia` 或 `windows-input` 时 `enabled=true`）。详见 [ADR 0007](adr/0007-windows-uia-read-only-observer.md)。
+驱动由 `handrail serve --driver sandbox|windows-probe|windows-uia|windows-input|macos-probe|macos-ax|linux-probe|linux-atspi` 显式选择（默认 `sandbox`）。macOS/Linux 只读驱动见 [ADR 0023](adr/0023-macos-linux-readonly-drivers.md)（未真机实测，无输入/截图；`handrail doctor` 的 `cross_platform` 报告权限与会话状态）。`windows-uia` 通过标准库 `ctypes` 直调 `UIAutomationCore` 的 Control View TreeWalker，只读取属性与只读标识（`ControlType`/`Name`/`AutomationId`/`RuntimeId`（`GetRuntimeId`，点分字符串 ≤64 字符）/`BoundingRectangle`/`IsPassword`/`IsEnabled`/`IsOffscreen`），不调用任何 UIA 写入/动作方法、不截图、不注入输入；单次观察在守护线程执行并默认 3 秒超时（`run_with_timeout`，超时抛 `UIA_TIMEOUT`，驱动映射为 HTTP 503），不可用（非 Windows）时 CLI 直接报错退出。`/api/v1/system` 的 `uia_observer` 字段报告 `supported` / `enabled` / `real_desktop_input` / `status`（当前驱动为 `windows-uia` 或 `windows-input` 时 `enabled=true`）。详见 [ADR 0007](adr/0007-windows-uia-read-only-observer.md)。
 
 `windows-input`（[ADR 0008](adr/0008-windows-controlled-input-preview.md)）在 `windows-uia` 的只读观察之上，用标准库 `ctypes` 调 `SendInput` 注入白名单动作。每个原子输入事件之前：检查停止事件 → 重新读取前台窗口（`hwnd`/`pid` 一致且未最小化）→ 点击/输入前重新观察 UIA（3 秒超时，超时 → `OBSERVATION_TIMEOUT`，零输入）并解析 `uia-<n>`：同一控件的身份优先比较 UIA RuntimeId（控件改名仍可定位；runtime id 变化视为重建并拒绝），任一方缺失时回退到 `(role, name, automation_id)` 指纹，多匹配即 `ELEMENT_AMBIGUOUS`；`offscreen=true` → `ELEMENT_OFFSCREEN`、`enabled=false` → `ELEMENT_DISABLED` → 移动指针后回读坐标（偏差 >1px 放弃点击）。`type_text` 仅接受 `edit`/`document` 控件且拒绝密码字段（`PASSWORD_FIELD_BLOCKED`），先用一次经校验的点击聚焦再逐 UTF-16 单元发送；发送前后各读一次**当前焦点控件**的只读 `ValuePattern` 文本（`read_focused_value`：指纹必须与目标一致、`is_password=false`、≤4000 字符、3 秒超时；从不 `SetValue`），`before + text == after` 时该步 `verified=True`，否则保持 `verified=False`（`mismatch` / `unavailable` 在摘要中区分），读回文本不进入摘要或事件。只有 `type_text` 使用读回；无其他 UIA 写入/动作方法、无截图、无剪贴板。`--allow-app` 可另行授权 `notepad` 或 `mspaint`，校验启动子进程和新前台窗口（全局紧急停止热键是独立监听，见下段）。任务仅在全部已完成步骤都 `verified` 时记为 `completed + verification=verified`，否则 `unverified`。`/api/v1/system` 的 `input_control` 字段报告 `supported` / `enabled` / `real_desktop_input` / `status` / `actions` / `allowed_apps`，并在驱动为 `windows-input` 时给出 `result_contract`（每个对外动作声明的稳定错误码集合，来自 `windows_input_driver.ACTION_RESULT_CONTRACT` 与按需启用的 `LAUNCH_CODES`；`OBSERVATION_TIMEOUT` 只属于会在动作前重新观察的 `click_element` / `type_text`）。单独的动作后复核对所有动作都可能报告超时。
 

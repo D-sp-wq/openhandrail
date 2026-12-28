@@ -25,6 +25,15 @@ from .drivers.windows_vision import (
     WindowVision,
 )
 from .drivers.windows_uia_driver import WindowsUiaObserverDriver, uia_supported
+from .drivers.macos_probe import MacosProbeDriver, probe_supported as macos_probe_supported
+from .drivers.macos_ax import macos_permissions
+from .drivers.macos_ax_driver import MacosAxObserverDriver, ax_supported
+from .drivers.linux_probe import (
+    LinuxProbeDriver,
+    probe_supported as linux_probe_supported,
+    session_snapshot as linux_session_snapshot,
+)
+from .drivers.linux_atspi_driver import LinuxAtspiObserverDriver, atspi_supported
 from .hotkey import (
     DEFAULT_HOTKEY,
     DEFAULT_SUMMON_HOTKEY,
@@ -102,6 +111,22 @@ def build_driver(name: str, allowed_apps: tuple[str, ...] = (), registered=None)
         if not input_supported():
             raise ValueError("windows-input 驱动仅在 Windows 上可用。")
         return WindowsInputDriver(allowed_apps=allowed_apps, registered=registered)
+    if name == "macos-probe":
+        if not macos_probe_supported():
+            raise ValueError("macos-probe 驱动仅在 macOS 上可用。")
+        return MacosProbeDriver()
+    if name == "macos-ax":
+        if not ax_supported():
+            raise ValueError("macos-ax 驱动仅在 macOS 上可用。")
+        return MacosAxObserverDriver()
+    if name == "linux-probe":
+        if not linux_probe_supported():
+            raise ValueError("linux-probe 驱动仅在 Linux 上可用。")
+        return LinuxProbeDriver()
+    if name == "linux-atspi":
+        if not atspi_supported():
+            raise ValueError("linux-atspi 驱动仅在 Linux 上可用。")
+        return LinuxAtspiObserverDriver()
     raise ValueError(f"未知驱动：{name}")
 
 
@@ -172,11 +197,22 @@ def _build_parser() -> argparse.ArgumentParser:
                        help="仅 windows-input：授权启动指定系统应用，可重复指定。默认不允许启动任何应用。")
     serve.add_argument(
         "--driver",
-        choices=("sandbox", "windows-probe", "windows-uia", "windows-input"),
+        choices=(
+            "sandbox",
+            "windows-probe",
+            "windows-uia",
+            "windows-input",
+            "macos-probe",
+            "macos-ax",
+            "linux-probe",
+            "linux-atspi",
+        ),
         default="sandbox",
         help=(
             "执行驱动：sandbox（默认沙盒）| windows-probe（只读窗口元数据）| "
-            "windows-uia（只读 UIA 控件树）| windows-input（受控输入预览）；后三者仅 Windows"
+            "windows-uia（只读 UIA 控件树）| windows-input（受控输入预览，后三者仅 Windows）| "
+            "macos-probe（只读窗口元数据，仅 macOS）| macos-ax（只读 AXUIElement 控件树，需辅助功能授权，仅 macOS）| "
+            "linux-probe（只读会话/显示探针，仅 Linux）| linux-atspi（只读 AT-SPI2 控件树，仅 Linux）"
         ),
     )
     serve.add_argument(
@@ -592,6 +628,32 @@ def _doctor_payload(
                 "需用 handrail serve --driver windows-input 显式选择，默认不启用。"
             ),
         },
+        "cross_platform": {
+            "macos": {
+                "supported": macos_probe_supported(),
+                "probe_driver": "macos-probe",
+                "ax_driver": "macos-ax",
+                "ax_supported": ax_supported(),
+                "permissions": macos_permissions(),
+                "input_preview": False,
+                "note": (
+                    "macOS 只读驱动 Preview（ADR 0023）：macos-probe（窗口元数据）与 macos-ax（AXUIElement 只读控件树，"
+                    "需辅助功能 TCC 授权）；无截图、无输入驱动（CGEvent 输入预览未实现）；未在真机实测。"
+                ),
+            },
+            "linux": {
+                "supported": linux_probe_supported(),
+                "probe_driver": "linux-probe",
+                "atspi_driver": "linux-atspi",
+                "atspi_supported": atspi_supported(),
+                "session": linux_session_snapshot(),
+                "input_preview": False,
+                "note": (
+                    "Linux 只读驱动 Preview（ADR 0023）：linux-probe（会话/显示探针）与 linux-atspi（AT-SPI2 只读控件树，"
+                    "需启用的无障碍总线）；Wayland 仅尝试观察，无 X11 XTest / 门户输入驱动；未在真机实测。"
+                ),
+            },
+        },
         "console": {
             "web_dir": str(web_dir),
             "built": (web_dir / "index.html").is_file(),
@@ -675,6 +737,26 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         if payload["input_control"]["supported"]
         else "不可用",
     )
+    cross = payload["cross_platform"]
+    macos = cross["macos"]
+    if macos["supported"]:
+        trusted = (macos.get("permissions") or {}).get("accessibility_trusted")
+        print(
+            "macOS 只读驱动：",
+            "可用（preview；--driver macos-probe / macos-ax；"
+            + ("辅助功能已授权）" if trusted else "辅助功能未授权，AX 需先授权）"),
+        )
+    else:
+        print("macOS 只读驱动：不可用（仅 macOS）")
+    linux = cross["linux"]
+    if linux["supported"]:
+        session = linux.get("session") or {}
+        print(
+            "Linux 只读驱动：",
+            f"可用（preview；--driver linux-probe / linux-atspi；会话 {session.get('session_type', 'unknown')}）",
+        )
+    else:
+        print("Linux 只读驱动：不可用（仅 Linux）")
     emergency = payload["emergency_stop"]
     if emergency["supported"]:
         if emergency["default_hotkey_available"]:

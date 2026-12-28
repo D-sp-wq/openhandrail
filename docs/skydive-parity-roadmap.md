@@ -37,7 +37,7 @@
 | MCP 只读服务（4 工具 + resources/prompts） | 已实现，实测 | `mcp_server.py`、ADR 0012 |
 | 长任务分段（≤8/段，总 32 步）+ 检查点 + 工作流回放 | 已实现，实测 | `checkpoints.py`、`workflows.py`、ADR 0014 |
 | Windows 凭据管理器（显式「记住密钥」） | 已实现，真机 opt-in 测试通过 | `vault.py`、ADR 0006 |
-| macOS AX / Linux AT-SPI、剪贴板、原生安装包/签名/自动更新 | **未实现** | `docs/roadmap.md` |
+| macOS AX / Linux AT-SPI2 只读观察（ADR 0023，未真机实测）、剪贴板、原生安装包/签名/自动更新 | **只读观察 Preview 已交付**；输入/剪贴板/签名安装包/自动更新未实现 | `docs/roadmap.md` |
 
 ---
 
@@ -64,7 +64,7 @@
 | --- | --- | --- | --- |
 | P1-5 打断与改口 | Esc 一次打断、任务中口头改需求、「你刚才点了什么」 | 只能 pause/resume/stop + 急停；`replan` 仅在切换应用后重规划剩余步骤（`runtime.py:1807-1817`）；不能在执行中改目标 | 依赖 P0-3（语音）与 P0-4（胶囊/热键）；改口语义需与审批、检查点规则对齐 |
 | P1-6 Guide 高亮 | Guide only 在屏幕上高亮下一处该点哪里，不碰键鼠 | `guide` 模式只输出文字指导；无屏幕高亮层 | 纯只读、风险最低，可复用 UIA `bounding_rectangle` + 原生透明置顶窗（依赖 P0-4） |
-| P1-7 跨平台驱动 | macOS / Windows / Linux（X11 与 Wayland 门户） | 真实驱动只有 Windows；macOS AX、Linux AT-SPI 均未实现（`docs/roadmap.md`） | 平台覆盖决定用户面；每个平台需独立 ADR、权限引导与实测矩阵 |
+| P1-7 跨平台驱动 | macOS / Windows / Linux（X11 与 Wayland 门户） | 只读观察 Preview：Windows UIA/受控输入 + macOS `macos-probe`/`macos-ax` + Linux `linux-probe`/`linux-atspi`（ADR 0023，未真机实测）；macOS/Linux 输入（CGEvent/XTest/门户）未实现 | 平台覆盖决定用户面；每个平台需独立 ADR、权限引导与实测矩阵 |
 | P1-8 MCP 本地 IPC 桥与写工具 | 命名管道/Unix socket 零端口，编码 Agent 可**经审批闸门操作桌面** | `handrail mcp` 只读 stdio 4 工具，写工具一律拒绝（ADR 0012） | 需要新 ADR；写工具只允许「提交任务/查询」，不能代批；审批仍在控制台/胶囊 |
 | P1-9 watch 真机与闭环 | `/watch` 区域文本提醒，配合任务工作流 | `watch.py` 已实现且刚合入（ADR 0016），真机未实测；命中只通知不执行 | 先做真实 Windows 实测（帧率/CPU/OCR 命中率）；命中后「建议任务、用户确认才创建」可做，但不自动执行 |
 
@@ -221,6 +221,8 @@ flowchart LR
 
 ### M6 跨平台驱动（P1-7）
 
+**状态（2026-12-28）**：只读部分已交付 Preview（[ADR 0023](adr/0023-macos-linux-readonly-drivers.md)）：`macos-probe` / `macos-ax`（AXUIElement + TCC 权限状态与 `doctor` 指引）与 `linux-probe` / `linux-atspi`（AT-SPI2 活动窗口只读树）；均 `actions=()`、`DRIVER_READ_ONLY`、无输入/截图，**未在真机实测**。输入部分（macOS CGEvent preview、Linux X11 XTest / Wayland XDG 门户）未实现。
+
 - macOS：AXUIElement 只读观察 + TCC 权限引导（`doctor` 如实报告缺哪个权限）；输入用 CGEvent preview，默认关闭。
 - Linux：AT-SPI2 只读观察；X11 用 XTest；Wayland 走 XDG Desktop Portal（输入需门户授权，失败诚实降级）；支持矩阵写入文档。
 - 每个平台独立 ADR、默认关闭、显式启用、opt-in 真机测试；CI 无法覆盖真实桌面的部分保持「未实测」标注。
@@ -228,7 +230,7 @@ flowchart LR
 
 ### M7 生态与增强（P1-8 / P1-9 / P2）
 
-- **P1-8 MCP 本地 IPC 桥**（新 ADR 0023）：Windows 命名管道 / Unix socket，会话过期，零监听端口；写工具只允许「创建任务 / 查询状态」，不得代批；外部 Agent 看不到未共享区域。
+- **P1-8 MCP 本地 IPC 桥**（新 ADR，编号顺延）：Windows 命名管道 / Unix socket，会话过期，零监听端口；写工具只允许「创建任务 / 查询状态」，不得代批；外部 Agent 看不到未共享区域。
 - **P1-9 watch 真机实测**：Windows 100ms 节奏帧率/CPU/OCR 命中率实测；命中后「建议任务」需用户确认才创建（仍不自动执行）。
 - **P2-10 文档工具**、**P2-11 编号/网格/point-and-speak**、**P2-12 本地 TTS 播报 → Live Voice**、**P2-13 可选第二模型核验**、**P2-14 演示视频/GIF**：各自独立 ADR/设计，按 P2 顺序排期。
 

@@ -6,6 +6,8 @@
 
 ### 新增
 
+- macOS / Linux 只读驱动 Preview（[ADR 0023](docs/adr/0023-macos-linux-readonly-drivers.md)，**未在真机实测**）：新增 `macos-probe`（CoreGraphics 主屏尺寸 + 最前普通窗口元数据）、`macos-ax`（ctypes 调 AXUIElement 只读前台应用窗口控件树，未授权返回 `MACOS_AX_PERMISSION_DENIED`/403 并提示 TCC 设置，`macos_permissions()` 报告辅助功能/屏幕录制权限，只查询不弹窗）、`linux-probe`（会话类型 X11/Wayland、桌面名、显示与 AT-SPI 总线配置、X11 主屏尺寸）、`linux-atspi`（ctypes 调 libatspi 只读活动顶层窗口 AT-SPI2 控件树，库或无障碍总线缺失返回 `LINUX_ATSPI_UNAVAILABLE`/503）。全部 `actions=()`、`real_input=False`、`experimental=True`、`execute` 抛 `DRIVER_READ_ONLY`；无截图、无剪贴板、无任何写入/动作调用、无输入注入。与 Windows UIA 共用形状化逻辑（`drivers/a11y_tree.py`）：深度 10 / 元素 80 上限、名称 160 / 标识 64 截断、密码字段掩码 `••••••` 且不下钻、无名称容器过滤、单节点失败跳过、3 秒超时守护。`handrail serve --driver` 新增四项（非对应平台显式报错，不静默回退）；`doctor` 新增 `cross_platform`（macOS 权限状态 / Linux 会话状态，`input_preview: false`）与两行人类可读输出。macOS/Linux 输入驱动（CGEvent / XTest / XDG 门户）、截图/视觉输入与多屏/混合 DPI 未实现；**真实 macOS/Linux API 未实测**，仅由平台无关单测 + 注入假后端验证（`tests/test_cross_platform_drivers.py` 20 项 / 11 子测）。
+
 - [Windows 胶囊视觉规划](docs/desktop.md#让视觉模型规划下一步) 新增已打开窗口绑定、按次确认截图传输、单步模型规划与目标预览。审批后本地复核画面。支持控件指引、按钮或坐标点击、单行输入。默认关闭。
 - [桌面胶囊](docs/desktop.md) 新增 Windows 单次运行授权、中文连续指令、逐步审批的系统应用启动和记事本输入。蓝框可定位控件和坐标，胶囊可自动避让。支持按住说话打断、核对进度、改口并重新审批。默认保留沙盒。
 - [桌面胶囊预览](docs/desktop.md) 支持托盘、Windows 全局唤起、置顶输入、审批、Esc 停止和独立沙盒服务。新增 Windows x64 NSIS 构建与 Electron 端到端测试。安装包未签名。
