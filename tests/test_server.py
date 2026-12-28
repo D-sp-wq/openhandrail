@@ -360,5 +360,61 @@ class StaticServingTests(unittest.TestCase):
             other.stop()
 
 
+class OverlayApiTests(unittest.TestCase):
+    """只读屏幕引导端点（ADR 0032）：标注不注入、候选经确认、无法定位不猜测。"""
+
+    def setUp(self) -> None:
+        self.plane = new_plane()
+        self.server = ServerThread(self.plane).start()
+        self.port = self.server.port
+
+    def tearDown(self) -> None:
+        self.server.stop()
+        self.plane.shutdown()
+
+    def req(self, method: str, path: str, **kwargs):
+        return http_request(self.port, method, path, **kwargs)
+
+    def test_annotations_get_and_post_are_read_only(self) -> None:
+        status, _, body = self.req("GET", "/api/v1/overlay/annotations?mode=numbered")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["read_only"])
+        self.assertFalse(body["injected"])
+        self.assertGreaterEqual(body["count"], 1)
+        first = body["annotations"][0]
+        for key in ("element_id", "index_or_grid", "bbox", "source", "confidence"):
+            self.assertIn(key, first)
+
+        status, _, body = self.req(
+            "POST",
+            "/api/v1/overlay/annotations",
+            body={"mode": "grid", "elements": [{"id": "x", "name": "保存", "bbox": [0, 0, 0.2, 0.1]}]},
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(body["injected"])
+        self.assertEqual(body["count"], 1)
+        self.assertRegex(body["annotations"][0]["index_or_grid"], r"^r[1-3]c[1-3]$")
+
+    def test_point_and_speak_returns_candidates_without_executing(self) -> None:
+        status, _, body = self.req(
+            "POST",
+            "/api/v1/overlay/point-and-speak",
+            body={"region": None, "utterance": "打开计算器"},
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(body["auto_executed"])
+        self.assertTrue(body["requires_confirmation"])
+        self.assertEqual(body["candidates"][0]["element_id"], "app-calculator")
+
+    def test_point_and_speak_unresolved_returns_409(self) -> None:
+        status, _, body = self.req(
+            "POST",
+            "/api/v1/overlay/point-and-speak",
+            body={"region": {"x": 0.9, "y": 0.9, "width": 0.01, "height": 0.01}, "utterance": "zzz毫无相关"},
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(body["error"]["code"], "TARGET_UNRESOLVED")
+
+
 if __name__ == "__main__":
     unittest.main()

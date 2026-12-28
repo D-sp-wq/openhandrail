@@ -12,7 +12,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from handrail.cli import main
-from handrail.domain import Action, Observation, Plan, PlanStep
+from handrail.domain import (
+    Action,
+    AppError,
+    DriverCapabilities,
+    Observation,
+    Plan,
+    PlanStep,
+    action_hash,
+)
 from handrail.providers import DemoProvider, ModelProvider, ProviderConfig, ProviderError
 from handrail.validation import PROBES, redact_report, run_validation
 
@@ -150,6 +158,89 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("OPENAI_API_KEY", stderr.getvalue())
         self.assertIn("不伪造", stderr.getvalue())
+
+
+class ActionHashCompatibilityTests(unittest.TestCase):
+    """11.4 兼容性回归：新增动作/字段不改变旧动作 action_hash，未知字段一律拒绝。"""
+
+    # v1 基线（task_legacy_0001 / step 2）。这些值是旧动作序列化 + canonical JSON
+    # 的稳定输出；若因新增字段改变了旧动作哈希，本基线将失败。
+    LEGACY_BASELINE = {
+        "open_app": (
+            {"type": "open_app", "app": "calculator"},
+            "1c758f0712c5b148272ea0d57f55b5fd19558d39c851763bfaab860466ac3966",
+        ),
+        "click_element": (
+            {"type": "click_element", "element_id": "send-message", "label": "发送消息"},
+            "3689723f765d3fa83aa8c4c3c8dd2e192d883240d0af482eaaaec8c7edddaedc",
+        ),
+        "type_text": (
+            {"type": "type_text", "element_id": "note-input", "label": "便签内容", "text": "hello"},
+            "1e29da8721cd2e06edf2fe64042e591b0f8c91e2c7513483bf49e88dddfe6b15",
+        ),
+        "press_key": (
+            {"type": "press_key", "key": "ENTER"},
+            "4251cc4b081d564bc5b22226f8c6d787518c29b4f3e8615896c28bd1bcb4f010",
+        ),
+        "scroll": (
+            {"type": "scroll", "direction": "down", "amount": 1},
+            "16fb5dda212720e5cef8ec6514e83c9dff71317cd64923708eaee8c53ab7f862",
+        ),
+        "wait": (
+            {"type": "wait", "amount": 1},
+            "c5a9819378c70152ee5c38edfffc7d19fa99fafb0a7306d6e2a44f50af34a5b4",
+        ),
+        "click_at": (
+            {"type": "click_at", "x": 0.5, "y": 0.5, "label": "按钮"},
+            "cdb001034dfc158d3d56fd9e252bf9494863765b67c0b9f5748206543c9f2c38",
+        ),
+    }
+
+    def test_legacy_action_hashes_keep_their_v1_baseline(self) -> None:
+        for action_type, (raw, expected) in self.LEGACY_BASELINE.items():
+            with self.subTest(action_type=action_type):
+                action = Action.from_dict(raw)
+                self.assertEqual(action_hash("task_legacy_0001", 2, action), expected)
+                # 旧动作序列化不注入任何新字段。
+                self.assertEqual(action.to_dict(), raw)
+
+    def test_new_capability_fields_do_not_change_legacy_hash(self) -> None:
+        action = Action.from_dict(
+            {"type": "click_element", "element_id": "send-message", "label": "发送消息"}
+        )
+        baseline = self.LEGACY_BASELINE["click_element"][1]
+        # 新增的 source_driver/platform 等属于能力声明，不进入动作序列化/审批哈希。
+        caps = DriverCapabilities(
+            id="macos-ax", display_name="macOS AX", platform="macos", description="",
+            real_input=False, perception=(), actions=(), verification="semantic",
+            source_driver="macos-ax",
+        )
+        self.assertIn("source_driver", caps.to_dict())
+        self.assertEqual(caps.to_dict()["platform"], "macos")
+        self.assertEqual(action_hash("task_legacy_0001", 2, action), baseline)
+
+    def test_clipboard_actions_hash_normally_but_content_is_excluded(self) -> None:
+        read = Action.from_dict({"type": "clipboard_read"})
+        self.assertEqual(len(action_hash("task_x", 0, read)), 64)
+        write_a = Action.from_dict({"type": "clipboard_write", "content": "hello"})
+        write_b = Action.from_dict({"type": "clipboard_write", "content": "different payload"})
+        # content 不进入 to_dict：不同原文的动作序列化与哈希相同（内容不进审批哈希/不落盘）。
+        self.assertEqual(write_a.to_dict(), {"type": "clipboard_write"})
+        self.assertEqual(write_a.to_dict(), write_b.to_dict())
+        self.assertEqual(action_hash("task_x", 0, write_a), action_hash("task_x", 0, write_b))
+        self.assertNotEqual(action_hash("task_x", 0, read), action_hash("task_x", 0, write_a))
+
+    def test_unknown_fields_are_rejected(self) -> None:
+        cases = [
+            {"type": "click_element", "element_id": "x", "label": "y", "evil": 1},
+            {"type": "clipboard_write", "content": "hi", "extra": True},
+            {"type": "clipboard_read", "content": "should-not-be-allowed"},
+        ]
+        for raw in cases:
+            with self.subTest(raw=raw):
+                with self.assertRaises(AppError) as ctx:
+                    Action.from_dict(raw)
+                self.assertEqual(ctx.exception.code, "INVALID_ACTION")
 
 
 if __name__ == "__main__":

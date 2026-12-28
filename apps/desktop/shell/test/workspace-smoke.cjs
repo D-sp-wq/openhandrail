@@ -33,7 +33,7 @@ async function smoke() {
     if (!process.env.HANDRAIL_TEST_BINARY) args.push(".");
     desktop = await electron.launch({
       executablePath: process.env.HANDRAIL_TEST_BINARY || require("electron"), args,
-      env: { ...process.env, OPENHANDRAIL_DESKTOP_VOICE_MODEL: "" }, timeout: 20000,
+      env: { ...process.env, OPENHANDRAIL_DESKTOP_VOICE_MODEL: "", OPENHANDRAIL_DESKTOP_DISABLE_VOICE: "1" }, timeout: 20000,
     });
     const capsule = await desktop.firstWindow({ timeout: 15000 });
     await capsule.getByLabel("任务目标").waitFor({ timeout: 10000 });

@@ -194,28 +194,146 @@ it.each(["blur", "hidden", "idle", "task"])("releases the microphone on %s", asy
   expect(mic.mock.calls[0][0].aborted).toBe(true);
 });
 
-it("only uses a local synthesizer and discards feedback during speech", async () => {
-  vi.useFakeTimers();
+function synthesis() {
   const speak = vi.fn(), cancel = vi.fn();
   const lang = systemFixture.voice!.language;
-  vi.stubGlobal("SpeechSynthesisUtterance", class {});
+  vi.stubGlobal("SpeechSynthesisUtterance", class { text: string; constructor(text: string) { this.text = text; } });
   vi.stubGlobal("speechSynthesis", {
     getVoices: () => [{ lang, localService: false }, { lang, localService: true }],
     addEventListener: vi.fn(), removeEventListener: vi.fn(), speak, cancel,
   });
-  const { start, say, transcribe, mic } = setup();
+  return { speak, cancel };
+}
+
+it("interrupts local playback on speech onset and retains the whole new phrase", async () => {
+  const { speak, cancel } = synthesis();
+  const { start, say, transcribe, mic, field } = setup();
   fireEvent.click(screen.getByLabelText("本机播报"));
   await start();
   await say("进度如何");
-  expect(speak.mock.calls[0][0].voice.localService).toBe(true);
-  act(() => phrase(mic.mock.calls[0][2]!));
-  expect(transcribe).toHaveBeenCalledOnce();
-  fireEvent.click(button("打断回答"));
+  const line = speak.mock.calls[0][0];
+  expect(line.voice.localService).toBe(true);
+  const push = mic.mock.calls[0][2]!;
+  act(() => { for (let i = 0; i < 25; i++) push(loud); });
   expect(cancel).toHaveBeenCalledOnce();
-  act(() => phrase(mic.mock.calls[0][2]!));
   expect(transcribe).toHaveBeenCalledOnce();
-  act(() => vi.advanceTimersByTime(240));
+  transcribe.mockResolvedValueOnce({ text: "请记下周报" });
+  await act(async () => { for (let i = 0; i < 80; i++) push(silence); });
+  expect(transcribe.mock.calls[1][0].size).toBe(105 * 128 * 2);
+  expect(field).toHaveValue("请记下周报");
+  expect(speak).toHaveBeenCalledTimes(2);
+  act(() => line.onend());
+  expect(screen.getByText(/播报中，可直接说话打断/)).toBeInTheDocument();
+  fireEvent.click(button("打断回答"));
+  expect(cancel).toHaveBeenCalledTimes(2);
   expect(screen.getByText("正在听")).toBeInTheDocument();
+});
+
+it("suppresses feedback before local commands or remote questions without muting the mic", async () => {
+  const { speak } = synthesis();
+  const { start, fetch, say, props } = setup(makeTask({ status: "running", mode: "act" }));
+  fireEvent.click(screen.getByLabelText("本机播报"));
+  fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ reply: "提醒：停止任务，请核对。" }) });
+  await start(true);
+  await say("帮我想个提醒");
+  await say("停 止 任 务！");
+  await say("提 醒 停 止 任 务 请 核 对");
+  expect(props.onControl).not.toHaveBeenCalled();
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(speak).toHaveBeenCalledOnce();
+  await say("帮我重新整理");
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(speak).toHaveBeenCalledTimes(2);
+  fireEvent.blur(window);
+  expect(window.speechSynthesis.cancel).toHaveBeenCalledTimes(2);
+});
+
+it("queues speech during offline recognition, never overlaps recognizers and sends one combined question", async () => {
+  const { start, transcribe, mic, fetch } = setup();
+  let finish!: (value: { text: string }) => void;
+  transcribe.mockReturnValueOnce(new Promise(done => { finish = done; })).mockResolvedValueOnce({ text: "发给小明" });
+  await start(true);
+  const push = mic.mock.calls[0][2]!;
+  act(() => { phrase(push); phrase(push); });
+  expect(transcribe).toHaveBeenCalledOnce();
+  expect(transcribe.mock.calls[0][1].aborted).toBe(false);
+  expect(fetch).not.toHaveBeenCalled();
+  await act(async () => finish({ text: "起草一封邮件" }));
+  expect(transcribe).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(JSON.parse(fetch.mock.calls[0][1].body).turns).toEqual([{ role: "user", text: "起草一封邮件 发给小明" }]);
+});
+
+it("keeps both local draft fragments when the second one arrives before recognition finishes", async () => {
+  const { start, transcribe, mic, field, fetch } = setup();
+  let finish!: (value: { text: string }) => void;
+  transcribe.mockReturnValueOnce(new Promise(done => { finish = done; })).mockResolvedValueOnce({ text: "明天提交" });
+  await start();
+  const push = mic.mock.calls[0][2]!;
+  act(() => { phrase(push); phrase(push); });
+  await act(async () => finish({ text: "周报" }));
+  expect(field).toHaveValue("周报明天提交");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("discards the queue and closes the mic when recognition cannot keep up", async () => {
+  const { start, transcribe, mic, fetch } = setup();
+  let finish!: (value: { text: string }) => void;
+  transcribe.mockReturnValueOnce(new Promise(done => { finish = done; }));
+  await start(true);
+  const push = mic.mock.calls[0][2]!;
+  act(() => { for (let i = 0; i < 5; i++) phrase(push); });
+  expect(mic.mock.calls[0][0].aborted).toBe(true);
+  expect(screen.getByText(/识别跟不上语速/)).toBeInTheDocument();
+  await act(async () => finish({ text: "不要发送" }));
+  expect(fetch).not.toHaveBeenCalled();
+  expect(transcribe).toHaveBeenCalledOnce();
+});
+
+it("revokes output immediately if the device disconnects during playback", async () => {
+  const { speak, cancel } = synthesis();
+  const { start, say, mic } = setup();
+  fireEvent.click(screen.getByLabelText("本机播报"));
+  await start(true);
+  await say("帮我写一句话");
+  expect(button("追加回答到草稿")).toBeEnabled();
+  act(() => mic.mock.calls[0][1]());
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(mic.mock.calls[0][0].aborted).toBe(true);
+  act(() => speak.mock.calls[0][0].onend());
+  expect(screen.queryByText("追加回答到草稿")).toBeNull();
+  expect(screen.queryByText("正在听")).toBeNull();
+  expect(screen.getByText(/录音中断/)).toBeInTheDocument();
+});
+
+it("drops a queued second phrase on blur without forwarding either to the model", async () => {
+  const { start, transcribe, mic, fetch } = setup();
+  let finish!: (value: { text: string }) => void;
+  transcribe.mockReturnValueOnce(new Promise(done => { finish = done; }));
+  await start(true);
+  const push = mic.mock.calls[0][2]!;
+  act(() => { phrase(push); phrase(push); });
+  fireEvent.blur(window);
+  await act(async () => finish({ text: "不要发送" }));
+  expect(transcribe.mock.calls[0][1].aborted).toBe(true);
+  expect(transcribe).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("passes the selected microphone to recording and updates the local input meter", async () => {
+  vi.stubGlobal("navigator", { mediaDevices: {
+    enumerateDevices: async () => [{ kind: "audioinput", deviceId: "headset", label: "耳麦" }],
+    addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  } });
+  const { start, mic, fetch } = setup();
+  await screen.findByText("耳麦");
+  fireEvent.change(screen.getByLabelText("输入麦克风"), { target: { value: "headset" } });
+  await start();
+  const options = mic.mock.calls[0][3]!;
+  expect(options.deviceId).toBe("headset");
+  act(() => options.onLevel!(72));
+  expect(screen.getByLabelText("麦克风电平")).toHaveAttribute("value", "72");
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it("does not synthesize speech if the selected local voice disappears mid-session", async () => {

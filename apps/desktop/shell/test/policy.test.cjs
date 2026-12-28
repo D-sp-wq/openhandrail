@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { parseReady, sameService, capsuleBounds, desktopAccess, serviceEnvironment, borderRects } = require("../policy.cjs");
+const { parseReady, sameService, capsuleBounds, desktopAccess, serviceEnvironment, borderRects,
+  outgoingHeadersAllowed, requestAllowed } = require("../policy.cjs");
 
 test("desktop defaults to sandbox and never inherits a previous grant", () => {
   const sandbox = desktopAccess([], "win32", assert.fail);
@@ -80,4 +81,34 @@ test("clamp tall approval cards and recover windows on a disconnected monitor", 
   assert.deepEqual(capsuleBounds(area, 160), { x: -924, y: 144, width: 568, height: 160 });
   assert.deepEqual(capsuleBounds(area, 2000, { x: 2500, y: 500 }),
     { x: -568, y: 126, width: 568, height: 774 });
+});
+test("mutating requests with a forged origin are rejected at the shell boundary", () => {
+  const origin = "http://127.0.0.1:9123";
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+    assert.equal(outgoingHeadersAllowed(method, {
+      Origin: "http://evil.example", Host: "127.0.0.1:9123" }, origin), false);
+    assert.equal(outgoingHeadersAllowed(method, {
+      origin: "https://127.0.0.1:9123", host: "127.0.0.1:9123" }, origin), false);
+    assert.equal(outgoingHeadersAllowed(method, {
+      origin: "http://127.0.0.1:9999", host: "127.0.0.1:9123" }, origin), false);
+    assert.equal(outgoingHeadersAllowed(method, {
+      "sec-fetch-site": "cross-site", origin }, origin), false);
+    assert.ok(outgoingHeadersAllowed(method, { Origin: origin, Host: "127.0.0.1:9123" }, origin));
+  }
+});
+
+test("read requests are allowed but a forged Host header is rejected", () => {
+  const origin = "http://127.0.0.1:9123";
+  assert.ok(outgoingHeadersAllowed("GET", {}, origin));
+  assert.equal(outgoingHeadersAllowed("GET", { Host: "evil.example" }, origin), false);
+  assert.equal(outgoingHeadersAllowed("GET", { Host: "127.0.0.1:9999" }, origin), false);
+});
+
+test("requestAllowed only admits the local service origin and matching Origin", () => {
+  const origin = "http://127.0.0.1:9123";
+  assert.ok(requestAllowed({ url: origin + "/api/v1/tasks", method: "POST", origin }, origin));
+  assert.ok(requestAllowed({ url: origin + "/", method: "GET" }, origin));
+  assert.equal(requestAllowed({ url: "http://evil.example/", method: "GET" }, origin), false);
+  assert.equal(requestAllowed({ url: origin + "/", method: "POST", origin: "http://evil.example" }, origin), false);
+  assert.equal(requestAllowed(null, origin), false);
 });

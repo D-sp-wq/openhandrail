@@ -15,7 +15,7 @@
 | M3 语音 | 可选 Vosk 与按住说话，松开后仅填草稿 | 安装包未内置模型，真实录音和识别延迟待测 |
 | M4 桌面 | Windows 置顶胶囊、托盘、全局唤起和 NSIS 预览 | 签名、自动更新、干净机器安装卸载 |
 | M5 指导与改口 | 中文固定句式、控件与坐标蓝框、窗口避让、打断及改口、操作记录 | 语音连续对话、多屏目标和真实系统应用矩阵 |
-| M6、M7 | 现有 Windows 驱动和只读 MCP | macOS、Linux 驱动，本地 IPC，见后文 |
+| M6、M7 | macOS/Linux 只读观察与受控输入、剪贴板、跨平台凭据、MCP 本地 IPC 写桥、流式语音+TTS、文档处理、屏幕引导+第二模型核验、三平台分发+更新验签——**均已交付 Preview（单测通过）** | **全部真机/真实引擎项未实测**；见后文各节与[验收报告](releases/remaining-parity-acceptance.md) |
 
 ## 1. 历史基线（初次评估时）
 
@@ -37,7 +37,7 @@
 | MCP 只读服务（4 工具 + resources/prompts） | 已实现，实测 | `mcp_server.py`、ADR 0012 |
 | 长任务分段（≤8/段，总 32 步）+ 检查点 + 工作流回放 | 已实现，实测 | `checkpoints.py`、`workflows.py`、ADR 0014 |
 | Windows 凭据管理器（显式「记住密钥」） | 已实现，真机 opt-in 测试通过 | `vault.py`、ADR 0006 |
-| macOS AX / Linux AT-SPI、剪贴板、原生安装包/签名/自动更新 | **未实现** | `docs/roadmap.md` |
+| macOS AX / Linux AT-SPI、剪贴板、原生安装包/签名/自动更新 | 当时未实现；现均已交付 Preview（单测），真机未实测 | [ADR 0026–0033](adr/README.md)、[验收报告](releases/remaining-parity-acceptance.md) |
 
 ---
 
@@ -222,6 +222,8 @@ flowchart LR
 
 ### M6 跨平台驱动（P1-7）
 
+**状态（2026-12-28）**：已交付为 Preview——[ADR 0026](adr/0026-cross-platform-driver-registry.md) 跨平台驱动抽象、[ADR 0027](adr/0027-clipboard-controlled-access.md) 剪贴板受控读写与受控输入基类、[ADR 0028](adr/0028-cross-platform-credential-vault.md) 跨平台凭据。`macos-ax`/`macos-input`/`linux-atspi`/`linux-input` 驱动与显式注册表已落地，非目标平台抛明确错误、禁止静默回退，`doctor`/`system_info` 输出 `platform_drivers` 可用性矩阵。**单测通过；macOS TCC/AX、Linux AT-SPI2/Wayland 与真实桌面输入注入均未真机实测**。详见[验收报告](releases/remaining-parity-acceptance.md)。
+
 - macOS：AXUIElement 只读观察 + TCC 权限引导（`doctor` 如实报告缺哪个权限）；输入用 CGEvent preview，默认关闭。
 - Linux：AT-SPI2 只读观察；X11 用 XTest；Wayland 走 XDG Desktop Portal（输入需门户授权，失败诚实降级）；支持矩阵写入文档。
 - 每个平台独立 ADR、默认关闭、显式启用、opt-in 真机测试；CI 无法覆盖真实桌面的部分保持「未实测」标注。
@@ -229,7 +231,9 @@ flowchart LR
 
 ### M7 生态与增强（P1-8 / P1-9 / P2）
 
-- **P1-8 MCP 本地 IPC 桥**（ADR 编号待定）。Windows 命名管道 / Unix socket，会话过期，零监听端口。写工具只允许「创建任务 / 查询状态」，不得代批。外部 Agent 看不到未共享区域。
+**状态（2026-12-28）**：P1-8 MCP 本地 IPC 写桥已交付 Preview（[ADR 0029](adr/0029-mcp-local-ipc-write-bridge.md)，零监听端口、受限写工具 `create_task`/`get_task_status` 不能代批）；P2-10 文档处理已交付 Preview（[ADR 0031](adr/0031-document-isolation-pipeline.md)，CSV/PDF + diff + 隔离子进程）；P2-11/P2-13 屏幕引导与第二模型核验已交付 Preview（[ADR 0032](adr/0032-overlay-guidance-crosscheck.md)）；P2-12 流式语音 + TTS + 可打断已交付 Preview（[ADR 0030](adr/0030-streaming-voice-tts.md)）。**均单测通过；真实外部 MCP 客户端、真实 Office/PDF、真实 ASR/TTS、叠加层真机穿透均未实测**；P1-9 watch 真机实测与 P2-14 演示素材仍待做。详见[验收报告](releases/remaining-parity-acceptance.md)。
+
+- **P1-8 MCP 本地 IPC 桥**（[ADR 0029](adr/0029-mcp-local-ipc-write-bridge.md)）。Windows 命名管道 / Unix socket，会话过期，零监听端口。写工具只允许「创建任务 / 查询状态」，不得代批。外部 Agent 看不到未共享区域。
 - **P1-9 watch 真机实测**：Windows 100ms 节奏帧率/CPU/OCR 命中率实测；命中后「建议任务」需用户确认才创建（仍不自动执行）。
 - **P2-10 文档工具**、**P2-11 编号/网格/point-and-speak**、**P2-12 本地 TTS 播报 → Live Voice**、**P2-13 可选第二模型核验**、**P2-14 演示视频/GIF**：各自独立 ADR/设计，按 P2 顺序排期。
 
@@ -257,8 +261,8 @@ flowchart LR
 | 离线语音引擎 | ADR 0015 既有接口 | 新增 ADR 0019；`voice.py` 落地 |
 | 原生壳 / 胶囊 / 打包 | Issue #7（Tauri 2 Spike）、Issue #10 P0 | 新 ADR 0020；ADR 0011 的浏览器悬浮页保留为降级 |
 | 打断改口 / Guide 高亮 | Issue #10 P1 感知、ADR 0010/0014 | [ADR 0021](adr/0021-capsule-input-guide-revision.md) 扩展检查点与重规划语义 |
-| 跨平台驱动 | Issue #10 P2 | macOS AX / Linux AT-SPI |
-| MCP 写桥 | Issue #10 P2、ADR 0012 | ADR 编号待定 |
+| 跨平台驱动 | Issue #10 P2 | macOS AX / Linux AT-SPI（[ADR 0026](adr/0026-cross-platform-driver-registry.md)–0033） |
+| MCP 写桥 | Issue #10 P2、ADR 0012 | 已落地 [ADR 0029](adr/0029-mcp-local-ipc-write-bridge.md) |
 | watch 真机与闭环 | ADR 0016（已合入） | 先补真实 Windows 实测记录 |
 | 文档工具 / Live Voice / 双脑 / 演示素材 | Issue #10 P0/P2 | 独立 ADR/设计，按 P2 排期 |
 

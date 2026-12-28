@@ -12,6 +12,7 @@ import type {
   TaskEventsResponse,
   TaskSummary,
 } from "./types";
+import { parseFrameLine, parseFrames, type StreamFrame } from "./voice";
 
 export class ApiError extends Error {
   code: string;
@@ -80,6 +81,63 @@ export const api = {
     method: "POST", body: audio, signal, redirect: "error",
     headers: { "Content-Type": "application/octet-stream" },
   }),
+  streamTranscribe: async (
+    audio: Blob,
+    signal: AbortSignal,
+    onFrame?: (frame: StreamFrame) => void,
+  ): Promise<StreamFrame> => {
+    let response: Response;
+    try {
+      response = await fetch("/api/v1/voice/stream", {
+        method: "POST", body: audio, signal, redirect: "error",
+        headers: { "Content-Type": "application/octet-stream" },
+      });
+    } catch {
+      throw new ApiError("NETWORK_ERROR", "无法连接本地 OpenHandrail 服务，请确认服务仍在运行。", 0);
+    }
+    if (!response.ok) {
+      const text = await response.text();
+      let envelope: ErrorEnvelope | null = null;
+      try { envelope = JSON.parse(text) as ErrorEnvelope; } catch { envelope = null; }
+      throw new ApiError(
+        envelope?.error?.code ?? `HTTP_${response.status}`,
+        envelope?.error?.message ?? "流式识别失败，请重试。",
+        response.status,
+        envelope?.error?.details ?? {},
+      );
+    }
+    let last: StreamFrame = { text: "", final: false };
+    const accept = (line: string) => {
+      const frame = parseFrameLine(line);
+      if (!frame) return;
+      last = frame;
+      onFrame?.(frame);
+    };
+    const reader = response.body?.getReader?.();
+    if (!reader) {
+      for (const frame of parseFrames(await response.text())) {
+        last = frame;
+        onFrame?.(frame);
+      }
+      return last;
+    }
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let index = buffer.indexOf("\n");
+      while (index >= 0) {
+        accept(buffer.slice(0, index));
+        buffer = buffer.slice(index + 1);
+        index = buffer.indexOf("\n");
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) accept(buffer);
+    return last;
+  },
   capture: (ocr: boolean) => request<WindowFrame>("/capture", {
     method: "POST", body: jsonBody({ confirm: true, ocr }),
   }),

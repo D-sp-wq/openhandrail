@@ -176,8 +176,10 @@ class WorkbenchHttpTests(unittest.TestCase):
         for route, limit in (("voice/dialogue", 64), ("workbench/plan", 384),
                              ("office/read", 6144), ("office/write", 384)):
             with self.subTest(route=route):
-                self.post(route, {}, 413, headers={"Content-Length": str(limit * 1024 + 1)})
-                self.post(route, {}, 403, headers={"Origin": "https://untrusted.invalid"})
+                # These requests must fail on headers alone. Sending a body after
+                # an early close can reset the Windows socket before we read 4xx.
+                self.post(route, None, 413, headers={"Content-Length": str(limit * 1024 + 1)})
+                self.post(route, None, 403, headers={"Origin": "https://untrusted.invalid"})
                 status, _, _ = http_request(self.server.port, "GET", "/api/v1/" + route)
                 self.assertEqual(status, 405)
         self.assertFalse(self.model.requests)

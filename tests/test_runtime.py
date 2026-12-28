@@ -696,5 +696,51 @@ class ProviderConfigurationTests(unittest.TestCase):
             plane.shutdown()
 
 
+class LegacyRuntimeCompatibilityTests(unittest.TestCase):
+    """11.4 兼容性回归：运行时能安全加载旧格式任务/旧审批/旧事件结构。"""
+
+    def test_legacy_task_is_loaded_and_failed_safe_on_restart(self) -> None:
+        repo = Repository(":memory:")
+        legacy = {
+            "id": "task_legacy_00000009",
+            "created_at": "2026-12-26T10:00:00.000Z",
+            "updated_at": "2026-12-26T10:00:00.000Z",
+            "status": "running",
+            "goal": "旧任务",
+            "mode": "act",
+            "driver_id": "sandbox",
+            "version": 1,
+            "current_step": 0,
+            "total_steps": 1,
+            # 旧审批结构：缺 nonce / 一次性标记等新字段。
+            "pending_approval": {
+                "step_seq": 0,
+                "action_hash": "a" * 64,
+                "expires_at": "2026-12-26T10:02:00.000Z",
+            },
+            "plan": [
+                {"index": 0, "title": "旧步骤",
+                 "action": {"type": "open_app", "app": "calculator"}, "state": "pending"},
+            ],
+        }
+        repo.save_task(legacy)
+        repo.append_event("task_legacy_00000009", "task.created", {"legacy": True})
+        plane = ControlPlane(repo)
+        try:
+            task = plane.get_task("task_legacy_00000009")
+            # 旧结构可读取，且重启后旧审批不复活、任务安全失败。
+            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["error_code"], "INTERRUPTED_BY_RESTART")
+            self.assertIsNone(task["pending_approval"])
+            self.assertEqual(
+                event_types(plane, "task_legacy_00000009"), ["task.created", "task.failed"]
+            )
+            exported = plane.export_task("task_legacy_00000009")
+            self.assertEqual(exported["format_version"], 1)
+        finally:
+            plane.shutdown()
+            repo.close()
+
+
 if __name__ == "__main__":
     unittest.main()

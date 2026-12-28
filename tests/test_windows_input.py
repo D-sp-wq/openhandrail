@@ -1587,5 +1587,55 @@ class WindowsInputLiveTests(unittest.TestCase):
             self.window.set_button_text("确定")
 
 
+class DomainActionCompatibilityTests(unittest.TestCase):
+    """旧动作序列化与 action_hash 必须完全不变；剪贴板动作按白名单校验。"""
+
+    def test_legacy_actions_serialize_and_hash_unchanged(self) -> None:
+        from handrail.domain import action_hash, canonical_json, sha256_hex
+
+        cases = [
+            ({"type": "open_app", "app": "calculator"}, {"type": "open_app", "app": "calculator"}),
+            (
+                {"type": "click_element", "element_id": "el-1", "label": "按钮"},
+                {"type": "click_element", "element_id": "el-1", "label": "按钮"},
+            ),
+            (
+                {"type": "type_text", "element_id": "el-1", "text": "你好", "label": "输入框"},
+                {"type": "type_text", "element_id": "el-1", "text": "你好", "label": "输入框"},
+            ),
+            ({"type": "press_key", "key": "ENTER"}, {"type": "press_key", "key": "ENTER"}),
+            ({"type": "scroll", "direction": "up", "amount": 2}, {"type": "scroll", "direction": "up", "amount": 2}),
+            ({"type": "wait", "amount": 3}, {"type": "wait", "amount": 3}),
+            ({"type": "click_at", "x": 0.25, "y": 0.5, "label": "位置"}, {"type": "click_at", "x": 0.25, "y": 0.5, "label": "位置"}),
+        ]
+        for raw, expected in cases:
+            action = Action.from_dict(raw)
+            self.assertEqual(action.to_dict(), expected)
+            manual = sha256_hex(canonical_json({"v": 1, "task_id": "task-x", "step_seq": 1, "action": expected}))
+            self.assertEqual(action_hash("task-x", 1, action), manual)
+
+    def test_clipboard_actions_validate_without_leaking_content(self) -> None:
+        from handrail.domain import AppError, MAX_CLIPBOARD_LENGTH
+
+        self.assertEqual(Action.from_dict({"type": "clipboard_read"}).to_dict(), {"type": "clipboard_read"})
+        write = Action.from_dict({"type": "clipboard_write", "content": "hello"})
+        # 原文仅存在于内存 Action，不进入 to_dict（不落盘、不参与 action_hash）。
+        self.assertEqual(write.to_dict(), {"type": "clipboard_write"})
+        self.assertEqual(write.content, "hello")
+
+        bad_actions = [
+            {"type": "clipboard_write", "content": ""},
+            {"type": "clipboard_write", "content": "x" * (MAX_CLIPBOARD_LENGTH + 1)},
+            {"type": "clipboard_write", "content": "password=abc"},
+            {"type": "clipboard_write", "content": "ok", "text": "x"},
+            {"type": "clipboard_read", "content": "x"},
+            {"type": "press_key", "key": "ENTER", "content": "x"},
+            {"type": "click_element", "element_id": "el-1", "label": "x", "unknown_field": 1},
+        ]
+        for bad in bad_actions:
+            with self.assertRaises(AppError):
+                Action.from_dict(bad)
+
+
 if __name__ == "__main__":
     unittest.main()

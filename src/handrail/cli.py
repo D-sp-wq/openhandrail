@@ -25,6 +25,8 @@ from .drivers.windows_vision import (
     WindowVision,
 )
 from .drivers.windows_uia_driver import WindowsUiaObserverDriver, uia_supported
+from .drivers.macos_ax_driver import macos_ax_status
+from .drivers.linux_atspi_driver import linux_atspi_status
 from .hotkey import (
     DEFAULT_HOTKEY,
     DEFAULT_SUMMON_HOTKEY,
@@ -41,7 +43,14 @@ from .hotkey import (
 from .benchmark import format_summary, run_benchmark
 from .demo import format_demo, run_demo
 from .domain import AppError
-from .mcp_server import ReadOnlyStore, serve_stdio
+from .mcp_server import (
+    McpIpcTransport,
+    McpSessionManager,
+    McpWriteBridgeServer,
+    ReadOnlyStore,
+    normalize_ipc_endpoint,
+    serve_stdio,
+)
 from .browser_dom import BrowserDomObserver
 from .perception import AppMaskRule, FusedObserver, RuleMaskPolicy
 from .privacy_mask import (
@@ -56,7 +65,7 @@ from .voice import VoiceInputService
 from .watch import VisionWatchSource, WatchEngine, WatchService, WatchSpec, format_watch
 from .providers import CATALOG, MAX_REQUEST_BYTES, build_provider, make_config
 from .validation import DEFAULT_KEY_ENV, format_validation, run_validation
-from .runtime import ControlPlane
+from .runtime import ControlPlane, platform_driver_matrix
 from .server import make_server, serve_forever
 from .storage import Repository
 from .vault import default_credential_vault
@@ -86,8 +95,8 @@ def default_web_dir() -> Path:
 def build_driver(name: str, allowed_apps: tuple[str, ...] = (), registered=None) -> DesktopDriver:
     """Resolve an explicit driver name; never silently falls back."""
 
-    if (allowed_apps or registered) and name != "windows-input":
-        raise ValueError("--allow-app 仅适用于显式启用的 windows-input。")
+    if (allowed_apps or registered) and name not in {"windows-input", "macos-input", "linux-input"}:
+        raise ValueError("--allow-app 仅适用于显式启用的 windows-input / macos-input / linux-input。")
     if name == "sandbox":
         return SandboxDriver()
     if name == "windows-probe":
@@ -102,6 +111,34 @@ def build_driver(name: str, allowed_apps: tuple[str, ...] = (), registered=None)
         if not input_supported():
             raise ValueError("windows-input 驱动仅在 Windows 上可用。")
         return WindowsInputDriver(allowed_apps=allowed_apps, registered=registered)
+    # Cross-platform drivers (ADR 0026): explicit registry, no silent fallback.
+    # Imports stay inside each branch so the platform modules can land in later
+    # tasks without breaking resolution on the other platforms.
+    current_platform = platform.system().lower()
+    if name == "macos-ax":
+        if current_platform != "darwin":
+            raise ValueError("macos-ax 驱动仅在 macOS 上可用。")
+        from .drivers.macos_ax_driver import MacAccessibilityObserver
+
+        return MacAccessibilityObserver()
+    if name == "macos-input":
+        if current_platform != "darwin":
+            raise ValueError("macos-input 驱动仅在 macOS 上可用。")
+        from .drivers.macos_input_driver import MacInputDriver
+
+        return MacInputDriver(allowed_apps=allowed_apps, registered=registered)
+    if name == "linux-atspi":
+        if current_platform != "linux":
+            raise ValueError("linux-atspi 驱动仅在 Linux 上可用。")
+        from .drivers.linux_atspi_driver import LinuxAtSpiObserver
+
+        return LinuxAtSpiObserver()
+    if name == "linux-input":
+        if current_platform != "linux":
+            raise ValueError("linux-input 驱动仅在 Linux 上可用。")
+        from .drivers.linux_input_driver import LinuxInputDriver
+
+        return LinuxInputDriver(allowed_apps=allowed_apps, registered=registered)
     raise ValueError(f"未知驱动：{name}")
 
 
@@ -172,11 +209,22 @@ def _build_parser() -> argparse.ArgumentParser:
                        help="仅 windows-input：授权启动指定系统应用，可重复指定。默认不允许启动任何应用。")
     serve.add_argument(
         "--driver",
-        choices=("sandbox", "windows-probe", "windows-uia", "windows-input"),
+        choices=(
+            "sandbox",
+            "windows-probe",
+            "windows-uia",
+            "windows-input",
+            "macos-ax",
+            "macos-input",
+            "linux-atspi",
+            "linux-input",
+        ),
         default="sandbox",
         help=(
             "执行驱动：sandbox（默认沙盒）| windows-probe（只读窗口元数据）| "
-            "windows-uia（只读 UIA 控件树）| windows-input（受控输入预览）；后三者仅 Windows"
+            "windows-uia（只读 UIA 控件树）| windows-input（受控输入预览）；后三者仅 Windows。"
+            "跨平台驱动（ADR 0026）：macos-ax / linux-atspi（只读观察）、macos-input / linux-input（受控输入），"
+            "仅对应目标平台可用，禁止静默回退"
         ),
     )
     serve.add_argument(
@@ -215,6 +263,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "mcp", help="启动 MCP 只读服务（stdio）：仅观察能力/任务/基准，无写工具"
     )
     mcp.add_argument("--data-dir", type=Path, default=None, help="任务历史所在数据目录（只读打开）")
+    mcp.add_argument(
+        "--mcp-ipc", dest="mcp_ipc", default=None, metavar="ENDPOINT",
+        help=(
+            "显式启用本地 IPC 写桥（Windows 命名管道 \\\\.\\pipe\\... / Unix Socket 路径）："
+            "零监听端口，仅提供 create_task/get_task_status，审批仍由用户控制台完成；默认关闭。"
+        ),
+    )
 
     validate = sub.add_parser(
         "validate-provider",
@@ -320,7 +375,13 @@ def _build_parser() -> argparse.ArgumentParser:
                            help="读取控制台遮罩配置并把 watch 事件写入审计（可选）")
     watch_cmd.add_argument("--json", action="store_true", dest="as_json", help="输出 JSON 结果")
 
-    doctor = sub.add_parser("doctor", help="输出本地能力与环境自检，不联网、不截屏")
+    doctor = sub.add_parser(
+        "doctor",
+        help=(
+            "输出本地能力与环境自检（含驱动、凭据后端、语音引擎、更新通道的可用性与降级指引），"
+            "不联网、不截屏"
+        ),
+    )
     doctor.add_argument("--json", action="store_true", dest="as_json")
     doctor.add_argument("--data-dir", type=Path, default=None)
     doctor.add_argument("--web-dir", type=Path, default=None)
@@ -570,6 +631,7 @@ def _doctor_payload(
             "semantic_verification": True,
             "note": "默认驱动为确定性沙盒；不会读取或操作真实桌面。",
         },
+        "platform_drivers": platform_driver_matrix(),
         "native_probe": {
             "windows_supported": probe_supported(),
             "real_input": False,
@@ -581,6 +643,8 @@ def _doctor_payload(
             "status": "preview" if uia_supported() else "unavailable",
             "note": "只读读取前台窗口 UI Automation 控件树（不截图、不注入输入）；需用 handrail serve --driver windows-uia 显式选择。",
         },
+        "macos_ax": macos_ax_status(),
+        "linux_atspi": linux_atspi_status(),
         "input_control": {
             "supported": input_supported(),
             "real_input": True,
@@ -638,6 +702,12 @@ def _doctor_payload(
             "default": "session-memory",
             "persistent_keyring_enabled": bool(vault.persistent),
             "remember_key_supported": bool(vault.persistent),
+            "degraded": not bool(vault.persistent),
+            "degraded_reason": (
+                None
+                if vault.persistent
+                else "未检测到可用的系统凭据库后端，API Key 仅保存在本次会话内存。"
+            ),
         },
         "network_boundary": "loopback-only",
         "release_channel": "v0.4-beta",
@@ -661,6 +731,10 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         print(f"凭据保存：{vault['label']}（{vault['backend']}）；保存时可显式启用“记住密钥”")
     else:
         print(f"凭据保存：{vault['label']}（{vault['backend']}）；仅当前进程，重启后需重新输入")
+    print(
+        "凭据降级：无可用系统凭据库时自动降级为会话内存（不落盘），Key 永不写入 SQLite/日志/导出；"
+        "macOS Keychain / Linux Secret Service 后端为 Preview，未真机实测（ADR 0028）。"
+    )
     print("网络边界：控制台仅 127.0.0.1；手机沙盒网关默认关闭")
     print("Windows 只读探针：", "可用（preview）" if payload["native_probe"]["windows_supported"] else "不可用")
     print(
@@ -675,6 +749,40 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
         if payload["input_control"]["supported"]
         else "不可用",
     )
+    mac_status = payload["macos_ax"]
+    if mac_status["supported"]:
+        mac_line = (
+            "可用（preview；handrail serve --driver macos-ax 显式启用）"
+            if mac_status["available"]
+            else f"不可用（{mac_status['reason']}）"
+        )
+    else:
+        mac_line = f"不支持（{mac_status['reason']}）"
+    print(f"macOS Accessibility 只读观察：{mac_line}（权限：{mac_status['permission']}）")
+    linux_status = payload["linux_atspi"]
+    if linux_status["supported"]:
+        linux_line = (
+            f"可用（preview；handrail serve --driver linux-atspi 显式启用；会话：{linux_status['session_type']}）"
+            if linux_status["available"]
+            else f"不可用（{linux_status['reason']}）"
+        )
+    else:
+        linux_line = f"不支持（{linux_status['reason']}）"
+    print(f"Linux AT-SPI2 只读观察：{linux_line}")
+
+    def _cross_input_line(driver_id: str, label: str) -> str:
+        info = payload["platform_drivers"].get(driver_id, {})
+        if info.get("supported"):
+            if info.get("available"):
+                state = f"可用（preview；handrail serve --driver {driver_id} 显式启用；默认关闭）"
+            else:
+                state = f"不可用（{info.get('reason') or '未检测到平台后端'}）"
+        else:
+            state = f"不支持（{info.get('reason') or '仅对应平台可用'}）"
+        return f"{label}：{state}"
+
+    print(_cross_input_line("macos-input", "macOS 受控输入"))
+    print(_cross_input_line("linux-input", "Linux 受控输入"))
     emergency = payload["emergency_stop"]
     if emergency["supported"]:
         if emergency["default_hotkey_available"]:
@@ -706,9 +814,17 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     )
     voice = payload["voice"]
     print(f"离线语音：{voice['state']} · {voice['engine']} · {voice['language']}。{voice['hint']}")
+    print(
+        "语音降级：引擎缺失或未启用时保持文字输入，音频仅本机内存、不落盘、不联网；"
+        "真实流式 ASR 与 TTS 未实测（ADR 0030）。"
+    )
     print("浏览器 DOM 只读观察：默认关闭（handrail observe --enable-browser-dom --dom-snapshot FILE；无点击/输入能力）")
     print("Provider 验证矩阵：handrail validate-provider（沙盒探针、脱敏报告；真实模型尚未实测）")
     print("事件驱动 watch：默认关闭（handrail watch --capture-app NAME.EXE --success TEXT 显式启动；命中只通知不执行、帧不落盘，非实时视频监控）")
+    print(
+        f"更新通道：{payload['release_channel']}（当前无自动更新）；三平台分发/签名/公证/自动更新验签为 Preview，"
+        "未实测，验签失败拒绝安装并保留现版本（ADR 0033）。"
+    )
     return 0
 
 
@@ -752,7 +868,38 @@ def _cmd_demo(args: argparse.Namespace) -> int:
 
 def _cmd_mcp(args: argparse.Namespace) -> int:
     data_dir = (args.data_dir or default_data_dir()).expanduser().resolve()
+    endpoint = getattr(args, "mcp_ipc", None)
+    if endpoint:
+        return _run_mcp_ipc(data_dir, endpoint)
     return serve_stdio(ReadOnlyStore(data_dir / "openhandrail.db"))
+
+
+def _run_mcp_ipc(data_dir: Path, endpoint: str) -> int:
+    """显式启用本地 IPC 写桥（默认关闭）：命名管道 / Unix Socket，零监听端口。"""
+
+    normalized = normalize_ipc_endpoint(endpoint)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    repo = Repository(data_dir / "openhandrail.db")
+    plane = ControlPlane(repo, vault=default_credential_vault())
+    sessions = McpSessionManager()
+    server = McpWriteBridgeServer(ReadOnlyStore(data_dir / "openhandrail.db"), plane, sessions)
+    transport = McpIpcTransport(server, sessions)
+    print(
+        f"OpenHandrail MCP 本地 IPC 写桥已启动（{normalized}，零监听端口，"
+        "仅 create_task/get_task_status，审批只能由用户控制台完成）。",
+        file=sys.stderr,
+        flush=True,
+    )
+    try:
+        transport.serve(normalized)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        transport.stop()
+        plane.shutdown()
+        repo.close()
+    return 0
+
 
 
 def _cmd_validate_provider(args: argparse.Namespace) -> int:

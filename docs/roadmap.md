@@ -12,22 +12,39 @@
 - [便携桌面与手机伴侣](MOBILE.md)已有 Windows 便携构建、可选的浏览器本地听写、Go 局域网网关、扫码确认和设备撤销。手机端为 Expo 工程，支持独立文字与附件对话、桌面沙盒任务、前台事件轮询、逐次审批和控制。支持独立授权的 Windows 任务、单帧预览、限时主屏 JPEG 连续画面与自托管 Go 双向 TLS 中继。已在 Android 17 ARM64 真机安装启动，Android 15 模拟器验证手动配对输入与横屏。未完成真实公网、物理设备全链路、iOS 签名、推送与商店发布。
 - [20 个受控场景](../tests/test_sandbox_matrix.py)覆盖状态读回、审批、拒绝、停止、硬拦截与无副作用模式。运行 `python -m tests.test_sandbox_matrix` 输出每项五次的均值、中位数和均值的近似 95% 置信区间。计时包含 10 ms 状态轮询和脚本审批，使用内存 SQLite 与确定性演示模型，不代表真实桌面或云模型延迟。
 
+## 对标补全（M6/M7 + P0 收尾）交付状态
+
+本轮 remaining_parity 把对标 Skydive 的剩余 8 个模块实现为**默认关闭、显式启用**的 Preview：跨平台感知、跨平台受控输入 + 剪贴板 + 热键端口、跨平台凭据、MCP 本地 IPC 写桥、语音流式 + TTS + 可打断、文档处理 CSV/PDF + diff + 隔离、屏幕引导 + 第二模型核验、三平台分发 + 更新验签。全部通过单元测试（全量 715 项，含 27 项平台条件跳过），架构决策见 [ADR 0026–0033](adr/README.md)，跨模块集成、DFX、安全与兼容证据见[验收报告](releases/remaining-parity-acceptance.md)。
+
+> **口径**：下表的"已交付（单测）"仅指单元测试覆盖的逻辑路径；**单测通过 ≠ 真机实测通过**，所有真机 / 真实引擎 / 真实文件 / 三平台安装包项均未实测，逐项如实标注，不得据此外推真实能力。
+
+| 模块 | ADR | 交付状态（单测） | 真机 / 真实引擎 |
+| --- | --- | --- | --- |
+| 跨平台桌面感知（`macos-ax` / `linux-atspi` 只读观察） | [0026](adr/0026-cross-platform-driver-registry.md) | 已交付：稳定 `DesktopDriver` 端口 + 分平台实现 + 显式注册表；非目标平台抛明确错误、禁止静默回退 | **未实测**（macOS TCC/AX 真机读取、Linux AT-SPI2/Wayland 受限面均未跑） |
+| 跨平台受控输入 + 剪贴板受控读写 + 跨平台热键端口 | [0026](adr/0026-cross-platform-driver-registry.md) / [0027](adr/0027-clipboard-controlled-access.md) | 已交付：`ControlledInputBase` 平台无关基类与 macOS/Linux 输入后端；`clipboard_read`/`clipboard_write` 白名单动作（写入恒逐次审批、原文仅内存、审计只记长度与类别）；`HotkeyBackend` 端口与 Mac/Linux 热键桩（如实报告不可用） | **未实测**（真实桌面注入/回读、真实系统剪贴板 IPC、macOS/Linux 全局热键） |
+| 跨平台凭据（macOS Keychain / Linux Secret Service） | [0028](adr/0028-cross-platform-credential-vault.md) | 已交付：`CredentialVault` 端口零改动，新增 `MacKeychainVault`/`LinuxSecretServiceVault`；无后端降级会话内存、不抛异常、`api_key` 不落盘 | **未实测**（Keychain / Secret Service 真机存取） |
+| MCP 本地 IPC 写桥 | [0029](adr/0029-mcp-local-ipc-write-bridge.md) | 已交付：命名管道/Unix Socket 零监听端口、会话管理、受限写工具 `create_task`/`get_task_status`（不能代批，代批返回 `WRITE_SCOPE_VIOLATION`） | **未实测**（真实外部 MCP 客户端接入兼容性） |
+| 语音流式 ASR + 本地 TTS + 可打断会话 | [0030](adr/0030-streaming-voice-tts.md) | 已交付：流式 partial/final 帧、`final` 仅填草稿不自动提交、`TtsService` 默认关且敏感内容不朗读、打断优先于模型输出 | **未实测**（真实离线 ASR 引擎、真实 TTS 播报与语音打断） |
+| 文档处理（CSV/PDF + diff + 隔离子进程） | [0031](adr/0031-document-isolation-pipeline.md) | 已交付：原件只读（SHA-256 前后断言）、隔离子进程剥离密钥、拒宏、大小/超时上限、审批后另存副本、单元格/段落级 diff | **未实测**（真实 Office/PDF/CSV 文件处理） |
+| 屏幕引导叠加 + 第二模型核验 | [0032](adr/0032-overlay-guidance-crosscheck.md) | 已交付：只读编号/网格/高亮标注、point-and-speak 候选合并（需确认才进审批）、第二模型核验默认关且分歧降级逐次审批 | **未实测**（叠加层真机鼠标穿透与焦点保持） |
+| 三平台分发 + 自动更新验签 | [0033](adr/0033-native-distribution-auto-update.md) | 已交付：`build.py` 三平台流水线骨架、签名/公证可选项（缺证书如实标注 `signed=false`/`notarized=false`）、发布清单与 SHA-256、`UpdateVerifier` 受信来源 + 校验和 + HMAC 验签 | **未实测**（三平台安装包、代码签名、公证、自动更新、干净机安装卸载） |
+
 ## 立项书 P0 对照 v0.4.0-beta.1
 
 | 立项书 P0 能力 | 当前状态 | 说明 |
 | --- | --- | --- |
 | 桌面客户端：对话、状态、设置、日志 | 部分完成 | 已有本地 Web 控制台和 [Electron 桌面胶囊](desktop.md)，可查看任务、审批、历史、模型设置和环境边界 |
-| 统一平台驱动接口（截图、窗口、鼠标、键盘、滚动、剪贴板） | 部分完成 | 已有 `DesktopDriver` 抽象、确定性沙盒、Windows 只读探针（屏幕尺寸/前台窗口元数据）、Windows UIA 只读观察（`windows-uia`，`actions=()`）与 **Windows 受控输入预览**（`windows-input`：SendInput 点击/输入/按键/滚动/等待，默认关闭、需显式启用，另可逐个授权启动系统应用，拒绝禁用/离屏控件）；另有独立前台截图助手，无剪贴板与 macOS/Linux 输入 |
-| 屏幕感知（截图 + 活动窗口/应用；Accessibility Tree） | 部分完成 | 沙盒元素树、Windows 只读窗口元数据，以及 **Windows UI Automation 只读观察预览**（前台窗口控件树：角色/名称/AutomationId/边界/密码脱敏，深度与数量上限，含 `enabled`/`offscreen` 与 3 秒观察超时，仅 `--driver windows-uia` 显式启用）；可选 Windows 前台截图、矩形遮罩、本地 OCR 和模型文字上下文，已支持 Windows 授权窗口内的视觉坐标定位，macOS AX、Linux AT-SPI 尚未合入本分支 |
+| 统一平台驱动接口（截图、窗口、鼠标、键盘、滚动、剪贴板） | 部分完成 | 已有 `DesktopDriver` 抽象、确定性沙盒、Windows 只读探针、Windows UIA 只读观察与 **Windows 受控输入预览**（`windows-input`，SendInput 点击/输入/按键/滚动/等待，默认关闭、需显式启用，拒绝禁用/离屏控件）；新增跨平台驱动注册表 `macos-ax`/`linux-atspi`（只读）与 `macos-input`/`linux-input`（受控输入，Preview、默认关闭、显式启用、非目标平台报错不静默回退）、平台无关受控输入基类、`clipboard_read`/`clipboard_write` 剪贴板受控读写白名单动作与跨平台热键端口（macOS/Linux 为桩、如实不可用）；**macOS/Linux 驱动均未真机实测** |
+| 屏幕感知（截图 + 活动窗口/应用；Accessibility Tree） | 部分完成 | 沙盒元素树、Windows 只读窗口元数据，以及 **Windows UI Automation 只读观察预览**（前台窗口控件树：角色/名称/AutomationId/边界/密码脱敏，深度与数量上限，含 `enabled`/`offscreen` 与 3 秒观察超时，仅 `--driver windows-uia` 显式启用）；可选 Windows 前台截图、矩形遮罩、本地 OCR 和模型文字上下文，已支持 Windows 授权窗口内的视觉坐标定位；新增 macOS AX / Linux AT-SPI2 只读观察驱动（`macos-ax`/`linux-atspi`，Preview、默认关闭、显式启用），**未真机实测** |
 | Agent 循环（观察→规划→动作→状态复核，多步） | 沙盒已实现，Windows 部分完成 | 每步后重新观察，应用切换后重新规划剩余步骤，单段 ≤8 步、总预算 32 步分段续跑。已验证前缀的瞬时失败/重启可手动恢复（最多 3 次，ADR 0014）。Windows 支持受限启动、文本读回与等待计时。连续视觉任务可按审批时声明的控件变化验证点击效果，其它点击、按键和滚动保持 `unverified` |
 | 模型 Provider（OpenAI、Anthropic、Gemini、DeepSeek、OpenAI-compatible） | 部分完成 | 5 类适配器 + 演示 Provider；当前仅文本结构化规划，图像/流式能力均未实现；商业 Provider 只用本地模拟服务测试，真实连通性待自备凭据验证 |
-| 模型设置（Base URL、Key 安全保存、模型、连接测试、能力检测） | 部分完成 | Base URL/模型/连接测试/能力声明/清除密钥已有；**Windows 上已支持显式勾选“记住密钥”保存到 Windows 凭据管理器，并在重启后恢复模型/Base URL 与密钥**；macOS/Linux 仍仅进程内存，尚未实现；能力检测是静态声明 + 连通性测试，不是自动模型探针 |
+| 模型设置（Base URL、Key 安全保存、模型、连接测试、能力检测） | 部分完成 | Base URL/模型/连接测试/能力声明/清除密钥已有；**Windows 上已支持显式勾选“记住密钥”保存到 Windows 凭据管理器，并在重启后恢复模型/Base URL 与密钥**；新增 macOS Keychain / Linux Secret Service 凭据后端（Preview，无后端降级会话内存、不抛异常、`api_key` 不落盘），但**均未真机实测**；能力检测是静态声明 + 连通性测试，不是自动模型探针 |
 | 语音输入基础版 | 预览 | `--dictation` 显式开启本地中文听写入口，需要浏览器支持、语言包和麦克风授权。未实测录音与转写质量 |
 | 实时控制（暂停、继续、打断、停止） | 沙盒内完成；Windows 逐事件停止 + 全局紧急停止热键 | 暂停/继续/停止、审批拒绝与乐观并发已实现并测试；`windows-input` 在每个原子输入事件前检查停止（旧版取消延迟 2.0–3.9 ms，新增焦点复查后待重测）；**Windows 全局紧急停止热键**（默认 `Ctrl+Alt+Shift+Escape`，`--stop-hotkey` 可改、`off` 关闭）按下立即停止所有活跃任务（含排队/等待审批/暂停，只停不启；实测热键注入→驱动取消 5.6–6.6 ms）；无语音打断，不能在执行中修改目标（需要重新规划） |
 | 安全审批（发送、提交、购买、删除、高风险命令） | 完成（当前动作模型内） | 服务端策略、硬性禁止、一次性哈希审批、TTL、审批后重校验、Stop 优先；购买/删除/凭据为不可审批绕过的硬禁止；`windows-input` 复用同一策略与审批并额外拒绝密码字段输入与禁用/离屏控件；真实桌面威胁模型见 [ADR 0008](adr/0008-windows-controlled-input-preview.md) |
 | Dry-run / Guide 模式 | 完成 | 两者均不执行动作，并标注在 `act` 下会被审批或硬拦截的步骤 |
 | 任务记录（时间线、工具调用、失败原因、验证结果） | 完成 | SQLite 任务/步骤/事件、导出 JSON、清空历史需确认、活跃任务不可清空 |
-| 基础打包（三平台安装包与签名） | 部分完成 | Windows 便携构建与 NSIS 预览构建已验证。签名、公证、自动更新与另外两平台实测待完成 |
+| 基础打包（三平台安装包与签名） | 部分完成 | Windows 便携构建与 NSIS 预览构建已验证；新增三平台分发流水线骨架、可选签名/公证与自动更新验签逻辑（`UpdateVerifier`：受信来源 + SHA-256 + HMAC，验签失败拒绝安装并保留现版本）。**三平台安装包、签名、公证、自动更新与干净机安装卸载均未实测** |
 
 ## Issue #10 差距清单对照（v0.4.0-beta.1）
 

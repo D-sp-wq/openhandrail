@@ -340,6 +340,7 @@ export function DesktopCapsule({
             }} />}
           {system?.voice?.state === "ready" && (dialogue ?
             <VoiceDialogue language={system.voice.language} providers={providers} task={task}
+              streaming={system.voice.streaming === true}
               onClose={() => setDialogueTask(null)} onStop={stop}
               onDraft={(text, correction) => {
                 const input = field.current;

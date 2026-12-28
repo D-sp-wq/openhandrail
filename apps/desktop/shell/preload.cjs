@@ -18,6 +18,10 @@ if (process.argv.includes("--handrail-dashboard")) {
   contextBridge.exposeInMainWorld("handrailOffice", {
     save: (kind, data) => request("workspace:save", kind, data),
   });
+  if (process.platform === "win32") contextBridge.exposeInMainWorld("handrailLiveOffice", {
+    inspect: app => request("office:inspect", app),
+    apply: (revision, input) => request("office:apply", revision, input),
+  });
 } else contextBridge.exposeInMainWorld("handrailWindow", {
   hide: () => ipcRenderer.send("capsule:hide"),
   yieldFocus: () => ipcRenderer.send("capsule:yield"),

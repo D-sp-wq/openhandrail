@@ -37,7 +37,10 @@ from handrail.hotkey import (
     MOD_SHIFT,
     EmergencyHotkey,
     GlobalHotkey,
+    HotkeyBackend,
     HotkeyError,
+    LinuxHotkey,
+    MacHotkey,
     SummonHotkey,
     hotkey_supported,
     open_overlay,
@@ -766,6 +769,59 @@ class HotkeyLiveTests(unittest.TestCase):
             self.assertEqual(info["emergency_stop_count"], 1)
         finally:
             hk.stop()
+            plane.shutdown()
+
+
+class HotkeyBackendPortTests(unittest.TestCase):
+    def test_concrete_controls_implement_the_port(self) -> None:
+        self.assertIsInstance(EmergencyHotkey(), HotkeyBackend)
+        self.assertIsInstance(SummonHotkey(), HotkeyBackend)
+
+    def test_parse_hotkey_is_still_pure_and_conflicts_are_refused(self) -> None:
+        self.assertEqual(parse_hotkey("Ctrl + Alt + Shift + Esc").spec, "ctrl+alt+shift+escape")
+        with self.assertRaises(HotkeyError):
+            validate_hotkey_pair(parse_hotkey("ctrl+alt+space"), parse_hotkey("ctrl+alt+space"))
+
+    def test_mac_hotkey_reports_unavailable_honestly(self) -> None:
+        hk = MacHotkey("ctrl+alt+shift+f9")
+        self.assertFalse(hk.start(0.1))
+        status = hk.status()
+        self.assertFalse(status["enabled"])
+        self.assertTrue(status["error_code"])
+        self.assertTrue(status["reason"])
+        if not status["supported"]:
+            self.assertEqual(status["error_code"], "UNSUPPORTED_PLATFORM")
+        else:
+            self.assertEqual(status["error_code"], "HOTKEY_BACKEND_UNAVAILABLE")
+
+    def test_linux_hotkey_reports_unavailable_honestly(self) -> None:
+        hk = LinuxHotkey("ctrl+alt+shift+f9")
+        self.assertFalse(hk.start(0.1))
+        status = hk.status()
+        self.assertFalse(status["enabled"])
+        self.assertTrue(status["error_code"])
+        self.assertTrue(status["reason"])
+        if not status["supported"]:
+            self.assertEqual(status["error_code"], "UNSUPPORTED_PLATFORM")
+        else:
+            self.assertEqual(status["error_code"], "HOTKEY_BACKEND_UNAVAILABLE")
+
+    def test_emergency_hotkey_is_deny_only(self) -> None:
+        plane = new_plane()
+        try:
+            hk = EmergencyHotkey(
+                "ctrl+alt+shift+f9",
+                on_trigger=lambda: plane.emergency_stop(by="emergency_hotkey"),
+            )
+            plane.attach_emergency_hotkey(hk)
+            hk.trigger()
+            hk.trigger()
+            info = plane.emergency_stop_info()
+            self.assertEqual(info["trigger_count"], 2)
+            self.assertEqual(info["emergency_stop_count"], 2)
+            # 急停只停不启：全程未创建任何任务。
+            self.assertEqual(plane.repo.unfinished_tasks(), [])
+        finally:
             plane.shutdown()
 
 

@@ -52,13 +52,30 @@
 | 事件驱动 watch | Preview，**默认关闭**：`handrail watch --capture-app NAME.EXE --success TEXT --failure TEXT` 声明标签后显式启动，活动期 **100ms 一帧**自适应截帧、空闲退避至 800ms（可调至 2s），哈希去重+差分阈值（默认 3%），变化后才 OCR；**命中只通知、不执行任何动作**，隐私遮罩全程生效、帧不落盘，默认 10 分钟超时。控制台设置页可启停。非实时视频监控，真实 Windows 桌面未实测。借鉴 Valen/ThinkFlowLab openSkydive 原理自行实现，未复制代码。见 [ADR 0016](docs/adr/0016-event-driven-watch.md) 与 [docs/watch.md](docs/watch.md) |
 | 感知融合只读观察 | Preview，**默认关闭**：`handrail observe --enable-perception-fusion`（不加开关报错不采集）把 UIA 控件树与单帧截图元数据融合成统一只读结构（来源标注、前台应用、时间戳）；密码元素整段剔除、截图不落盘且像素/OCR 全文不入结构、支持 `--mask-app` 按应用遮罩（deny/mask_all）；无任何输入/执行能力。见 [ADR 0013](docs/adr/0013-perception-fusion-read-only.md) 与 [docs/perception-fusion.md](docs/perception-fusion.md) |
 
+### 跨平台与生态增强（Preview）
+
+以下 8 个模块（[ADR 0026–0033](docs/adr/README.md)）均为 **Preview**，默认关闭、显式启用；本版本仅通过单元测试（全量 715 项，含平台条件跳过），**真机 / 真实引擎 / 真实文件 / 三平台安装包均未实测**，不夸大平台能力。详见[路线图](docs/roadmap.md)与[验收报告](docs/releases/remaining-parity-acceptance.md)。
+
+| 模块 | 默认 / 显式启用 | 主要错误码 | 单测 | 未实测项 |
+| --- | --- | --- | --- | --- |
+| 跨平台感知 `macos-ax` / `linux-atspi` | 默认关闭；`handrail serve --driver macos-ax\|linux-atspi` 显式启用，非目标平台报错不静默回退 | `AX_TIMEOUT` / `ATSPI_TIMEOUT` / `AX_PERMISSION_DENIED` / `UNSUPPORTED_PLATFORM` | 逻辑单测覆盖 | macOS TCC/AX 真机读取、Linux AT-SPI2 / Wayland 受限面 |
+| 跨平台受控输入 + 剪贴板 + 热键端口 `macos-input`/`linux-input` | 默认关闭、显式启用；`clipboard_write` 外部副作用恒逐次审批 | `CLIPBOARD_SENSITIVE_BLOCKED` / `CLIPBOARD_TOO_LONG` / `APPROVAL_REQUIRED` / `CLIPBOARD_DISABLED` | 逻辑单测（平台无关受控输入基类） | 真实桌面注入/回读、真实系统剪贴板 IPC、macOS/Linux 全局热键（当前为桩、如实不可用） |
+| 跨平台凭据 Keychain / Secret Service | 自动探测；无后端降级会话内存、不抛异常、`api_key` 不落盘 | `CREDENTIAL_VAULT_UNAVAILABLE` | 逻辑单测 | macOS Keychain / Linux Secret Service 真机存取 |
+| MCP 本地 IPC 写桥 | 默认关闭，`--mcp-ipc` 显式启用；零监听端口，写桥不能代批 | `WRITE_SCOPE_VIOLATION` / `UNKNOWN_TOOL` / `SESSION_INVALID` | 单测 + 进程内端到端 | 真实外部 MCP 客户端接入兼容性 |
+| 流式语音 + TTS + 可打断 | 默认关闭、显式启用；`final` 仅填草稿不自动提交 | `VOICE_CANCELLED` / `VOICE_TIMEOUT` / `VOICE_ENGINE_UNAVAILABLE` | 假引擎单测 | 真实离线 ASR 引擎、真实 TTS 播报与语音打断 |
+| 文档处理 CSV/PDF + diff + 隔离 | 原件只读、审批后另存副本；隔离子进程剥离密钥 | `DOC_MACRO_REJECTED` / `DOC_PROCESS_TIMEOUT` / `DOC_LIMIT_EXCEEDED` / `PDF_PARSE_UNAVAILABLE` / `APPROVAL_REQUIRED` | 逻辑单测 | 真实 Office/PDF/CSV 文件处理 |
+| 屏幕引导 + 第二模型核验 | 第二模型核验默认关；叠加只读不注入、低置信标 `uncertain` | `TARGET_UNRESOLVED` | 逻辑单测 | 叠加层真机鼠标穿透与焦点保持 |
+| 三平台分发 + 自动更新验签 | 缺证书如实标注未签名/未公证；验签失败拒绝安装并保留现版本 | `UPDATE_SIGNATURE_INVALID` / `UPDATE_CHECKSUM_MISMATCH` / `UPDATE_SOURCE_UNTRUSTED` | 逻辑单测 | 三平台安装包、代码签名、公证、自动更新、干净机安装卸载 |
+
+> **需真机回填的性能指标**（当前均为 Windows 本机进程内代表值，非真机系统级）：只读观察超时 3s（代码常量级断言）、急停 ≤50ms（进程内 ≈0.15ms）、剪贴板读写 ≤500ms（内存后端 ≈0.02ms）、语音流式帧间隔 P95 ≤2s（假引擎 ≈0.002ms）——真实桌面注入、真实剪贴板 IPC 与真实 ASR 推理时延**均未实测**。详见[验收报告](docs/releases/remaining-parity-acceptance.md)。
+
 ### 尚未实现（请勿误认为已有）
 
-- 完整感知与跨平台输入：视觉输入（ADR 0017）与坐标点击（ADR 0018）只是默认关闭的 Preview，真实视觉模型与真实 Windows 桌面端到端尚未实测，视觉定位准确率未测，坐标点击也不验证业务效果；**没有通用视觉坐标定位**（`click_at` 的坐标由模型给出，仍优先元素级动作），未实测多屏/混合 DPI/负坐标；高帧率视频、剪贴板、macOS Accessibility、Linux AT-SPI 未做；Windows 受控输入只是默认关闭的 preview（受限启动待真实应用验证，点击、按键、滚动无法验证业务效果、runtime id 稳定性仅在 Win32 控件实测、单次观察有 3 秒超时）。全局紧急停止热键仅 Windows，未实现 macOS/Linux 热键，锁屏/UAC 安全桌面/其它会话收不到。
-- 桌面分发仍需验证 Windows 安装与卸载、macOS 和 Linux 构建、代码签名、公证与自动更新。
-- macOS/Linux 系统凭据库持久化：目前只交付并实测了 Windows 凭据管理器适配器；其他平台仍只使用当前服务进程内存，`remember_key: true` 会明确返回 `503 CREDENTIAL_VAULT_UNAVAILABLE`。没有主密码派生、硬件密钥或企业密钥策略；不把 Key 写入 SQLite、浏览器存储或日志。
-- 语音与实时协作还缺真实麦克风和中英文模型实测、实时字幕、流式 TTS、全双工音视频与语音打断。浏览器真实 CDP 连接与 DOM 写操作同样未实现（仅快照脱敏只读观察）。
-- 移动端推送、远程中继、真实桌面远控与多用户认证；MCP 写工具（只读版已交付，见上表）、插件 SDK、第三方驱动市场。
+- 完整感知与跨平台输入：视觉输入（ADR 0017）与坐标点击（ADR 0018）只是默认关闭的 Preview，真实视觉模型与真实 Windows 桌面端到端尚未实测，视觉定位准确率未测，坐标点击也不验证业务效果；**没有通用视觉坐标定位**（`click_at` 的坐标由模型给出，仍优先元素级动作），未实测多屏/混合 DPI/负坐标；高帧率视频未做；剪贴板受控读写、macOS Accessibility / Linux AT-SPI、跨平台受控输入已交付 **Preview（单测，ADR 0026/0027）但真机未实测**；Windows 受控输入仍是默认关闭的 preview（点击、按键、滚动无法验证业务效果、runtime id 稳定性仅在 Win32 控件实测、单次观察有 3 秒超时）。全局紧急停止热键仅 Windows，macOS/Linux 热键为桩（如实报告不可用），锁屏/UAC 安全桌面/其它会话收不到。
+- 桌面分发：三平台分发流水线骨架、签名/公证与自动更新验签逻辑（ADR 0033）已交付单测，但 Windows 安装与卸载、macOS/Linux 构建产物、代码签名、公证与自动更新**真机未实测**。
+- macOS/Linux 系统凭据库：Windows 凭据管理器已实测；新增 macOS Keychain / Linux Secret Service 后端（ADR 0028，Preview、单测），无后端时降级为会话内存、`remember_key` 不落盘，但 **Keychain / Secret Service 真机存取未实测**。没有主密码派生、硬件密钥或企业密钥策略；不把 Key 写入 SQLite、浏览器存储或日志。
+- 语音与实时协作：流式 ASR + 本地 TTS + 可打断会话已交付 Preview（ADR 0030，单测），但真实麦克风、中英模型、真实 TTS 与语音打断**未实测**；实时字幕、全双工音视频未做。浏览器真实 CDP 连接与 DOM 写操作同样未实现（仅快照脱敏只读观察）。
+- 移动端推送、远程中继、真实桌面远控与多用户认证；MCP 本地 IPC 写桥（创建任务/查询，ADR 0029）已交付 Preview 但真实外部客户端未实测，代批与执行仍被拒绝；插件 SDK、第三方驱动市场未做。
 - 针对真实云端或本地模型服务的实网验证：商业 Provider 适配器只通过本地模拟服务测试；`handrail validate-provider` 已提供可复现探针与可脱敏报告（见上表），但尚无真实模型实测报告回填 Issue #8，需要你自备 Key/服务运行并贡献。
 
 完整缺口与里程碑见 [docs/roadmap.md](docs/roadmap.md)。

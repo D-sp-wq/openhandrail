@@ -12,6 +12,7 @@ async function smoke() {
   if (!process.env.HANDRAIL_TEST_BINARY) args.push(".");
   const env = { ...process.env };
   delete env.OPENHANDRAIL_DESKTOP_VOICE_MODEL;
+  env.OPENHANDRAIL_DESKTOP_DISABLE_VOICE = "1";
   const desktop = await electron.launch({ executablePath, args, env, timeout: 20000 });
   let origin;
   try {

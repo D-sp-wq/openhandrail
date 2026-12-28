@@ -5,6 +5,7 @@ const { writeFile } = require("node:fs/promises");
 const { basename, extname, isAbsolute } = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const visit = require("./browser-page.cjs");
+const { createOfficeSession, OfficeError } = require("./live-office.cjs");
 
 class WorkspaceError extends Error {}
 function reject(message) { throw new WorkspaceError(message); }
@@ -176,7 +177,7 @@ function mountWorkspace(electron, serviceOrigin, dashboard) {
       try {
         return { result: await fn(owner, ...args) };
       } catch (error) {
-        return { error: error instanceof WorkspaceError ? error.message :
+        return { error: error instanceof WorkspaceError || error instanceof OfficeError ? error.message :
           "无法获取网页结果，请检查当前工作区窗口及网络。已发出的动作不会重试。" };
       } finally {
         busy = false;
@@ -224,6 +225,11 @@ function mountWorkspace(electron, serviceOrigin, dashboard) {
     return read();
   });
   handle("workspace:save", (owner, kind, data) => saveOffice(owner, dialog, kind, data));
+  if (process.platform === "win32") {
+    const office = createOfficeSession(dialog);
+    handle("office:inspect", office.inspect);
+    handle("office:apply", office.apply);
+  }
 }
 
 module.exports = { mountWorkspace, webURL, actionDescription, saveOffice };

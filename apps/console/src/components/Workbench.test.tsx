@@ -80,3 +80,48 @@ it("requires a separate action and passes the original page revision to the desk
   expect(perform).toHaveBeenCalledWith({ type: "click", id: "e1", revision: "rev" });
   expect(fetch).toHaveBeenCalledOnce();
 });
+
+it("copies selected Word text only on request and revokes a preview on edit", async () => {
+  const selection = { app: "word", text: "原文", rows: [], target: "文档 1", revision: "a", canWrite: false };
+  const inspect = vi.fn().mockResolvedValueOnce(selection)
+    .mockResolvedValueOnce({ ...selection, text: "", revision: "b", canWrite: true });
+  const apply = vi.fn().mockResolvedValue({ target: "文档 1" });
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal("handrailLiveOffice", { inspect, apply });
+  render(view());
+  fireEvent.click(screen.getByText(/连接正在运行/));
+  fireEvent.click(button("读取 Word 选区"));
+  await screen.findByText("原文");
+  expect(screen.getByLabelText("文档正文")).toHaveValue("");
+  fireEvent.click(button("用选区替换编辑区内容"));
+  expect(screen.getByLabelText("文档正文")).toHaveValue("原文");
+  fireEvent.click(button("读取 Word 选区"));
+  fireEvent.click(await screen.findByText("预览写入内容"));
+  expect(apply).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("文档正文"), { target: { value: "调整后" } });
+  expect(screen.queryByText("前往系统确认写入")).toBeNull();
+  fireEvent.click(button("预览写入内容"));
+  fireEvent.click(button("前往系统确认写入"));
+  await screen.findByText(/已写入并回读/);
+  expect(apply).toHaveBeenCalledWith("b", { text: "调整后" });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("requires the Excel shape to match and writes only the reviewed cells", async () => {
+  const inspect = vi.fn().mockResolvedValue({ app: "excel", target: "A1:B1", text: "", rows: [["", ""]],
+    revision: "r", canWrite: true });
+  const apply = vi.fn().mockResolvedValue({ target: "A1:B1" });
+  vi.stubGlobal("handrailLiveOffice", { inspect, apply });
+  render(view());
+  fireEvent.click(screen.getByText(/连接正在运行/));
+  fireEvent.click(button("读取 Excel 选区"));
+  await screen.findByText("A1:B1");
+  expect(button("预览写入内容")).toBeDisabled();
+  fireEvent.click(button("添加表格"));
+  fireEvent.change(screen.getByLabelText("第 1 行第 1 列"), { target: { value: "项目" } });
+  fireEvent.click(button("预览写入内容"));
+  fireEvent.click(button("前往系统确认写入"));
+  await screen.findByText(/已写入并回读/);
+  expect(apply).toHaveBeenCalledWith("r", { rows: [["项目", ""]] });
+});
