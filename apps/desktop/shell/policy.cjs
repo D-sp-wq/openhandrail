@@ -72,6 +72,7 @@ function desktopAccess(argv, platform, confirm) {
       type: "warning", buttons: ["仅使用本地指令", "本次允许视觉规划"], defaultId: 0, cancelId: 0,
       message: "允许将授权窗口的内容发送给视觉模型？",
       detail: scope + "\n选择视觉模型后，规划时会将当前授权窗口的截图、控件文字与任务内容发送给所选模型。" +
+        "默认按次确认。勾选连续规划并确认后，一个任务最多发送 8 次画面，每个动作仍要批准。" +
         "模型可能由云端服务提供，发送发生在动作审批前。请先关闭含有敏感信息的内容。",
     }) === 1;
   }

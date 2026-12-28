@@ -8,7 +8,7 @@ import threading
 from ctypes import wintypes
 from dataclasses import replace
 
-from ..domain import Action, ActionResult, ActionType, AppError, ExecutionMode, Plan, PlanStep
+from ..domain import Action, ActionResult, ActionType, AppError, ExecutionMode, Observation, Plan, PlanStep
 from ..safety import SafetyPolicy
 from ..workflows import parse_workflow, plan_windows
 from .windows_input import (
@@ -49,6 +49,7 @@ class CapsuleInputDriver(WindowsInputDriver):
         self._border_stop = threading.Event()
         self._pending_action = None
         self._preview_rect = None
+        self._continuous_apps = ()
 
     def capabilities(self):
         return replace(super().capabilities(), display_name="Windows 胶囊 · 逐步审批",
@@ -89,7 +90,7 @@ class CapsuleInputDriver(WindowsInputDriver):
         if not fresh or fresh[1] == step["action"]["text"]:
             raise AppError("REVISION_REPLAY", "请核对已输入的文字，用“在当前记事本输入”指定新的内容。", status=409)
 
-    def observe(self, goal=None):
+    def observe(self, goal=None, *, allowed_apps=()):
         self.clear_highlight()
         before = self._get_backend().foreground()
         if not before.get("hwnd") or before.get("minimized"):
@@ -99,7 +100,9 @@ class CapsuleInputDriver(WindowsInputDriver):
             return self._frame({"hwnd": before["hwnd"], "pid": before["pid"],
                                 "process": "desktop-launch"}, bind=True)
         app = before["process"].lower()
-        self.authorize_window(before)
+        alias = self.authorize_window(before)
+        if allowed_apps and alias not in allowed_apps:
+            raise AppError("APP_NOT_ALLOWED", "请先切换到本次任务选定的窗口。", status=403)
         frame = super().observe(goal)
         try:
             verify_foreground(before, frame.state["window"])
@@ -117,13 +120,33 @@ class CapsuleInputDriver(WindowsInputDriver):
         super().bind_plan(observation)
         self._pending_action = None
         self._preview_rect = None
+        self._continuous_apps = ()
 
-    def observe_visual(self, goal):
+    def visual_baseline(self, *, fresh=False):
+        """Return only the bound UIA evidence, never the planning image or other apps."""
+        if fresh:
+            frame = self._read_visual_ui(threading.Event(), after_click=False)
+            return replace(frame, state={"window": frame.state["window"]}, summary="", untrusted_content="")
+        with self._lock:
+            window = dict(self._window or {})
+            return Observation(driver_id=self.capabilities().id, platform="windows",
+                               app=window.get("process", ""), summary="", elements=self._snapshot,
+                               state={"window": window})
+
+    def observe_visual(self, goal, allowed_apps=()):
         # Free-form requests may start with 打开; never synthesize a desktop-launch frame here.
-        frame = self.observe()
+        frame = self.observe(allowed_apps=allowed_apps)
+        self.validate_visual_observation(frame, allowed_apps)
+        return frame
+
+    def validate_visual_observation(self, frame, allowed_apps=()):
+        window = frame.state["window"]
+        alias = self.authorize_window(window)
+        if frame.app.lower() != window["process"].lower() or (allowed_apps and alias not in allowed_apps):
+            raise AppError("APP_NOT_ALLOWED", "当前前台窗口不在本次视觉任务授权范围。", status=403)
         if frame.state.get("truncated") or any(e.get("is_password") for e in frame.elements):
             raise AppError("CAPTURE_PRIVATE", "发现密码字段或控件树不完整，未发送画面。", status=403)
-        return frame
+        return alias
 
     @staticmethod
     def _unique_control(elements, element_id):
@@ -138,16 +161,17 @@ class CapsuleInputDriver(WindowsInputDriver):
             raise InputError("ELEMENT_AMBIGUOUS", "有多个同名且标识相同的控件。")
         return target
 
-    def validate_visual_plan(self, plan, frame, mode):
+    def validate_visual_plan(self, plan, frame, mode, *, allowed_apps=()):
         self._pending_action = None
-        if plan.replan or len(plan.steps) > 1:
+        self._continuous_apps = ()
+        if allowed_apps and (mode != ExecutionMode.ACT or len(plan.steps) != 1):
+            raise AppError("INVALID_VISUAL_PLAN", "连续视觉任务每轮必须单独规划一个执行动作。", status=422)
+        if not allowed_apps and (plan.replan or plan.expected_effect is not None or len(plan.steps) > 1):
             raise AppError("INVALID_VISUAL_PLAN", "视觉规划仅允许当前窗口的一次动作。", status=422)
         if not plan.steps:
             return plan
         window = frame.state["window"]
-        alias = self.authorize_window(window)
-        if frame.state.get("truncated") or any(e.get("is_password") for e in frame.elements):
-            raise AppError("CAPTURE_PRIVATE", "发现密码字段或控件树不完整，拒绝操作。", status=403)
+        alias = self.validate_visual_observation(frame, allowed_apps)
         action = plan.steps[0].action
         if SafetyPolicy().evaluate(action, mode).prohibited:
             raise AppError("POLICY_PROHIBITED", "模型建议命中硬性禁止策略。", status=403)
@@ -156,9 +180,23 @@ class CapsuleInputDriver(WindowsInputDriver):
         try:
             current = self._get_backend().foreground()
             verify_foreground(window, current)
-            if current.get("title") != window.get("title"):
-                raise InputError("TARGET_WINDOW_CHANGED", "规划期间窗口标题已变化。")
-            if action.type == ActionType.CLICK_AT:
+            if current.get("title") != window.get("title") or self.authorize_window(current) != alias:
+                raise InputError("TARGET_WINDOW_CHANGED", "规划期间目标窗口已变化。")
+            if action.type == ActionType.OPEN_APP and allowed_apps:
+                destination = action.app
+                process = self.app_names.get(destination)
+                if destination not in allowed_apps or not process or self.masked(process):
+                    raise InputError("APP_NOT_ALLOWED", "目标应用未获本次视觉授权或已被遮罩。")
+                if destination == alias:
+                    raise InputError("INVALID_VISUAL_PLAN", "目标已经在前台，拒绝重复启动或切换。")
+                pin = self.registered.get(destination)
+                if pin and pin.poll() is not None:
+                    raise InputError("TARGET_WINDOW_CHANGED", "目标绑定窗口已关闭，请重新授权。")
+                if not pin and any(target.name == process for target in self.registered.values()):
+                    raise InputError("APP_NOT_ALLOWED", "此应用已限定到指定窗口，请使用对应窗口别名。")
+                title = f"{'切换到已绑定窗口' if pin else '启动应用'} {destination}（{process}）"
+                action = replace(action, label=None)
+            elif action.type == ActionType.CLICK_AT:
                 client = self._get_backend().client_area(window["hwnd"])
                 x, y = coordinate_point(action.x, action.y, client, screen["width"], screen["height"])
                 self._check_point_controls(action, frame.elements, x, y)
@@ -183,7 +221,49 @@ class CapsuleInputDriver(WindowsInputDriver):
             raise AppError(exc.code, exc.message, status=409) from exc
         if mode == ExecutionMode.ACT:
             self._pending_action = action
-        return Plan(plan.summary, (PlanStep(f"{alias} · {title}", action),))
+            self._continuous_apps = tuple(allowed_apps)
+        return replace(plan, steps=(PlanStep(f"{alias} · {title}", action),))
+
+    def _read_visual_ui(self, cancel_event, *, after_click):
+        """Read the bound window without rebinding the approved action to the fresh controls."""
+        window = self._window or {}
+        alias = self.authorize_window(window)
+        try:
+            if after_click:
+                self._settle(window, cancel_event)
+            before = super()._check_target(window, cancel_event)
+            if self.authorize_window(before) != alias or (not after_click and before.get("title") != window.get("title")):
+                raise InputError("TARGET_WINDOW_CHANGED", "读取控件前无法确认原窗口。")
+            info = self._fresh_elements()
+            self._verify_frame(window, info)
+            current = super()._check_target(window, cancel_event)
+            root_id = (info.get("root") or {}).get("runtime_id")
+            if (self.authorize_window(current) != alias or before.get("title") != info.get("title")
+                    or current.get("title") != info.get("title")
+                    or (window.get("runtime_id") and window["runtime_id"] != root_id)):
+                raise InputError("TARGET_WINDOW_CHANGED", "读取控件期间窗口身份已变化。")
+        except InputError as exc:
+            raise AppError(exc.code, exc.message, status=409) from exc
+        frame = self._frame(info, bind=False)
+        if self.validate_visual_observation(frame, self._continuous_apps) != alias:
+            raise AppError("TARGET_WINDOW_CHANGED", "观察到的窗口与审批目标不一致。", status=409)
+        return frame
+
+    def observe_after(self, action, goal, cancel_event):
+        # Binding a newly launched window resets plan-local permissions.
+        scope = self._continuous_apps
+        if not scope:
+            return super().observe_after(action, goal, cancel_event)
+        if action.type in (ActionType.CLICK_ELEMENT, ActionType.CLICK_AT):
+            # A click can remove the original button or change the title. Only the
+            # continuous verifier can assess the new UI, and only in the same window.
+            return self._read_visual_ui(cancel_event, after_click=True)
+        frame = super().observe_after(action, goal, cancel_event)
+        alias = self.validate_visual_observation(frame, scope)
+        expected = action.app if action.type == ActionType.OPEN_APP else self.authorize_window(self._window)
+        if alias != expected:
+            raise AppError("TARGET_WINDOW_CHANGED", "动作后的前台窗口与审批目标不一致。", status=409)
+        return frame
 
     def preview_rect(self, frame, action):
         """Map a UIA control from physical screen pixels to the captured client image."""

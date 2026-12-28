@@ -20,13 +20,14 @@ POINT = {"type": "click_at", "x": 0.5, "y": 0.5, "label": "画布中心"}
 TEXT = {"type": "type_text", "element_id": "uia-0", "text": "hello"}
 
 
-def response(*actions):
+def response(*actions, **fields):
     plan = {"summary": "候选目标", "steps": [{"title": "模型标题", "action": a} for a in actions]}
+    plan.update(fields)
     body = {"choices": [{"message": {"content": json.dumps(plan)}}]}
     return 200, {"Content-Type": "application/json"}, json.dumps(body).encode()
 
 
-class CapsuleVisionTests(unittest.TestCase):
+class CapsuleVisionFixture(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch("handrail.drivers.windows_input_driver.IS_WINDOWS", True))
         self.enterContext(patch("handrail.drivers.capsule_input.owns_point", return_value=True))
@@ -50,6 +51,8 @@ class CapsuleVisionTests(unittest.TestCase):
         wait_until(lambda: task["id"] not in self.plane._sessions)
         return result
 
+
+class CapsuleVisionTests(CapsuleVisionFixture):
     def test_confirmed_request_preview_and_verified_input(self):
         self.actions = [TEXT]
         self.backend.read_values = ["", "hello"]
@@ -193,9 +196,254 @@ class CapsuleVisionTests(unittest.TestCase):
         self.assertFalse(self.backend.calls)
 
 
+class ContinuousVisionTests(CapsuleVisionFixture):
+    effect = {"kind": "disappears", "name": "确定", "role": "button"}
+
+    def setUp(self):
+        super().setUp()
+        self.params["vision_apps"] = ["notepad"]
+
+    def advance(self, task):
+        approve(self.plane, task)
+        result = wait_for(self.plane, task["id"], {"waiting_approval", "failed", "completed"})
+        wait_until(lambda: task["id"] not in self.plane._sessions)
+        return result
+
+    def state(self, index):
+        text = self.model.requests[index]["body"]["messages"][1]["content"][0]["text"]
+        return json.loads(text.split("<untrusted_observation_json>")[1].split("</untrusted_observation_json>")[0])["state"]
+
+    def test_click_verified_before_second_frame_and_separate_input_approval(self):
+        self.model.responder = lambda _: response(BUTTON, replan=True, expected_effect=self.effect)
+        self.backend.on_click = lambda: self.backend.elements.pop() if len(self.backend.elements) > 1 else None
+        task = self.start()
+        self.assertEqual(task["pending_approval"]["expected_effect"], self.effect)
+        self.assertTrue(task["pending_approval"]["replan"])
+        self.model.responder = lambda _: response(TEXT)
+        second = self.advance(task)
+        self.assertEqual(second["status"], "waiting_approval", second["error_message"])
+        self.assertEqual(second["current_step"], 1)
+        self.assertEqual(second["plan"][0]["verification"], "verified")
+        self.assertEqual(self.backend.kinds(), ["move", "click"])
+        self.assertEqual(self.state(1)["active_alias"], "notepad")
+        self.assertEqual(self.state(1)["last_result"]["action"], "click_element")
+        self.assertEqual(self.state(1)["last_result"]["observed_effect"], self.effect)
+        self.assertEqual(self.state(1)["remaining_frames"], 6)
+        self.backend.read_values = ["", "hello"]
+        done = self.advance(second)
+        self.assertEqual(done["verification"], "verified")
+        self.assertEqual(done["vision_rounds"], 2)
+        self.assertEqual(done["vision_retries"], 0)
+        self.assertEqual(self.backend.unicode_sent, 5)
+
+    def test_missing_ui_effect_never_repeats_a_click(self):
+        self.model.responder = lambda _: response(POINT, expected_effect=self.effect, replan=True)
+        result = self.advance(self.start())
+        self.assertEqual(result["error_code"], "VISION_EFFECT_UNCONFIRMED")
+        self.assertEqual(result["plan"][0]["state"], "done")
+        self.assertEqual(result["plan"][0]["verification"], "unverified")
+        self.assertEqual(len(self.model.requests), 1)
+        self.assertEqual(self.backend.kinds().count("click"), 1)
+
+    def test_approval_hash_includes_effect_and_scope(self):
+        self.model.responder = lambda _: response(BUTTON, expected_effect=self.effect, replan=True)
+        pending = self.start()
+        for change in ["effect", "scope", "replan"]:
+            task = self.plane.get_task(pending["id"])
+            if change == "effect":
+                task["plan"][0]["expected_effect"]["name"] = "其他"
+            elif change == "scope":
+                task["vision_apps"].append("charmap")
+            else:
+                task["replan"] = False
+            self.plane.repo.save_task(task)
+            with self.assertRaises(AppError) as error:
+                approve(self.plane, pending)
+            self.assertEqual(error.exception.code, "ACTION_HASH_MISMATCH")
+            self.plane.repo.save_task(pending)
+        self.assertFalse(self.backend.calls)
+
+    def test_automatic_replan_after_stale_screen_rejects_old_approval(self):
+        self.plane.vision = FrameVision([frame_result(j) for j in (JPEG_A, JPEG_B, JPEG_A)])
+        first = self.start()
+        fresh = self.advance(first)
+        self.assertEqual(fresh["status"], "waiting_approval", fresh["error_message"])
+        self.assertEqual(fresh["vision_retries"], 1)
+        self.assertEqual(self.state(1)["last_failure"], "FRAME_CHANGED")
+        self.assertFalse(self.backend.calls)
+        with self.assertRaises(AppError) as error:
+            approve(self.plane, first)
+        self.assertEqual(error.exception.code, "ACTION_HASH_MISMATCH")
+        self.assertEqual(self.advance(fresh)["status"], "completed")
+        self.assertEqual(self.backend.kinds(), ["move", "click"])
+
+    def test_planner_correction_and_shared_retry_budget(self):
+        self.model.responder = lambda _: response(BUTTON, replan=True) if len(self.model.requests) == 1 else response()
+        result = self.start()
+        self.assertEqual(result["error_code"], "NO_VISUAL_TARGET")
+        self.assertEqual(self.state(1)["last_failure"], "VISION_EFFECT_REQUIRED")
+        self.assertEqual(result["vision_retries"], 2)
+        self.assertEqual(len(self.model.requests), 3)
+        self.assertFalse(self.backend.calls)
+
+    def test_transient_model_error_recovers_without_duplicate_submission(self):
+        self.model.responder = lambda _: ((503, {}, b"{}") if len(self.model.requests) == 1 else response(TEXT))
+        pending = self.start()
+        self.assertEqual(pending["status"], "waiting_approval", pending.get("error_message"))
+        self.assertEqual(self.state(1)["last_failure"], "PROVIDER_UNAVAILABLE")
+        self.assertEqual(len(self.vision.calls), 2)
+        self.assertFalse(self.backend.calls)
+        self.backend.read_values = ["", "hello"]
+        self.assertEqual(self.advance(pending)["verification"], "verified")
+        self.assertEqual(self.backend.unicode_sent, 5)
+        self.assertEqual(len(self.model.requests), 2)
+
+    def test_last_frame_cannot_authorize_an_intermediate_action(self):
+        self.model.responder = lambda _: response(TEXT, replan=True)
+        with patch("handrail.runtime.MAX_VISION_FRAMES_PER_TASK", 1):
+            task = self.start()
+        self.assertEqual(task["error_code"], "FRAME_BUDGET_EXHAUSTED")
+        self.assertEqual(task["vision_rounds"], 1)
+        self.assertFalse(self.backend.calls)
+
+    def test_precondition_drift_replans_before_click_and_rejection_is_final(self):
+        self.model.responder = lambda _: response(BUTTON, expected_effect=self.effect, replan=True)
+        pending = self.start()
+        self.backend.elements.pop()
+        self.model.responder = lambda _: response(TEXT)
+        corrected = self.advance(pending)
+        self.assertEqual(corrected["pending_approval"]["action"]["type"], "type_text")
+        self.assertEqual(self.state(1)["last_failure"], "VISION_EFFECT_INVALID")
+        self.assertEqual(approve(self.plane, corrected, "reject")["error_code"], "APPROVAL_REJECTED")
+        self.assertEqual(len(self.model.requests), 2)
+        self.assertFalse(self.backend.calls)
+
+    def test_retry_cannot_follow_another_authorized_window(self):
+        def changed(_):
+            self.backend.hwnd += 1
+            return response()
+        self.model.responder = changed
+        result = self.start()
+        self.assertEqual(result["error_code"], "TARGET_WINDOW_CHANGED")
+        self.assertEqual(len(self.model.requests), 1)
+        self.assertEqual(len(self.vision.calls), 1)
+
+    def test_verified_input_not_repeated_and_partial_write_not_retried(self):
+        self.model.responder = lambda _: response(TEXT, replan=True)
+        self.backend.read_values = ["", "hello"]
+        result = self.advance(self.start())
+        self.assertEqual(result["error_code"], "REPLAN_REPLAY")
+        self.assertEqual(self.backend.unicode_sent, 5)
+        self.backend.reject_unicode_at = 7
+        result = self.advance(self.start())
+        self.assertEqual(result["error_code"], "INPUT_REJECTED")
+        self.assertEqual(result["vision_rounds"], 1)
+        self.assertEqual(self.backend.unicode_sent, 7)
+
+    def test_scope_checked_before_capture_and_revision_cannot_expand_it(self):
+        for scope in ([], ["notepad", "notepad"], "notepad", ["bad"], [{}]):
+            with self.assertRaises(AppError):
+                self.start(vision_apps=scope)
+        for invalid in (dict(mode="guide"), dict(provider_id="demo")):
+            with self.assertRaises(AppError):
+                self.start(**invalid)
+        self.assertEqual(self.start(vision_apps=["charmap"])["error_code"], "APP_NOT_ALLOWED")
+        self.assertFalse(self.backend.observe_calls)
+        self.assertFalse(self.vision.calls)
+        server = ServerThread(self.plane).start()
+        self.addCleanup(server.stop)
+        def post(path, data):
+            return http_request(server.port, "POST", "/api/v1/tasks" + path, body=data)
+        status, _, created = post("", self.params)
+        self.assertEqual(status, 201)
+        key = created["task"]["id"]
+        pending = wait_for(self.plane, key, {"waiting_approval"})
+        self.assertEqual(pending["vision_apps"], ["notepad"])
+        stopped = self.plane.stop_task(key)
+        wait_until(lambda: key not in self.plane._sessions)
+        params = dict(expected_version=stopped["version"], goal="换个动作", vision_revision=self.params["vision_revision"])
+        path = f"/{key}/revise"
+        self.assertEqual(post(path, params)[0], 403)
+        self.assertEqual(post(path, dict(params, vision_apps=["notepad", "charmap"]))[0], 403)
+        status, _, revised = post(path, dict(params, vision_apps=["notepad"]))
+        self.assertEqual(status, 201)
+        wait_for(self.plane, revised["task"]["id"], {"waiting_approval"})
+        self.assertEqual(len(self.model.requests), 2)
+
+    def test_stop_during_retry_does_not_send_next_frame(self):
+        self.actions = []
+        task = self.plane.create_task(**self.params)
+        wait_until(lambda: self.plane.get_task(task["id"])["vision_retries"] == 1)
+        self.plane.stop_task(task["id"])
+        wait_until(lambda: task["id"] not in self.plane._sessions)
+        self.assertEqual(len(self.model.requests), 1)
+        self.assertFalse(self.backend.calls)
+
+
 @unittest.skipUnless(sys.platform == "win32" and os.getenv("OPENHANDRAIL_TEST_CAPSULE_VISION") == "1",
                      "Opt in to one self-owned window and the loopback image adapter")
 class LiveCapsuleVisionTests(unittest.TestCase):
+    def test_two_pinned_windows_are_observed_and_approved_independently(self):
+        from apps.desktop.shell.backend import CapsuleVision
+        from handrail.drivers.windows_apps import registrations
+        from tests.win32_input_fixture import InputFixtureWindow
+
+        windows = {}
+        for alias in ("first", "second"):
+            window = windows[alias] = InputFixtureWindow(include_password=False, hide_caret=True).start()
+            self.addCleanup(window.close)
+        if not windows["first"].bring_to_front():
+            self.skipTest("No foreground lock")
+        pins = registrations((), [f"{alias}={w.hwnd}" for alias, w in windows.items()])
+        self.assertTrue(all(pin.pid == os.getpid() for pin in pins.values()))
+        driver = CapsuleInputDriver(allowed_apps=(), registered=pins, show_border=lambda _: None)
+        plane = ControlPlane(Repository(":memory:"), driver=driver)
+        self.addCleanup(plane.repo.close)
+        self.addCleanup(plane.shutdown)
+        plane.vision = CapsuleVision(driver)
+
+        def planner(request):
+            text = request["body"]["messages"][1]["content"][0]["text"]
+            data = json.loads(text.split("<untrusted_observation_json>")[1].split("</untrusted_observation_json>")[0])
+            state = data["state"]
+            if len(state["progress"]) == 1:
+                return response({"type": "open_app", "app": "second"}, replan=True)
+            editor = next(e for e in data["elements"] if e["role"] == "edit")
+            first = state["active_alias"] == "first"
+            return response({**TEXT, "element_id": editor["id"], "text": "甲" if first else "乙"}, replan=first)
+
+        with MockProviderServer(planner) as server:
+            info = plane.configure_provider(PROVIDER, model="two-windows", base_url=server.base_url)
+            task = plane.create_task(goal="在 first 输入甲，切换到 second 输入乙", provider_id=PROVIDER,
+                                     vision_apps=list(windows), vision_revision=info["config"]["revision"])
+            seen = set()
+            i = 0
+            while True:
+                pending = wait_for(plane, task["id"], {"waiting_approval", "completed", "failed"}, timeout=20)
+                if pending["status"] == "completed":
+                    done = pending
+                    break
+                self.assertEqual(pending["status"], "waiting_approval", pending.get("error_message"))
+                # A transient redraw can invalidate a preview. Only a new
+                # approval on the same test-owned source may continue.
+                self.assertIn(pending["current_step"], (i, i - 1))
+                i = pending["current_step"]
+                alias = ("first", "first", "second")[i]
+                approval = pending["pending_approval"]
+                self.assertNotIn(approval["action_hash"], seen)
+                seen.add(approval["action_hash"])
+                self.assertEqual(approval["action"]["type"], ("type_text", "open_app", "type_text")[i])
+                self.assertEqual(driver._get_backend().foreground()["hwnd"], windows[alias].hwnd)
+                self.assertEqual([w.text() for w in windows.values()], ["甲" if i else "", ""])
+                self.assertGreater(len(plane.approval_preview(task["id"])["jpeg"]), 100)
+                approve(plane, pending)
+                i += 1
+            self.assertEqual(done["current_step"], 3)
+            self.assertEqual(done["verification"], "verified")
+            self.assertEqual([w.text() for w in windows.values()], ["甲", "乙"])
+            self.assertEqual(len(server.requests), 3 + done["vision_retries"])
+            self.assertEqual(len(seen), len(server.requests))
+
     def test_real_frame_and_button_with_loopback_planner(self):
         from apps.desktop.shell.backend import CapsuleVision
         from handrail.drivers.windows_apps import registrations

@@ -26,3 +26,4 @@
 | [0020](0020-native-desktop-shell.md) | Electron 桌面壳、置顶胶囊、托盘和独立沙盒服务，Windows NSIS 预览构建 | Preview |
 | [0021](0021-capsule-input-guide-revision.md) | Windows 单次桌面授权、只读高亮与打断改口 | Preview |
 | [0022](0022-capsule-visual-planning.md) | Windows 胶囊绑定已有窗口、视觉规划逐次确认、单步预览与执行前复核 | Preview |
+| [0024](0024-continuous-vision.md) | Windows 连续视觉规划、按任务选择授权范围、逐步审批与本地结果验证 | Preview |

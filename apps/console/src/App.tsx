@@ -33,6 +33,7 @@ export default function App() {
   const [overlay] = useState(() => isOverlayMode(window.location.search));
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const providerRefresh = useRef(0);
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
   const [booting, setBooting] = useState(true);
   const [bootError, setBootError] = useState<string | null>(null);
@@ -64,8 +65,17 @@ export default function App() {
   }, []);
 
   const refreshProviders = useCallback(async () => {
+    const request = ++providerRefresh.current;
     const list = await api.listProviders();
-    setProviders(list);
+    // A summon and a focus event can both request settings. Never restore an
+    // older destination after the user already reviewed the newer one.
+    if (request === providerRefresh.current) setProviders(list);
+  }, []);
+
+  // Approval and stop responses can arrive after a newer poll, or after the
+  // user has switched to another task. Never resurrect the old approval.
+  const updateTask = useCallback((next: Task) => {
+    setActiveTask(current => current?.id === next.id && current.version <= next.version ? next : current);
   }, []);
 
   const boot = useCallback(async () => {
@@ -182,7 +192,7 @@ export default function App() {
           api.getEvents(activeTaskId, eventCursorRef.current),
         ]);
         if (cancelled) return;
-        setActiveTask(task);
+        updateTask(task);
         if (eventPage.events.length > 0) {
           setEvents((previous) => [...previous, ...eventPage.events]);
           eventCursorRef.current = Math.max(eventCursorRef.current, eventPage.next_cursor);
@@ -201,7 +211,7 @@ export default function App() {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [view, activeTaskId, activeTask?.status, activeTask?.can_recover, activeTask?.input_stopping, refreshTasks]);
+  }, [view, activeTaskId, activeTask?.status, activeTask?.can_recover, activeTask?.input_stopping, refreshTasks, updateTask]);
 
   useEffect(() => {
     if (view === "task" && activeTask) {
@@ -235,7 +245,9 @@ export default function App() {
     try {
       // A stopped wait may finish writing its cancellation record after Stop returns.
       const stopped = source?.plan.some(step => step.state === "running") ? await api.getTask(source.id) : source;
-      const task = stopped ? await api.reviseTask(stopped, input.goal, reviewed, input.vision_revision) : await api.createTask(input);
+      const task = stopped
+        ? await api.reviseTask(stopped, input.goal, reviewed, input.vision_revision, input.vision_apps)
+        : await api.createTask(input);
       setView("task");
       setActiveTaskId(task.id);
       eventCursorRef.current = 0;
@@ -254,7 +266,7 @@ export default function App() {
 
   const reloadActiveTask = async (taskId: string) => {
     try {
-      setActiveTask(await api.getTask(taskId));
+      updateTask(await api.getTask(taskId));
     } catch {
       // Keep the original action error visible; the poller will retry.
     }
@@ -268,7 +280,7 @@ export default function App() {
       const updated = command === "recover"
         ? await api.controlTask(activeTask.id, command, activeTask.version)
         : await api.controlTask(activeTask.id, command);
-      setActiveTask(updated);
+      updateTask(updated);
       await refreshTasks();
     } catch (error) {
       setActionError(errorMessage(error));
@@ -290,7 +302,7 @@ export default function App() {
         action_hash: pending.action_hash,
         expected_version: activeTask.version,
       });
-      setActiveTask(updated);
+      updateTask(updated);
       await refreshTasks();
     } catch (error) {
       setActionError(errorMessage(error));
@@ -372,7 +384,7 @@ export default function App() {
         providers={providers}
         system={system}
         task={view === "task" ? activeTask : null}
-        busyAction={busyAction}
+        busyAction={busyAction ?? (activeTaskId && activeTask?.id !== activeTaskId && !actionError ? "load" : null)}
         composerError={composerError}
         actionError={actionError}
         onCreate={handleCreate}

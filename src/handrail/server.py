@@ -566,6 +566,7 @@ class HandrailHandler(BaseHTTPRequestHandler):
                 if not isinstance(goal, str) or not isinstance(mode, str) or not isinstance(provider_id, str):
                     raise ApiError(422, "INVALID_REQUEST", "goal、mode、provider_id 必须是字符串。")
                 task = plane.create_task(goal=goal, mode=mode, provider_id=provider_id,
+                                         vision_apps=body.get("vision_apps"),
                                          vision_revision=body.get("vision_revision"))
                 self._send_json(201, {"task": task})
                 return
@@ -612,10 +613,11 @@ class HandrailHandler(BaseHTTPRequestHandler):
         if len(segments) == 5 and segments[4] == "revise":
             self._require_method("POST")
             body = self._read_json()
-            if set(body) - {"reviewed_input", "vision_revision"} != {"goal", "expected_version"}:
+            if set(body) - {"reviewed_input", "vision_revision", "vision_apps"} != {"goal", "expected_version"}:
                 raise ApiError(422, "INVALID_REVISION", "改口需要新目标和已停止任务的版本。")
             task = plane.revise_task(task_id, goal=body["goal"], expected_version=body["expected_version"],
                                      reviewed_input=body.get("reviewed_input", False),
+                                     vision_apps=body.get("vision_apps"),
                                      vision_revision=body.get("vision_revision"))
             self._send_json(201, {"task": task})
             return

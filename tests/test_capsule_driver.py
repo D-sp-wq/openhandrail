@@ -182,3 +182,149 @@ class CapsuleDriverTests(unittest.TestCase):
             self.assertEqual(result["status"], "completed", result.get("error_message"))
             self.assertEqual(self.backend.kinds().count("click"), 1)
             self.assertEqual(result["verification"], "verified" if kind == "type_text" else "unverified")
+
+    def continuous(self, action, *, scope=("editor", "mspaint"), mode=ExecutionMode.ACT, effect=None):
+        frame = self.driver.observe_visual("下一步")
+        plan = Plan("model", (PlanStep("untrusted", action),), replan=True, expected_effect=effect)
+        return self.driver.validate_visual_plan(plan, frame, mode, allowed_apps=scope)
+
+    def test_continuous_activation_and_launch_preserve_scope_and_replan(self):
+        def launch(alias):
+            self.assertEqual(alias, "mspaint")
+            self.backend.hwnd += 1
+            self.backend.pid += 1
+            self.backend.process = "mspaint.exe"
+            self.backend.title = "画图"
+            return Mock(pid=self.backend.pid, poll=lambda: None)
+
+        def activate(cancel):
+            self.backend.hwnd = self.pin.hwnd
+            self.backend.pid = self.pin.pid
+            self.backend.process = self.pin.name
+            self.backend.title = "Editor"
+            return self.pin
+
+        self.backend.launch = Mock(side_effect=launch)
+        self.pin.activate.side_effect = activate
+        for alias, dispatch, operation in (("mspaint", self.backend.launch, "启动应用"),
+                                           ("editor", self.pin.activate, "切换到已绑定窗口")):
+            plan = self.continuous(Action(type="open_app", app=alias, label="untrusted"))
+            step = plan.steps[0]
+            self.assertTrue(plan.replan)
+            self.assertIn(f"{operation} {alias}", step.title)
+            self.assertNotIn("untrusted", step.title)
+            self.assertIsNone(step.action.label)
+            dispatch.assert_not_called()
+            self.assertTrue(self.driver.execute(step.action, self.cancel).executed)
+            self.assertFalse(self.driver.execute(step.action, self.cancel).executed)
+            dispatch.assert_called_once()
+            frame = self.driver.observe_after(step.action, "下一步", self.cancel)
+            self.assertEqual(self.driver.validate_visual_observation(frame, (alias,)), alias)
+            self.assertEqual(frame.state["window"]["hwnd"], self.backend.hwnd)
+        self.assertFalse(self.backend.calls)
+
+    def test_continuous_scope_denies_unselected_source_destination_and_readonly_launch(self):
+        action = Action(type="open_app", app="mspaint")
+        for scope in (("editor",), ("mspaint",), ()):
+            with self.subTest(scope=scope), self.assertRaises(AppError):
+                self.continuous(action, scope=scope)
+        for mode in (ExecutionMode.GUIDE, ExecutionMode.DRY_RUN):
+            with self.assertRaises(AppError):
+                self.continuous(action, mode=mode)
+        for alias in ("editor", "unknown"):
+            with self.assertRaises(AppError):
+                self.continuous(replace(action, app=alias), scope=("editor", alias))
+        self.driver.masked = lambda process: process == "mspaint.exe"
+        with self.assertRaises(AppError):
+            self.continuous(action)
+        self.assertFalse(self.driver.execute(action, self.cancel).executed)
+        self.assertFalse(self.backend.calls)
+
+    def test_continuous_switch_rechecks_bound_window_and_stop_before_activation(self):
+        self.backend.hwnd += 1
+        self.backend.pid += 1
+        self.backend.process = "mspaint.exe"
+        target = Action(type="open_app", app="editor")
+        for changed in ("stopped", "closed", "masked", "lost_foreground"):
+            with self.subTest(changed=changed):
+                self.continuous(target)
+                if changed == "stopped":
+                    self.cancel.set()
+                elif changed == "closed":
+                    self.pin.poll.return_value = 0
+                elif changed == "masked":
+                    self.driver.masked = lambda process: True
+                else:
+                    self.backend.hwnd += 1
+                self.assertFalse(self.driver.execute(target, self.cancel).executed)
+                self.cancel.clear()
+                self.driver.masked = lambda process: False
+                self.pin.poll.return_value = None
+        self.pin.activate.assert_not_called()
+
+    def test_activation_must_match_exact_hwnd_even_for_another_permitted_window_in_same_process(self):
+        second = Mock(hwnd=self.pin.hwnd + 1, pid=self.pin.pid)
+        second.name = self.pin.name
+        second.poll.return_value = None
+        second.activate.return_value = second
+        self.driver = CapsuleInputDriver(backend=self.backend, allowed_apps=(), observe_timeout=0.02,
+                                         registered={"editor": self.pin, "other": second}, show_border=self.borders.append)
+        target = Action(type="open_app", app="other")
+        self.continuous(target, scope=("editor", "other"))
+        result = self.driver.execute(target, self.cancel)
+        self.assertEqual(result.error_code, "APP_WINDOW_TIMEOUT")
+        second.activate.assert_called_once()
+        second.activate.side_effect = lambda _: setattr(self.backend, "hwnd", second.hwnd) or second
+        self.continuous(target, scope=("editor", "other"))
+        self.assertTrue(self.driver.execute(target, self.cancel).executed)
+        self.backend.hwnd = self.pin.hwnd
+        with self.assertRaises(AppError) as caught:
+            self.driver.observe_after(target, "", self.cancel)
+        self.assertEqual(caught.exception.code, "TARGET_WINDOW_CHANGED")
+
+    def test_continuous_click_observes_changed_title_and_disappearing_control_without_claiming_success(self):
+        effect = {"kind": "appears", "name": "结果"}
+        action = Action(type="click_element", element_id="uia-1")
+        plan = self.continuous(action, effect=effect)
+        self.assertEqual(plan.expected_effect, effect)
+        self.assertTrue(plan.replan)
+        baseline = self.driver.visual_baseline()
+        self.assertEqual(set(baseline.state), {"window"})
+        self.assertFalse(baseline.frames)
+        self.backend.elements[0]["name"] = "已在审批期间更新"
+        fresh = self.driver.visual_baseline(fresh=True)
+        self.assertNotEqual(fresh.elements[0]["name"], baseline.elements[0]["name"])
+        self.assertEqual(self.driver.visual_baseline(), baseline)
+        self.assertEqual(set(fresh.state), {"window"})
+
+        def on_click():
+            self.backend.elements.pop()
+            self.backend.title = "完成"
+        self.backend.on_click = on_click
+        bound = plan.steps[0].action
+        result = self.driver.execute(bound, self.cancel)
+        self.assertTrue(result.executed)
+        self.assertFalse(result.verified)
+        frame = self.driver.observe_after(bound, "", self.cancel)
+        self.assertEqual(frame.state["window"]["title"], "完成")
+        self.assertEqual(len(frame.elements), 1)
+        with self.assertRaises(AppError):
+            self.driver.visual_baseline(fresh=True)
+        self.backend.hwnd += 1
+        with self.assertRaises(AppError):
+            self.driver.observe_after(bound, "", self.cancel)
+
+    def test_fresh_baseline_and_post_click_fail_closed_on_missing_root_or_password(self):
+        action = self.continuous(Action(type="click_at", label="预览", x=.5, y=.5)).steps[0].action
+        self.backend.elements.append(sample_elements()[-1])
+        with self.assertRaises(AppError):
+            self.driver.visual_baseline(fresh=True)
+        with self.assertRaises(AppError):
+            self.driver.observe_after(action, "", self.cancel)
+        self.backend.elements.pop()
+        self.driver._window["runtime_id"] = "old"
+        with self.assertRaises(AppError):
+            self.driver.visual_baseline(fresh=True)
+        with self.assertRaises(AppError):
+            self.driver.observe_after(action, "", self.cancel)
+        self.assertFalse(self.backend.calls)

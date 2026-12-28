@@ -13,14 +13,23 @@ interface ApprovalCardProps {
   onResolve: (decision: "approve_once" | "reject") => void;
   taskId?: string;
   compact?: boolean;
+  cancelCountdown?: number;
 }
 
-export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact = false }: ApprovalCardProps) {
+function hasTargetRect(rect: ApprovalPreview["target_rect"]) {
+  return !!rect && [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) &&
+    rect.x >= 0 && rect.y >= 0 && rect.width > 0 && rect.height > 0 &&
+    rect.x + rect.width <= 1 + Number.EPSILON && rect.y + rect.height <= 1 + Number.EPSILON;
+}
+
+export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact = false, cancelCountdown }: ApprovalCardProps) {
   const [now, setNow] = useState(() => Date.now());
   const visual = approval.rule_id === "approval.capsule_vision";
   const remote = visual || ["approval.mobile_desktop", "approval.registered_app", "approval.capsule_input"].includes(approval.rule_id)
     || (approval.rule_id === "approval.capsule_launch" && approval.step_seq > 0);
   const clickAt = approval.action.type === "click_at";
+  const switchApp = visual && approval.action.type === "open_app";
+  const effect = approval.expected_effect;
   const needsPreview = visual || clickAt;
   const [preview, setPreview] = useState<ApprovalPreview | null>(null);
   const [previewState, setPreviewState] = useState<"idle" | "loading" | "ready" | "unavailable">("idle");
@@ -41,6 +50,7 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact
         if (cancelled) return;
         if (data.task_id !== taskId || data.action_hash !== approval.action_hash || data.step_seq !== approval.step_seq ||
             data.mime !== "image/jpeg" || !data.jpeg ||
+            (visual && !clickAt && !switchApp && !hasTargetRect(data.target_rect)) ||
             (clickAt && (data.x !== approval.action.x || data.y !== approval.action.y))) {
           setPreviewState("unavailable");
           return;
@@ -51,7 +61,7 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact
         if (!cancelled) setPreviewState("unavailable");
       });
     return () => { cancelled = true; };
-  }, [needsPreview, clickAt, taskId, approval.action_hash, approval.step_seq, approval.action.x, approval.action.y]);
+  }, [needsPreview, visual, switchApp, clickAt, taskId, approval.action_hash, approval.step_seq, approval.action.x, approval.action.y]);
   const blocked = needsPreview && (previewState !== "ready" || !preview ||
     preview.task_id !== taskId || preview.action_hash !== approval.action_hash || preview.step_seq !== approval.step_seq);
   useEffect(() => {
@@ -60,13 +70,14 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact
       setWaiting(false);
     };
     const onVisibility = () => { if (document.hidden && compact) cancel(); };
-    if (busy || blocked) cancel();
+    // A local stop/hide must cancel even before the server acknowledges it.
+    cancel();
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.clearTimeout(pending.current);
     };
-  }, [approval.action_hash, busy, blocked, compact]);
+  }, [approval.action_hash, busy, blocked, compact, cancelCountdown]);
   function approve() {
     if (!remote) return onResolve("approve_once");
     if (waiting) {
@@ -143,13 +154,14 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact
 
         {needsPreview ? (
           <div>
-            <div className="text-xs font-bold text-ink-800">{clickAt ? "点击前预览（蓝点为将点击的位置）" :
+            <div className="text-xs font-bold text-ink-800">{switchApp ? "切换前的当前窗口" :
+              clickAt ? "点击前预览（蓝点为将点击的位置）" :
               preview?.target_rect ? "蓝框标出本次操作的控件" : "本次规划所用的窗口截图"}</div>
             {preview ? (
               <div className="relative mt-1.5 overflow-hidden rounded-xl border border-signal-500/20 bg-ink-950">
                 <img
                   src={`data:${preview.mime};base64,${preview.jpeg}`}
-                  alt={clickAt ? "坐标点击目标预览" : "视觉操作窗口预览"}
+                  alt={switchApp ? "切换前的窗口预览" : clickAt ? "坐标点击目标预览" : "视觉操作窗口预览"}
                   onLoad={() => setPreviewState("ready")}
                   onError={() => { setPreview(null); setPreviewState("unavailable"); }}
                   className="block w-full"
@@ -168,18 +180,29 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact
             ) : (
               <p role="status" className="mt-1.5 text-xs leading-5 text-ink-600">
                 {previewState === "unavailable"
-                  ? "预览不可用（画面已变化、审批已失效或未启用 --vision）。请拒绝并在核对目标后重新发起。"
+                  ? visual ? "预览不可用或目标位置无效。请拒绝并核对目标后重新发起。"
+                    : "预览不可用（画面已变化、审批已失效或未启用 --vision）。请拒绝并在核对目标后重新发起。"
                   : "正在加载窗口预览…"}
               </p>
             )}
-            {clickAt ? <p className="mt-1.5 break-all font-mono text-xs text-ink-700">
+            {switchApp ? <p className="mt-1.5 break-words text-xs font-semibold text-ink-700">
+              批准后将打开或切换到 {approval.action.app}，并核对前台窗口。
+            </p> : clickAt ? <p className="mt-1.5 break-all font-mono text-xs text-ink-700">
               目标：{approval.action.label || "未命名"} · x={Number(approval.action.x ?? 0).toFixed(3)} · y={Number(approval.action.y ?? 0).toFixed(3)}（相对授权窗口客户区）
             </p> : <p className="mt-1.5 break-all text-xs text-ink-700">
               {approval.action.type === "type_text" ? "输入到" : "点击"} · {approval.action.label || "控件"}（{approval.action.element_id}）
             </p>}
+            {visual && effect && <p className="mt-1.5 break-words text-xs font-semibold text-ink-700">
+              预期变化 · 「<bdi>{effect.name}</bdi>」({effect.role}) {effect.kind === "appears" ? "出现" : "消失"}
+            </p>}
             <p className="mt-1 text-xs leading-5 text-ink-500">
-              执行前会重新抓帧比对，画面变化即取消操作。{approval.action.type !== "type_text" && "点击后不验证业务效果。"}
+              执行前会重新抓帧比对，画面变化即取消操作。
+              {!switchApp && approval.action.type !== "type_text" &&
+                (effect ? "控件变化不能证明业务成功。" : "点击后不验证业务效果。")}
             </p>
+            {visual && approval.replan && <p className="mt-1 text-xs font-semibold text-signal-700">
+              验证通过后会继续发送窗口截图，下一步仍需批准。
+            </p>}
           </div>
         ) : null}
 
@@ -220,7 +243,8 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact
         ) : null}
 
         {remote && <p role="status" className="text-sm font-semibold text-signal-700">
-          {waiting ? "请立即切回审批前的目标窗口，保持前台。" : "即将操作真实桌面。点击批准后有 3 秒切回原前台窗口，目标不符会停止。"}
+          {switchApp ? waiting ? "请立即切回图中窗口，等待系统切换应用。" : "批准后请在 3 秒内切回图中窗口，由系统切换应用。"
+            : waiting ? "请立即切回审批前的目标窗口，保持前台。" : "即将操作真实桌面。点击批准后有 3 秒切回原前台窗口，目标不符会停止。"}
         </p>}
         <div className={compact ? "flex flex-wrap justify-end gap-2" : "flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center sm:justify-end"}>
           <Button variant="secondary" disabled={busy || expired || waiting} onClick={() => onResolve("reject")}>

@@ -25,7 +25,7 @@ function setup(overrides: Partial<Parameters<typeof DesktopCapsule>[0]> = {}) {
   return { shell, props, rerender, field: screen.getByLabelText("任务目标"), talk: (down: boolean) => talk(down) };
 }
 
-function visionSetup(task: ReturnType<typeof makeTask> | null = null) {
+function visionSetup(task: ReturnType<typeof makeTask> | null = null, apps = ["editor"]) {
   const [local, model] = providersFixture;
   const configured = { ...model, config: { ...model.config, configured: true, model: "screen-model",
     base_url: "https://example.test/v1", revision: 0 } };
@@ -33,7 +33,7 @@ function visionSetup(task: ReturnType<typeof makeTask> | null = null) {
     task,
     providers: [local, configured, { ...configured, id: "text", display_name: "Text", supports_image_input: false },
       { ...model, id: "unset", display_name: "Unset" }],
-    system: { ...systemFixture, allowed_apps: ["editor"], capsule_windows: ["editor"], capsule_vision: true,
+    system: { ...systemFixture, allowed_apps: apps, capsule_windows: ["editor"], capsule_vision: true,
       driver: { ...systemFixture.driver, real_input: true } },
   });
 }
@@ -83,11 +83,152 @@ it.each(["act", "guide"])("needs explicit consent before every visual %s and kee
   expect(props.onCreate).toHaveBeenCalledOnce();
 });
 
+it("requires a task scope and separate consent for continuous visual execution, then resets it", async () => {
+  vi.useFakeTimers();
+  const { field, props, shell } = visionSetup(null, ["editor", "notepad", "mspaint"]);
+  expect(screen.queryByRole("checkbox", { name: /连续视觉规划/ })).toBeNull();
+  fireEvent.change(screen.getByLabelText("模型"), { target: { value: "openai" } });
+  const continuous = () => screen.getByRole("checkbox", { name: /连续视觉规划/ });
+  expect(continuous()).not.toBeChecked();
+  fireEvent.click(continuous());
+  const goal = "切换到记事本并输入周报";
+  fireEvent.change(field, { target: { value: goal } });
+  const submit = screen.getByRole("button", { name: "开始任务" });
+  expect(submit).toBeDisabled();
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(screen.queryByLabelText("确认视觉规划")).toBeNull();
+  fireEvent.click(screen.getByLabelText("notepad"));
+  fireEvent.click(screen.getByLabelText("editor"));
+  fireEvent.click(submit);
+  expect(screen.getByLabelText("确认视觉规划")).not.toHaveTextContent("mspaint");
+  expect(screen.getByText("本任务仅限 editor、notepad")).toBeInTheDocument();
+  expect(screen.getByText(/最多发送 8 次/)).toBeInTheDocument();
+  expect(screen.getByText(/最多自动重新规划 2 次/)).toBeInTheDocument();
+  expect(props.onCreate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("仅本任务允许连续发送"));
+  for (let i = 0; i < 3; i++) await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(shell.yieldFocus).toHaveBeenCalledOnce();
+  expect(props.onCreate).toHaveBeenCalledWith({
+    goal, mode: "act", provider_id: "openai", vision_revision: 0, vision_apps: ["editor", "notepad"],
+  }, undefined);
+  expect(continuous()).not.toBeChecked();
+});
+
+it("cancels continuous transfer if the grant changes and never includes scope in guidance", async () => {
+  vi.useFakeTimers();
+  const { props, field, rerender, shell } = visionSetup(null, ["editor", "notepad"]);
+  fireEvent.change(screen.getByLabelText("模型"), { target: { value: "openai" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: /连续视觉规划/ }));
+  fireEvent.click(screen.getByLabelText("editor"));
+  fireEvent.click(screen.getByLabelText("notepad"));
+  fireEvent.change(field, { target: { value: "请找编辑区" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.click(screen.getByText("仅本任务允许连续发送"));
+  rerender(<DesktopCapsule {...props} system={{ ...props.system!, allowed_apps: ["editor"] }} />);
+  await act(async () => vi.advanceTimersByTimeAsync(4000));
+  expect(shell.yieldFocus).not.toHaveBeenCalled();
+  expect(props.onCreate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "指导" }));
+  expect(screen.queryByRole("checkbox", { name: /连续视觉规划/ })).toBeNull();
+  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.click(screen.getByText("仅本次允许发送"));
+  for (let i = 0; i < 3; i++) await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(props.onCreate).toHaveBeenCalledWith({
+    goal: "请找编辑区", mode: "guide", provider_id: "openai", vision_revision: 0,
+  }, undefined);
+});
+
+it("shows replanning progress, stops execution and requires new consent within the old scope", async () => {
+  vi.useFakeTimers();
+  const task = makeTask({ status: "planning", provider_id: "openai", vision_apps: ["editor", "notepad"],
+    vision_rounds: 3, vision_retries: 1 });
+  const { field, props, rerender } = visionSetup(task, ["editor", "mspaint", "notepad"]);
+  expect(screen.getByText(/连续规划 3\/8 轮 · 自动重新规划 1\/2 次/)).toBeInTheDocument();
+  expect(screen.getByText("任务范围 editor、notepad")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "打断改口" }));
+  expect(props.onControl).toHaveBeenCalledWith("stop");
+  const stopped = { ...task, status: "stopped" as const, can_revise: true, version: task.version + 1 };
+  rerender(<DesktopCapsule {...props} task={stopped} />);
+  expect(screen.getByRole("checkbox", { name: /连续视觉规划/ })).toBeDisabled();
+  expect(screen.queryByLabelText("mspaint")).toBeNull();
+  fireEvent.click(screen.getByLabelText("notepad"));
+  fireEvent.change(field, { target: { value: "只在当前窗口写入" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(screen.getByText("本任务仅限 editor")).toBeInTheDocument();
+  expect(props.onCreate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("仅本任务允许连续发送"));
+  for (let i = 0; i < 3; i++) await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(props.onCreate).toHaveBeenCalledWith(expect.objectContaining({
+    vision_revision: 0, vision_apps: ["editor"],
+  }), stopped);
+});
+
+it("drops a continuous scope when a stopped task cannot be revised", () => {
+  const task = makeTask({ status: "running", provider_id: "openai", vision_apps: ["editor"] });
+  const { props, rerender, field } = visionSetup(task, ["editor", "notepad"]);
+  expect(screen.getByLabelText("模型")).toHaveValue("openai");
+  fireEvent.change(field, { target: { value: "请换个目标" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(props.onControl).toHaveBeenCalledWith("stop");
+  rerender(<DesktopCapsule {...props} task={{ ...task, status: "stopped", can_revise: false }} />);
+  expect(screen.getByRole("checkbox", { name: /连续视觉规划/ })).not.toBeChecked();
+  expect(screen.queryByLabelText("editor")).toBeNull();
+  expect(field).toHaveValue("请换个目标");
+  expect(props.onCreate).not.toHaveBeenCalled();
+});
+
+it("cancels a pending screenshot immediately when hidden without a visibility event", async () => {
+  vi.useFakeTimers();
+  const { props, field, shell } = visionSetup();
+  fireEvent.change(screen.getByLabelText("模型"), { target: { value: "openai" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: /连续视觉规划/ }));
+  fireEvent.click(screen.getByLabelText("editor"));
+  fireEvent.change(field, { target: { value: "帮我找到按钮" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.click(screen.getByText("仅本任务允许连续发送"));
+  fireEvent.click(screen.getByLabelText("隐藏到托盘"));
+  for (let i = 0; i < 3; i++) await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(shell.hide).toHaveBeenCalledOnce();
+  expect(shell.yieldFocus).not.toHaveBeenCalled();
+  expect(props.onCreate).not.toHaveBeenCalled();
+  expect(field).toHaveValue("帮我找到按钮");
+});
+
+it.each(["停止 · Esc", "打断改口", "隐藏到托盘"])("cancels a switch countdown locally on %s", async label => {
+  vi.useFakeTimers();
+  const hash = "b".repeat(64);
+  const task = makeTask({ status: "waiting_approval", provider_id: "openai", vision_apps: ["editor", "notepad"],
+    pending_approval: {
+      step_seq: 0, title: "切换应用", action: { type: "open_app", app: "notepad" }, action_summary: "打开记事本",
+      action_hash: hash, risk: "reversible_write", rule_id: "approval.capsule_vision", reasons: [], replan: true,
+      requested_at: new Date().toISOString(), expires_at: new Date(Date.now() + 60_000).toISOString(),
+    } });
+  const preview = vi.spyOn(api, "approvalPreview").mockResolvedValue({
+    task_id: task.id, step_seq: 0, action_hash: hash, mime: "image/jpeg",
+    width: 640, height: 480, jpeg: "AAAA", frames_persisted: false, x: null, y: null,
+  });
+  try {
+    const { shell, props } = visionSetup(task, ["editor", "notepad"]);
+    await act(async () => {});
+    fireEvent.load(screen.getByAltText("切换前的窗口预览"));
+    fireEvent.click(screen.getByText("3 秒后批准这一次"));
+    expect(screen.getByText("取消倒计时")).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    await act(async () => vi.advanceTimersByTimeAsync(3100));
+    if (label === "隐藏到托盘") expect(shell.hide).toHaveBeenCalledOnce();
+    else expect(props.onControl).toHaveBeenCalledWith("stop");
+    expect(props.onResolve).not.toHaveBeenCalled();
+    expect(shell.yieldFocus).not.toHaveBeenCalled();
+    expect(preview).toHaveBeenCalledOnce();
+  } finally { preview.mockRestore(); }
+});
+
 it("invalidates consent on a provider refresh, including for a revision", async () => {
   vi.useFakeTimers();
   const task = makeTask({ status: "stopped", mode: "act", provider_id: "openai", can_revise: true });
   const { props, field, rerender } = visionSetup(task);
   fireEvent.click(screen.getByRole("button", { name: "改口继续" }));
+  expect(screen.queryByRole("checkbox", { name: /连续视觉规划/ })).toBeNull();
   fireEvent.change(field, { target: { value: "换成右边的按钮" } });
   fireEvent.keyDown(field, { key: "Enter" });
   fireEvent.click(screen.getByText("仅本次允许发送"));

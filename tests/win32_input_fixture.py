@@ -30,6 +30,7 @@ WM_GETTEXTLENGTH = 0x000E
 WM_SETTEXT = 0x000C
 
 BN_CLICKED = 0
+EN_SETFOCUS = 0x0100
 
 WS_OVERLAPPEDWINDOW = 0x00CF0000
 WS_VISIBLE = 0x10000000
@@ -60,6 +61,7 @@ user32.CreateWindowExW.argtypes = [
 ]
 user32.CreateWindowExW.restype = wintypes.HWND
 user32.DestroyWindow.argtypes = [wintypes.HWND]
+user32.HideCaret.argtypes = [wintypes.HWND]
 user32.RegisterClassExW.argtypes = [ctypes.c_void_p]
 user32.RegisterClassExW.restype = wintypes.ATOM
 user32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
@@ -116,7 +118,8 @@ class InputFixtureWindow:
     TITLE = "OpenHandrail 输入测试窗口"
     CLASS_NAME = "OpenHandrailInputFixtureWindow"
 
-    def __init__(self, *, include_password: bool = True) -> None:
+    def __init__(self, *, include_password: bool = True, hide_caret: bool = False) -> None:
+        self.hide_caret = hide_caret
         self.include_password = include_password
         self.hwnd = 0
         self.edit = 0
@@ -135,6 +138,9 @@ class InputFixtureWindow:
         if msg == WM_COMMAND:
             control_id = int(wparam) & 0xFFFF
             code = (int(wparam) >> 16) & 0xFFFF
+            if self.hide_caret and control_id == ID_EDIT and code == EN_SETFOCUS and lparam == self.edit:
+                # Keep the test window static across byte-for-byte preview checks.
+                user32.HideCaret(self.edit)
             if control_id == ID_BUTTON and code == BN_CLICKED:
                 with self._lock:
                     self.clicks += 1

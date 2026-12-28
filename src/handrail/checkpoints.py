@@ -55,7 +55,7 @@ def with_progress(frame: Observation, completed: list[dict], prior: list[dict] |
     return replace(frame, state={**(frame.state or {}), "progress": progress})
 
 
-def validate_segment(plan: Plan, completed: list[dict], app: str) -> None:
+def validate_segment(plan: Plan, completed: list[dict], app: str, *, visual_alias: str | None = None) -> None:
     if len(completed) + len(plan.steps) > MAX_TASK_STEPS:
         raise AppError("STEP_BUDGET_EXCEEDED", "重规划超过任务的总步数上限。")
     if not completed:
@@ -68,6 +68,20 @@ def validate_segment(plan: Plan, completed: list[dict], app: str) -> None:
             old = Action.from_dict(step["action"]).normalized()
             if old.type != action.type or action.type == ActionType.WAIT:
                 continue
+            if (visual_alias and step.get("source_alias") and step["rule_id"] == "approval.capsule_vision"
+                    and step["verification"] == "verified"):
+                # A visual round has a fresh observation and a fresh approval.
+                # Aliases distinguish pinned windows of the same executable.
+                if action.type == ActionType.OPEN_APP:
+                    if old.app != action.app:
+                        continue
+                elif step["source_alias"] != visual_alias:
+                    continue
+                elif action.type in (ActionType.TYPE_TEXT, ActionType.CLICK_ELEMENT):
+                    # UIA IDs are assigned on each read. A renumbered control
+                    # alone must not let the planner replay a previous effect.
+                    if old.element_id != action.element_id and old.label != action.label:
+                        continue
             # Labels are model-controlled. Comparing them would let a renamed
             # step repeat a launch or a write. Never replay an external effect.
             same = (old.app == action.app if action.type == ActionType.OPEN_APP else

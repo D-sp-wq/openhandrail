@@ -19,6 +19,7 @@ from typing import Any
 
 from . import __version__
 from . import checkpoints
+from .vision_loop import effect_possible, verify_effect
 from . import workflow_templates
 from .workflows import parse_workflow, plan_windows
 from .domain import (
@@ -93,6 +94,14 @@ logger = logging.getLogger("handrail.runtime")
 
 MAX_ACTIVE_TASKS = 16
 APPROVAL_TTL_SECONDS = 120.0
+MAX_VISION_RETRIES = 2
+# Only errors known to occur before dispatch. Never retry a driver failure,
+# approval rejection, authorization error, or an uncertain result.
+RETRYABLE_VISION_PLANS = frozenset({
+    "NO_VISUAL_TARGET", "ELEMENT_AMBIGUOUS", "ELEMENT_NOT_FOUND", "ELEMENT_OFFSCREEN",
+    "VISION_EFFECT_REQUIRED", "VISION_EFFECT_INVALID", "PROVIDER_INVALID_PLAN",
+    "PROVIDER_UNAVAILABLE", "PROVIDER_TIMEOUT", "PROVIDER_UNREACHABLE",
+})
 
 
 class _Stopped(Exception):
@@ -102,6 +111,7 @@ class _Stopped(Exception):
 @dataclass
 class _TaskSession:
     driver: DesktopDriver
+    vision_window: dict | None = None
     cond: threading.Condition = field(default_factory=threading.Condition)
     stop_event: threading.Event = field(default_factory=threading.Event)
     pause_requested: bool = False
@@ -373,6 +383,7 @@ class ControlPlane:
                 if (
                     task.get("mode") == ExecutionMode.ACT.value
                     and not task.get("remote_desktop")
+                    and not task.get("capsule_vision")
                     and task.get("driver_id") == self.driver.capabilities().id
                     and cp.get("verified")
                     and cp.get("next_step") == task.get("current_step", 0) > 0
@@ -703,8 +714,8 @@ class ControlPlane:
                 "max_request_bytes": MAX_REQUEST_BYTES,
             },
             "note": (
-                "胶囊视觉规划 Preview（ADR 0022），默认关闭。启用后，每次确认才会向所选模型发送"
-                "当前授权窗口的画面与控件信息。截图只在内存中，采集失败则停止。"
+                "胶囊视觉规划 Preview（ADR 0022、0024），默认关闭。单步按次确认，连续模式按任务确认，"
+                "最多发送 8 轮所选窗口的画面与控件信息。截图只在内存中，采集失败则停止。"
             ) if getattr(self.driver, "capsule_input", False) else (
                 "视觉输入 Preview（ADR 0017），默认关闭：仅在 windows-uia / windows-input 驱动下，"
                 "同时显式指定 --vision 与 --capture-app 才采集；截图只在内存，不落盘、不进 SQLite/事件/导出；"
@@ -853,7 +864,7 @@ class ControlPlane:
 
     def create_task(self, *, goal: str, mode: str = "act", provider_id: str = "demo",
                     private_sandbox: bool = False, remote_desktop: bool = False,
-                    vision_revision: int | None = None,
+                    vision_revision: int | None = None, vision_apps: list[str] | None = None,
                     _workflow: dict[str, Any] | None = None, _revision: dict | None = None) -> dict[str, Any]:
         if private_sandbox and provider_id != "demo":
             raise AppError("INVALID_DRIVER", "独立沙盒仅供演示任务使用。", status=422)
@@ -876,6 +887,14 @@ class ControlPlane:
             raise AppError("INVALID_PROVIDER", "未知的模型 Provider。", status=422)
         capsule = getattr(self.driver, "capsule_input", False)
         visual = capsule and provider_id != "demo"
+        if vision_apps is not None:
+            if (not visual or execution_mode != ExecutionMode.ACT or not isinstance(vision_apps, list)
+                    or not vision_apps or len(vision_apps) > len(self.driver.allowed_apps)
+                    or not all(isinstance(a, str) and a in self.driver.allowed_apps for a in vision_apps)
+                    or len(set(vision_apps)) != len(vision_apps)
+                    or any(self.driver.masked(self.driver.app_names[a]) for a in vision_apps)):
+                raise AppError("INVALID_VISION_SCOPE", "连续规划只允许选择本次已授权、未遮罩的应用。", status=403)
+            vision_apps = list(vision_apps)
         if capsule:
             if remote_desktop or private_sandbox or _workflow:
                 raise AppError("CAPSULE_LOCAL_ONLY", "真实胶囊不接受远程任务或工作流回放。", status=403)
@@ -932,6 +951,8 @@ class ControlPlane:
             }
             if visual:
                 task["capsule_vision"] = True
+                if vision_apps:
+                    task.update(vision_apps=vision_apps, vision_rounds=0, vision_retries=0)
             if _revision:
                 task["revision"] = _revision
             self.repo.save_task(task)
@@ -953,7 +974,7 @@ class ControlPlane:
             return task
 
     def revise_task(self, task_id: str, *, goal: str, expected_version: int, reviewed_input: bool = False,
-                    vision_revision: int | None = None) -> dict[str, Any]:
+                    vision_revision: int | None = None, vision_apps: list[str] | None = None) -> dict[str, Any]:
         """Start a new plan only after the original was stopped. Never copy approvals."""
         with self._lock:
             source = self._require_task_locked(task_id)
@@ -967,6 +988,10 @@ class ControlPlane:
                 raise AppError("REVISION_STALE", "改口上下文已变化，请核对现场后新建任务。", status=409)
             if task_id in self._sessions:
                 raise AppError("REVISION_BUSY", "正在停止原任务，请稍后再提交改口。", status=409)
+            if source.get("vision_apps") or vision_apps is not None:
+                if (not isinstance(vision_apps, list) or not vision_apps
+                        or any(a not in source.get("vision_apps", []) for a in vision_apps)):
+                    raise AppError("INVALID_VISION_SCOPE", "改口须重新确认原应用范围或缩小范围。", status=403)
             if source.get("revision_review_required"):
                 if not reviewed_input:
                     raise AppError("REVISION_REVIEW_REQUIRED", "请先核对记事本中已写入的内容。", status=409)
@@ -978,12 +1003,13 @@ class ControlPlane:
                          or any(s["state"] != "done" or s["verification"] != "verified" for s in done)):
                 raise AppError("REVISION_UNVERIFIED", "已执行动作尚未全部验证，请核对现场。", status=409)
             prior = list((source.get("revision") or {}).get("verified_steps", []))
-            prior.extend({key: step[key] for key in ("action", "source_app", "decision", "rule_id", "verification")}
+            prior.extend({key: step[key] for key in ("action", "source_app", "decision", "rule_id", "verification",
+                                                     "source_alias") if key in step}
                          for step in done)
             if len(prior) >= MAX_TASK_STEPS:
                 raise AppError("STEP_BUDGET_EXCEEDED", "任务已达到总步数上限。", status=409)
             revised = self.create_task(goal=goal, mode=source["mode"], provider_id=source["provider_id"],
-                                       vision_revision=vision_revision,
+                                       vision_revision=vision_revision, vision_apps=vision_apps,
                                        _revision={"source_task_id": task_id, "verified_steps": prior})
             self.repo.append_event(task_id, "task.revised", {"next_task_id": revised["id"],
                                                              "reviewed_input": bool(source.get("revision_review_required"))})
@@ -1366,7 +1392,12 @@ class ControlPlane:
     def _approval_hash(task, index, action):
         digest = action_hash(task["id"], index, action)
         if task.get("capsule_vision"):
-            return sha256_hex(canonical_json({"action_hash": digest, "frame": task["plan"][index].get("target_frame")}))
+            step = task["plan"][index]
+            binding = {"action_hash": digest, "frame": step.get("target_frame")}
+            if task.get("vision_apps"):
+                binding.update(apps=task["vision_apps"], round=task["vision_rounds"],
+                               replan=task["replan"], effect=step.get("expected_effect"))
+            return sha256_hex(canonical_json(binding))
         return digest
 
     def _require_task_locked(self, task_id: str) -> dict[str, Any]:
@@ -1578,7 +1609,52 @@ class ControlPlane:
         self._execute(task_id, session, provider)
 
     def _plan(self, task_id: str, session: _TaskSession, provider: ModelProvider,
-              observation: Observation | None = None) -> bool:
+              observation: Observation | None = None, *, retry_window: dict | None = None) -> bool:
+        session.vision_window = retry_window
+        while True:
+            try:
+                return self._plan_once(task_id, session, provider, observation)
+            except AppError as exc:
+                if (exc.code not in RETRYABLE_VISION_PLANS or not session.vision_window
+                        or not self._retry_vision(task_id, session, exc.code)):
+                    raise
+                observation = None
+
+    def _retry_vision(self, task_id: str, session: _TaskSession, code: str) -> bool:
+        """Drop a failed proposal, never a dispatched action. Require a fresh approval."""
+        self._checkpoint(task_id, session)
+        with self._lock:
+            task = self._require_task_locked(task_id)
+            if (session.stop_event.is_set() or task["status"] in TERMINAL_STATUSES
+                    or not task.get("vision_apps") or task["vision_retries"] >= MAX_VISION_RETRIES
+                    or task["vision_rounds"] >= MAX_VISION_FRAMES_PER_TASK
+                    or task["provider_revision"] != self._provider_revision[task["provider_id"]]):
+                return False
+            index = task["current_step"]
+            if index and not (task.get("checkpoint") or {}).get("verified"):
+                return False
+            if index < len(task["plan"]):
+                if task["plan"][index]["state"] != "running":
+                    return False
+                self.repo.append_event(task_id, "action.completed", {
+                    "step_seq": index, "executed": False, "verified": False, "error_code": code,
+                    "summary": "执行前现场发生变化，旧审批已作废。", "approval_used": True,
+                })
+                task["plan"] = task["plan"][:index]
+                task["total_steps"] = index
+            self._approval_frames.pop(task_id, None)
+            task["vision_retries"] += 1
+            task["vision_failure"] = code
+            self._persist_locked(task)
+            self.repo.append_event(task_id, "vision.retry", {
+                "step_seq": index, "reason": code, "attempt": task["vision_retries"],
+            })
+        if session.stop_event.wait(0.3):
+            raise _Stopped
+        return True
+
+    def _plan_once(self, task_id: str, session: _TaskSession, provider: ModelProvider,
+                   observation: Observation | None) -> bool:
         self._checkpoint(task_id, session)
         with self._lock:
             task = self.repo.get_task(task_id)
@@ -1597,10 +1673,19 @@ class ControlPlane:
                 if not isinstance(self.driver, SandboxDriver) or mode == ExecutionMode.ACT:
                     self._last_shared_task = task_id
         visual = task.get("capsule_vision", False)
+        scope = task.get("vision_apps")
         if observation is None:
-            observation = session.driver.observe_visual(goal) if visual else session.driver.observe(goal)
-            if offset and checkpoints.frame_digest(observation) != task["checkpoint"]["frame_digest"]:
+            observation = session.driver.observe_visual(goal, scope or ()) if visual else session.driver.observe(goal)
+            if offset and not session.vision_window and checkpoints.frame_digest(observation) != task["checkpoint"]["frame_digest"]:
                 raise AppError("CHECKPOINT_CHANGED", "窗口、控件或应用状态与检查点不一致，未恢复执行。")
+        if scope:
+            session.driver.validate_visual_observation(observation, scope)
+            window = self._frame_window_binding(observation)
+            if not window or (session.vision_window and window != session.vision_window):
+                raise AppError("TARGET_WINDOW_CHANGED", "重规划期间目标窗口已改变。", status=409)
+            session.vision_window = window
+            if task["vision_rounds"] >= MAX_VISION_FRAMES_PER_TASK:
+                raise AppError("FRAME_BUDGET_EXHAUSTED", "已达到本次授权的截图发送上限。")
         session.driver.bind_plan(observation)
         # Privacy mask blanks only the planning copy; driver identity binding
         # above is untouched and approval/policy semantics do not change.
@@ -1677,6 +1762,10 @@ class ControlPlane:
                 raise _Stopped
             if task["provider_revision"] != self._provider_revision[task["provider_id"]]:
                 raise AppError("PROVIDER_CHANGED", "模型配置已更改，请重新发起任务。")
+            if scope and frames:
+                task = self._require_task_locked(task_id)
+                task["vision_rounds"] += 1
+                self._persist_locked(task)
             self.repo.append_event(
                 task_id,
                 "observation.captured",
@@ -1712,12 +1801,42 @@ class ControlPlane:
                     actions.append("type_text")
                 state = {"capsule_mode": mode.value, "supported_actions": actions,
                          "element_count": len(context.elements)}
+                if scope:
+                    if alias not in scope:
+                        raise AppError("APP_NOT_ALLOWED", "前台窗口不在本次连续规划范围内。", status=403)
+                    if len(scope) > 1:
+                        actions.append("open_app")
+                    # Prior text and window identifiers stay local, including after a revision.
+                    progress = [{"action": s["action"]["type"], "verification": s["verification"],
+                                 "source": s.get("source_alias") if s.get("source_alias") in scope else None,
+                                 "target_app": s["action"].get("app") if s["action"].get("app") in scope else None,
+                                 "prior_goal": i < len(prior)}
+                                for i, s in enumerate(prior + completed)]
+                    if completed and completed[-1].get("expected_effect"):
+                        progress[-1]["observed_effect"] = completed[-1]["expected_effect"]
+                    state.update(vision_apps=scope, active_alias=alias, vision_round=task["vision_rounds"],
+                                 remaining_frames=MAX_VISION_FRAMES_PER_TASK - task["vision_rounds"],
+                                 progress=progress, last_failure=task.get("vision_failure", ""),
+                                 last_result=progress[-1] if progress else {})
                 context = replace(context, state=state)
+                with self._lock:
+                    if session.stop_event.is_set():
+                        raise _Stopped
+                    if task["provider_revision"] != self._provider_revision[task["provider_id"]]:
+                        raise AppError("PROVIDER_CHANGED", "模型配置已变更，本次未发送画面。", status=409)
                 plan = provider.plan(goal, context)
                 self._checkpoint(task_id, session)
                 if not plan.steps:
                     raise AppError("NO_VISUAL_TARGET", "模型未找到可操作的目标。请切到目标窗口或换个说法。", status=409)
-                plan = session.driver.validate_visual_plan(plan, observation, mode)
+                plan = session.driver.validate_visual_plan(plan, observation, mode, allowed_apps=scope or ())
+                if scope:
+                    action = plan.steps[0].action
+                    if plan.replan and task["vision_rounds"] >= MAX_VISION_FRAMES_PER_TASK:
+                        raise AppError("FRAME_BUDGET_EXHAUSTED", "当前步骤需要更多画面，已达到授权上限。")
+                    if plan.replan and action.type in (ActionType.CLICK_AT, ActionType.CLICK_ELEMENT) and not plan.expected_effect:
+                        raise AppError("VISION_EFFECT_REQUIRED", "中间点击步骤需要可复核的控件变化。")
+                    if plan.expected_effect and not effect_possible(plan.expected_effect, observation):
+                        raise AppError("VISION_EFFECT_INVALID", "当前控件状态与预期变化不符。")
                 if mode == ExecutionMode.ACT:
                     target_rect = session.driver.preview_rect(observation, plan.steps[0].action)
             elif getattr(session.driver, "capsule_input", False):
@@ -1729,7 +1848,7 @@ class ControlPlane:
             else:
                 plan = provider.plan(goal, context)
         except AppError as exc:
-            if offset and exc.code in {"PROVIDER_TIMEOUT", "PROVIDER_RATE_LIMITED", "PROVIDER_UNAVAILABLE",
+            if offset and not visual and exc.code in {"PROVIDER_TIMEOUT", "PROVIDER_RATE_LIMITED", "PROVIDER_UNAVAILABLE",
                                       "PROVIDER_UNREACHABLE"}:
                 with self._lock:
                     task = self._require_task_locked(task_id)
@@ -1740,7 +1859,7 @@ class ControlPlane:
                 return False
             raise
         self._checkpoint(task_id, session)
-        checkpoints.validate_segment(plan, prior + completed, observation.app)
+        checkpoints.validate_segment(plan, prior + completed, observation.app, visual_alias=alias if scope else None)
 
         with self._lock:
             task = self.repo.get_task(task_id)
@@ -1790,7 +1909,12 @@ class ControlPlane:
                     step_entry["target_frame"] = {"sha256": frames[0].sha256, "window": window_binding}
                     if target_rect:
                         step_entry["target_frame"]["target_rect"] = target_rect
+                if scope:
+                    step_entry.update(source_alias=alias, replan=plan.replan)
+                    if plan.expected_effect:
+                        step_entry["expected_effect"] = plan.expected_effect
                 plan_steps.append(step_entry)
+            task.pop("vision_failure", None)
             task["summary"] = plan.summary
             task["plan_summary"] = plan.summary
             task["plan"] = completed + plan_steps
@@ -1909,7 +2033,8 @@ class ControlPlane:
             return decision
         if getattr(session.driver, "capsule_input", False):
             if task.get("capsule_vision"):
-                if action.type not in (ActionType.CLICK_ELEMENT, ActionType.TYPE_TEXT, ActionType.CLICK_AT):
+                switch = action.type == ActionType.OPEN_APP and action.app in task.get("vision_apps", ())
+                if not switch and action.type not in (ActionType.CLICK_ELEMENT, ActionType.TYPE_TEXT, ActionType.CLICK_AT):
                     raise AppError("INVALID_VISUAL_PLAN", "视觉任务不允许该操作。", status=403)
                 return PolicyDecision(PolicyAction.REQUIRE_APPROVAL, decision.risk, "approval.capsule_vision",
                                       ("模型建议仅针对本次画面。请核实目标、内容与后果。", *decision.reasons))
@@ -1933,7 +2058,7 @@ class ControlPlane:
     def _offer_recovery(self, task: dict, session: _TaskSession) -> None:
         cp = task.get("checkpoint")
         if (task["status"] not in TERMINAL_STATUSES and not session.stop_event.is_set()
-                and not task.get("remote_desktop") and session.driver is self.driver
+                and not task.get("remote_desktop") and not task.get("capsule_vision") and session.driver is self.driver
                 and task["recovery_count"] < MAX_RECOVERIES and cp and cp["verified"]
                 and cp["next_step"] == task["current_step"] < MAX_TASK_STEPS
                 and not any(step.get("approval") for step in task["plan"])):
@@ -2053,11 +2178,24 @@ class ControlPlane:
                 )
 
             pre_error: ActionResult | None = None
+            effect = step.get("expected_effect") if task.get("vision_apps") else None
+            baseline = None
             if action.type == ActionType.CLICK_AT or task.get("capsule_vision"):
                 # 批准后、执行前重新抓取授权窗口画面：哈希不一致则审批失效、零输入（ADR 0018）。
                 pre_error = self._verify_approval_frame(step)
+                if not pre_error and effect:
+                    baseline = session.driver.visual_baseline(fresh=True)
+                    if not effect_possible(effect, baseline):
+                        pre_error = ActionResult(False, False, "控件初态已变化，未点击。", "VISION_EFFECT_INVALID")
                 if not pre_error and parse_iso(approval["expires_at"]) <= utc_now():
                     pre_error = ActionResult(False, False, "复核画面时审批已过期。", "APPROVAL_EXPIRED")
+                if (task.get("vision_apps") and pre_error
+                        and pre_error.error_code in ("FRAME_CHANGED", "VISION_EFFECT_INVALID")
+                        and parse_iso(approval["expires_at"]) > utc_now()
+                        and self._retry_vision(task_id, session, pre_error.error_code)):
+                    if not self._plan(task_id, session, provider, retry_window=step["target_frame"]["window"]):
+                        return
+                    continue
             if pre_error is not None:
                 result = pre_error
             else:
@@ -2075,6 +2213,16 @@ class ControlPlane:
                     checkpoints.verify_observed_target(frame, action, task["segment_app"])
                     if action.type == ActionType.OPEN_APP and frame.driver_id == "windows-input":
                         result = ActionResult(True, True, "已复核目标进程、前台窗口和 UIA 窗口身份。")
+                    elif baseline is not None:
+                        # A delayed UI update may need a second read. No input
+                        # or model call is repeated during this local check.
+                        if not verify_effect(effect, baseline, frame) and not session.stop_event.wait(0.25):
+                            frame = session.driver.observe_after(action, task["goal"], session.stop_event)
+                            checkpoints.verify_observed_target(frame, action, task["segment_app"])
+                        if not verify_effect(effect, baseline, frame):
+                            raise AppError("VISION_EFFECT_UNCONFIRMED", "未观察到预期控件变化，请核对界面，未重试点击。")
+                        change = "出现" if effect["kind"] == "appears" else "消失"
+                        result = ActionResult(True, True, f"已观察到控件「{effect['name']}」{change}，仅确认界面变化。")
                 except AppError as exc:
                     post_error = exc
                 except Exception:
@@ -2227,6 +2375,7 @@ class ControlPlane:
         expires = requested + timedelta(seconds=self.approval_ttl_seconds)
         pending = {
             "step_seq": step["index"],
+            **{key: step[key] for key in ("expected_effect", "replan") if key in step},
             "title": step["title"],
             "action": action.to_dict(),
             "action_summary": action.describe(),
@@ -2276,6 +2425,8 @@ class ControlPlane:
         if verifiable and all_verified:
             task["verification"] = VerificationStatus.VERIFIED.value
             task["result_summary"] = f"已完成并验证 {len(done_steps)} 个动作。"
+            if task.get("vision_apps"):
+                task["result_summary"] = f"已核对 {len(done_steps)} 步界面结果，请确认最终目标是否达成。"
         else:
             task["verification"] = VerificationStatus.UNVERIFIED.value
             task["result_summary"] = (

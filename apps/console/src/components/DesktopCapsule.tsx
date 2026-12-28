@@ -42,7 +42,10 @@ export function DesktopCapsule({
   const [reviseId, setReviseId] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [countdown, setCountdown] = useState(0);
+  const [cancelApproval, setCancelApproval] = useState(0);
   const [transfer, setTransfer] = useState<string | null>(null);
+  // null is single-step. An empty selection must never fall back to all apps.
+  const [visionApps, setVisionApps] = useState<string[] | null>(null);
   const [recap, setRecap] = useState(0);
   const askHistory = task?.mode === "act" && task.plan.length > 0 &&
     /^(?:你)?刚才(?:点|做|操作)了什么[？?。]?$/.test(goal.replace(/\s/g, ""));
@@ -59,18 +62,21 @@ export function DesktopCapsule({
   const revision = task?.id === reviseId && task.status === "stopped" && task.can_revise ? task : undefined;
   const active = !!task && isActive(task.status);
   const approval = task?.status === "waiting_approval" ? task.pending_approval : null;
+  const scopeChoices = revision ? apps.filter(alias => revision.vision_apps?.includes(alias)) : apps;
+  const continuous = visual && mode === "act" && visionApps !== null;
+  const scope = continuous ? scopeChoices.filter(alias => visionApps.includes(alias)) : undefined;
   const ready = !!selected?.config.configured && (!visual || (visionEnabled && selected.supports_image_input &&
     !!selected.config.model && !!selected.config.base_url && Number.isInteger(selected.config.revision)));
   const guideOnly = intent.guide && mode === "act";
   const canStart = !!goal.trim() && !active && !busyAction && !speaking && ready &&
-    !(revision && guideOnly) &&
+    !(revision && guideOnly) && (!continuous || !!scope?.length) &&
     !task?.input_stopping && (!revision?.revision_review_required || reviewed);
   const locked = !!countdown || transfer !== null;
   const canCreate = canStart && !locked;
   // Bind consent to the exact draft and destination. A provider refresh can
   // happen while a previous consent panel or return-to-window timer is open.
   const transferKey = visual && canStart ? JSON.stringify([provider, selected?.config.revision,
-    selected?.config.model, selected?.config.base_url, apps, goal, mode, task?.id, revision?.version]) : null;
+    selected?.config.model, selected?.config.base_url, apps, scope, goal, mode, task?.id, revision?.version]) : null;
   const summon = system?.summon_hotkey;
 
   useLayoutEffect(() => {
@@ -93,12 +99,31 @@ export function DesktopCapsule({
   }, [revision?.id]);
 
   useEffect(() => {
+    // A failed interruption or another task taking over must not turn a
+    // scoped revision into a fresh continuous task with the old selection.
+    if (reviseId && (task?.id !== reviseId || (!active && !revision && !task.input_stopping))) {
+      setReviseId(null);
+      setVisionApps(null);
+    }
+  }, [reviseId, task?.id, active, revision, task?.input_stopping]);
+
+  function stop() {
+    setCancelApproval(n => n + 1);
+    if (busyAction !== "stop") onControl("stop");
+  }
+
+  function hide() {
+    cancelTransfer();
+    setCancelApproval(n => n + 1);
+    shell.hide();
+  }
+
+  useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.repeat || event.isComposing || event.defaultPrevented) return;
       if (locked) cancelTransfer();
-      else if (active) {
-        if (busyAction !== "stop") onControl("stop");
-      } else if (!busyAction) shell.hide();
+      else if (active) stop();
+      else if (!busyAction) shell.hide();
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
@@ -111,10 +136,12 @@ export function DesktopCapsule({
   async function create() {
     const runMode: ExecutionMode = guideOnly ? "guide" : mode;
     const input = { goal: intent.goal, mode: runMode, provider_id: provider,
-      ...(visual ? { vision_revision: selected?.config.revision } : {}) };
+      ...(visual ? { vision_revision: selected?.config.revision } : {}),
+      ...(scope ? { vision_apps: scope } : {}) };
     if (await (revision?.revision_review_required ? onCreate(input, revision, reviewed) : onCreate(input, revision))) {
       setGoal(draft => draft === goal ? "" : draft);
       setReviseId(null);
+      setVisionApps(null);
     }
   }
 
@@ -160,11 +187,12 @@ export function DesktopCapsule({
     setReviseId(task.id);
     setProvider(task.provider_id);
     setMode(task.mode);
+    setVisionApps(task.vision_apps?.length ? task.vision_apps : null);
   }
 
   function revise() {
     prepareRevision();
-    if (active) onControl("stop");
+    if (active) stop();
   }
 
   return (
@@ -181,13 +209,14 @@ export function DesktopCapsule({
           <button disabled={locked} className="focus-ring rounded-lg p-2 hover:bg-white/15" aria-label="打开完整控制台"
             title="打开完整控制台" onClick={shell.console}><PanelsTopLeft className="size-4" /></button>
           <button className="focus-ring rounded-lg p-2 hover:bg-white/15" aria-label="隐藏到托盘"
-            title="隐藏到托盘，任务继续" onClick={shell.hide}><X className="size-4" /></button>
+            title="隐藏到托盘，取消倒计时，任务继续" onClick={hide}><X className="size-4" /></button>
         </header>
 
         <div className="px-4 pt-3 pb-3.5">
-          {real && !approval && <div className="mb-2 text-xs leading-5 text-signal-700">
-            本次授权 {apps.join("、")} · {visual ? "视觉规划" : "本地指令"} · 操作逐步审批
-            {visual ? <div>{ready ? "仅分析当前已授权窗口，提交前确认截图发送范围。" : "请在完整控制台配置视觉模型，或切回本地指令。"}</div>
+          {real && !active && !locked && <div className="mb-2 break-words text-xs leading-5 text-signal-700">
+            桌面授权 {apps.join("、")} · {visual ? "视觉规划" : "本地指令"} · 操作逐步审批
+            {visual ? <div>{ready ? continuous ? "每轮分析所选范围内的当前窗口，提交前确认截图发送范围。" :
+              "仅分析当前已授权窗口，提交前确认截图发送范围。" : "请在完整控制台配置视觉模型，或切回本地指令。"}</div>
             : intent.guide || intent.goal !== goal.trim() ?
               <div className="max-h-24 overflow-auto break-words rounded-lg bg-rail-50 px-2 py-1 text-rail-900">
                 {guideOnly && revision ? "定位请先选择「改为新任务」" :
@@ -201,7 +230,8 @@ export function DesktopCapsule({
           </div>}
           {revision && <div className="mb-2 flex items-center justify-between rounded-xl bg-rail-50 px-3 py-2 text-xs text-rail-900">
             改口 · 已验证 {revision.current_step + (revision.revision?.verified_steps.length ?? 0)} 步，原审批失效。请填写接下来要做的事。
-            <button disabled={locked} className="focus-ring shrink-0 font-bold" onClick={() => setReviseId(null)}>改为新任务</button>
+            <button disabled={locked} className="focus-ring shrink-0 font-bold"
+              onClick={() => { setReviseId(null); setVisionApps(null); }}>改为新任务</button>
           </div>}
           {revision?.revision_review_required && <label className="mb-2 flex items-start gap-2 rounded-xl bg-signal-100 px-3 py-2 text-sm">
             <input type="checkbox" className="mt-1" checked={reviewed} disabled={locked}
@@ -210,16 +240,24 @@ export function DesktopCapsule({
           </label>}
           {transfer && transfer === transferKey && !countdown && selected &&
             <section aria-label="确认视觉规划" className="mb-3 space-y-2 rounded-xl border border-signal-500/30 bg-signal-50 p-3 text-sm leading-5">
-              <h2 className="font-semibold">允许这次发送窗口截图吗？</h2>
+              <h2 className="font-semibold">{scope ? "允许本任务连续发送窗口截图吗？" : "允许这次发送窗口截图吗？"}</h2>
               <div className="break-all text-xs text-ink-700">
                 {selected.display_name} · {selected.config.model}
                 <div className="font-mono" dir="ltr">{selected.config.base_url}</div>
               </div>
-              <p>确认后有 3 秒切回已授权窗口。目标、窗口截图、控件信息将发送给上述模型，可能离开本机。</p>
-              <p className="text-xs font-semibold text-signal-700">{mode === "act" ? "只规划下一步，执行前另行审批。" : "仅提供指导或演练，不执行操作。"}</p>
+              {scope ? <>
+                <p className="break-words font-semibold">本任务仅限 {scope.join("、")}</p>
+                <p>请在 3 秒内切回所选应用。每轮会向上述模型发送当前授权窗口的截图、控件信息、任务目标和进度，最多发送 8 次。数据可能离开本机。</p>
+                <p className="text-xs font-semibold text-signal-700">失败后最多自动重新规划 2 次。每次操作都需预览和单独批准，包括切换应用。</p>
+              </> : <>
+                <p>确认后有 3 秒切回已授权窗口。目标、窗口截图、控件信息将发送给上述模型，可能离开本机。</p>
+                <p className="text-xs font-semibold text-signal-700">{mode === "act" ? "只规划下一步，执行前另行审批。" : "仅提供指导或演练，不执行操作。"}</p>
+              </>}
               <div className="flex justify-end gap-2">
                 <Button size="sm" variant="secondary" onClick={cancelTransfer}>取消</Button>
-                <Button size="sm" variant="amber" onClick={() => setCountdown(3)}>仅本次允许发送</Button>
+                <Button size="sm" variant="amber" onClick={() => setCountdown(3)}>
+                  {scope ? "仅本任务允许连续发送" : "仅本次允许发送"}
+                </Button>
               </div>
             </section>}
           {!!countdown && <div role="status" className="mb-2 flex justify-between rounded-xl bg-signal-100 px-3 py-2 text-sm">
@@ -239,7 +277,7 @@ export function DesktopCapsule({
                 }
               }} />
             {active ? (
-              <button type="button" onClick={() => onControl("stop")} disabled={busyAction === "stop"}
+              <button type="button" onClick={stop} disabled={busyAction === "stop"}
                 className="focus-ring flex items-center gap-1.5 rounded-full bg-danger-600 px-3 py-2.5 text-sm font-bold text-white">
                 <Square className="size-3 fill-current" />停止
               </button>
@@ -253,13 +291,15 @@ export function DesktopCapsule({
           <div className={approval ? "hidden" : "mt-2 flex flex-wrap items-center gap-2 text-xs"}>
             <div className="flex rounded-full bg-ink-100 p-0.5" role="group" aria-label="运行模式">
               {(["act", "dry_run", "guide"] as const).map(item => (
-                <button key={item} disabled={!!revision || locked} aria-pressed={mode === item} onClick={() => setMode(item)}
-                  className={`focus-ring rounded-full px-3 py-1.5 font-semibold ${mode === item ? "bg-white text-rail-700 shadow-sm" : "text-ink-700"}`}>
+                <button key={item} disabled={active || !!revision || locked} aria-pressed={(active ? task.mode : mode) === item}
+                  onClick={() => { setMode(item); if (item !== mode) setVisionApps(null); }}
+                  className={`focus-ring rounded-full px-3 py-1.5 font-semibold ${(active ? task.mode : mode) === item ? "bg-white text-rail-700 shadow-sm" : "text-ink-700"}`}>
                   {modeLabel(item)}
                 </button>
               ))}
             </div>
-            <select aria-label="模型" disabled={(real && !visionEnabled && !visual) || !!revision || locked} value={provider} onChange={event => setProvider(event.target.value)}
+            <select aria-label="模型" disabled={active || (real && !visionEnabled && !visual) || !!revision || locked} value={active ? task.provider_id : provider}
+              onChange={event => { setProvider(event.target.value); setVisionApps(null); }}
               className="focus-ring max-w-40 rounded-lg bg-transparent px-1 py-1.5 text-ink-700">
               {choices.map(p => <option key={p.id} value={p.id} disabled={!p.config.configured}>
                 {p.id === "demo" ? real ? "本地指令" : "演示模型" : real ? `视觉 · ${p.display_name}` : p.display_name}{p.config.configured ? "" : " · 未配置"}
@@ -269,10 +309,29 @@ export function DesktopCapsule({
               active ? task.mode === "act" && goal.trim() ? "Enter 打断改口" : "Esc 停止" :
               visual ? "Enter 核对发送范围" : "Enter 提交"}</span>
           </div>
+          {visual && mode === "act" && !active && !locked && (!revision || continuous) &&
+            <div className="mt-2 rounded-xl bg-rail-50 px-3 py-2 text-xs leading-5 text-rail-900">
+              <label className="flex items-center gap-2 font-semibold">
+                <input type="checkbox" className="focus-ring accent-rail-700" checked={continuous} disabled={!!revision}
+                  onChange={e => setVisionApps(e.target.checked ? [] : null)} />
+                连续视觉规划
+                <span className="font-normal">{revision ? "改口可缩小范围" : "最多 8 轮，逐步审批"}</span>
+              </label>
+              {scope && <fieldset className="mt-1">
+                <legend>{scope.length ? "本任务允许的应用，含起始窗口" : "请至少选择一个应用，包含起始窗口"}</legend>
+                <div className="mt-1 flex max-h-24 flex-wrap gap-1.5 overflow-auto">
+                  {scopeChoices.map(alias => <label key={alias} className="flex items-center gap-1.5 rounded-md bg-white px-2 py-1">
+                    <input type="checkbox" checked={scope.includes(alias)} className="focus-ring accent-rail-700"
+                      onChange={e => setVisionApps(e.target.checked ? [...scope, alias] : scope.filter(a => a !== alias))} />
+                    {alias}
+                  </label>)}
+                </div>
+              </fieldset>}
+            </div>}
           {system?.voice?.enabled && <VoiceButton key={task?.id} voice={system.voice}
             busy={locked || (!!busyAction && !(speaking && busyAction === "stop"))}
             onActive={setSpeaking}
-            onInterrupt={active && task.mode === "act" ? () => onControl("stop") : undefined}
+            onInterrupt={active && task.mode === "act" ? stop : undefined}
             onText={(text, interrupted) => {
               const input = field.current;
               if (!input || input.value.length + text.length > input.maxLength) return false;
@@ -290,12 +349,18 @@ export function DesktopCapsule({
                     className="focus-ring shrink-0 rounded-full bg-rail-100 px-3 py-1.5 text-xs font-bold text-rail-900">
                     {active ? "打断改口" : "改口继续"}
                   </button>}
-                {approval && <button onClick={() => onControl("stop")} disabled={busyAction === "stop"}
+                {approval && <button onClick={stop} disabled={busyAction === "stop"}
                   className="focus-ring ml-auto shrink-0 rounded-full bg-danger-600 px-3 py-1.5 text-xs font-bold text-white">
                   停止 · Esc
                 </button>}
               </div>
+              {!!task.vision_apps?.length && <div className="mt-1.5 break-words text-xs leading-5 text-rail-900">
+                <p className="font-semibold">连续规划 {task.vision_rounds ?? 0}/8 轮 · 自动重新规划 {task.vision_retries ?? 0}/2 次</p>
+                <p>任务范围 {task.vision_apps.join("、")}</p>
+              </div>}
               {task.result_summary && <p className="mt-1.5 break-words text-ink-700">{task.result_summary}</p>}
+              {task.status === "failed" && task.error_message && task.error_message !== task.result_summary &&
+                <p className="mt-1 break-words text-xs text-danger-700">{task.error_message}</p>}
               <CapsuleProgress key={task.id} task={task} request={recap} />
               {task.input_stopping && <p>正在确认已发送的文字，请稍候…</p>}
               {!task.input_stopping && task.status === "stopped" && task.mode === "act" && task.can_revise === false &&
@@ -308,6 +373,7 @@ export function DesktopCapsule({
             <p role="alert" className="mt-2 text-sm text-danger-700">{composerError || actionError}</p>}
         </div>
         {approval && task && <ApprovalCard compact key={approval.action_hash} taskId={task.id} approval={approval}
+          cancelCountdown={cancelApproval}
           busy={speaking || busyAction === "approve" || busyAction === "reject" || busyAction === "stop"}
           error={actionError} onResolve={onResolve} />}
       </section>

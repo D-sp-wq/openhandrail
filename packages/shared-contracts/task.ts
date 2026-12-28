@@ -46,7 +46,15 @@ export interface Action {
   y?: number;
 }
 
+export interface ExpectedEffect {
+  kind: "appears" | "disappears";
+  role: string;
+  name: string;
+}
+
 export interface PlanStep {
+  expected_effect?: ExpectedEffect;
+  replan?: boolean;
   index: number;
   title: string;
   action: Action;
@@ -71,6 +79,8 @@ export interface PlanStep {
 }
 
 export interface PendingApproval {
+  expected_effect?: ExpectedEffect;
+  replan?: boolean;
   step_seq: number;
   title: string;
   action: Action;
@@ -84,6 +94,9 @@ export interface PendingApproval {
 }
 
 export interface Task {
+  vision_apps?: string[];
+  vision_rounds?: number;
+  vision_retries?: number;
   can_revise?: boolean;
   input_stopping?: boolean;
   revision_review_required?: boolean;

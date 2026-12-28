@@ -304,9 +304,13 @@ class Plan:
     summary: str
     steps: tuple[PlanStep, ...]
     replan: bool = False
+    expected_effect: dict[str, str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {"summary": self.summary, "steps": [step.to_dict() for step in self.steps], "replan": self.replan}
+        result = {"summary": self.summary, "steps": [step.to_dict() for step in self.steps], "replan": self.replan}
+        if self.expected_effect is not None:
+            result["expected_effect"] = dict(self.expected_effect)
+        return result
 
 
 @dataclass(frozen=True)

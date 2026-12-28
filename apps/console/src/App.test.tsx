@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -21,24 +21,35 @@ describe("App integration", () => {
     });
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     let configured = false;
+    let holdNext = false;
+    let release!: () => void;
     vi.stubGlobal("fetch", vi.fn((url: string) => {
       if (url === "/api/v1/system") return jsonResponse({
         ...systemFixture, capsule_vision: true, driver: { ...systemFixture.driver, real_input: true },
       });
       if (url === "/api/v1/providers") {
         const [local, model] = providersFixture;
-        return jsonResponse({ providers: [local, {
+        const response = jsonResponse({ providers: [local, {
           ...model, config: { ...model.config, configured, revision: Number(configured), model: "vision" },
         }] });
+        if (holdNext) {
+          holdNext = false;
+          return new Promise<Response>(resolve => { release = () => resolve(response); });
+        }
+        return response;
       }
       return jsonResponse({ tasks: [] });
     }));
     const view = render(<App />);
     try {
       expect(await screen.findByRole("option", { name: /OpenAI/ })).toBeDisabled();
+      holdNext = true;
+      fireEvent.focus(window);
       configured = true;
       fireEvent.focus(window);
       await waitFor(() => expect(screen.getByRole("option", { name: /OpenAI/ })).toBeEnabled());
+      await act(async () => release());
+      expect(screen.getByRole("option", { name: /OpenAI/ })).toBeEnabled();
       expect(screen.getByLabelText("模型")).toHaveValue("demo");
     } finally {
       view.unmount();
