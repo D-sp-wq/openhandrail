@@ -9,6 +9,7 @@ Security boundary for v0.1:
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import mimetypes
@@ -23,6 +24,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .domain import AppError, new_id
+from .documents import DocumentJobRunner
 from .runtime import ControlPlane
 from .voice import MAX_PCM_BYTES
 from .watch import WatchSpec
@@ -74,6 +76,7 @@ class HandrailHTTPServer(ThreadingHTTPServer):
         self.plane = plane
         self.companion = None
         self.dictation = False
+        self.documents = DocumentJobRunner()
         self.web_dir = web_dir.resolve() if web_dir and web_dir.exists() else None
         self.quiet = quiet
         super().__init__(server_address, handler_class)
@@ -380,6 +383,24 @@ class HandrailHandler(BaseHTTPRequestHandler):
             self._require_method("POST")
             self._send_json(200, workbench.plan(plane, self._read_json(384 * 1024)))
             return
+        if segments[2:] == ["documents", "plan"]:
+            self._require_method("POST")
+            self._send_json(200, self.server.documents.plan_from_body(self._read_json(8 * 1024 * 1024)))
+            return
+        if segments[2:] == ["documents", "save"]:
+            self._require_method("POST")
+            body = self._read_json()
+            job_id = body.get("job_id")
+            if not isinstance(job_id, str) or not job_id:
+                raise ApiError(422, "INVALID_REQUEST", "job_id 必须是字符串。")
+            approval = body.get("approval")
+            if approval is not None and not isinstance(approval, str):
+                raise ApiError(422, "INVALID_REQUEST", "approval 必须是字符串。")
+            output_path = self.server.documents.save(
+                job_id, approved=body.get("approved") is True, approval=approval
+            )
+            self._send_json(200, {"output_path": output_path})
+            return
         if resource == "voice":
             if segments[3:] == ["dialogue"]:
                 self._require_method("POST")
@@ -392,6 +413,19 @@ class HandrailHandler(BaseHTTPRequestHandler):
             if segments[3:] == ["transcribe"]:
                 self._require_method("POST")
                 self._transcribe()
+                return
+            if segments[3:] == ["stream"]:
+                self._require_method("POST")
+                self._voice_stream()
+                return
+            if segments[3:] == ["interrupt"]:
+                self._require_method("POST")
+                body = self._read_json()
+                by = body.get("by", "voice")
+                if by not in {"voice", "hotkey"}:
+                    raise ApiError(422, "INVALID_REQUEST", "by 必须是 voice 或 hotkey。")
+                signal = plane.voice_session.interrupt(by=by)
+                self._send_json(200, {"pause": signal.to_dict()})
                 return
             raise ApiError(404, "NOT_FOUND", "接口不存在。")
 
@@ -461,6 +495,30 @@ class HandrailHandler(BaseHTTPRequestHandler):
             self._workflows(segments)
             return
 
+        if resource == "overlay":
+            self._overlay(segments, query)
+            return
+
+        if resource == "clipboard" and len(segments) == 4:
+            self._require_method("POST")
+            body = self._read_json()
+            if segments[3] == "read":
+                approval = body.get("approval")
+                result = plane.clipboard_read(approval=approval)
+                self._send_json(200, {"clipboard": result})
+                return
+            if segments[3] == "write":
+                content = body.get("content")
+                if not isinstance(content, str):
+                    raise ApiError(422, "INVALID_REQUEST", "content 必须是字符串。")
+                approved = body.get("approved") is True
+                result = plane.clipboard_write(
+                    content, approved=approved, approval=body.get("approval")
+                )
+                self._send_json(200, {"clipboard": result})
+                return
+            raise ApiError(404, "NOT_FOUND", "接口不存在。")
+
         raise ApiError(404, "NOT_FOUND", "接口不存在。")
 
     def _transcribe(self) -> None:
@@ -493,6 +551,96 @@ class HandrailHandler(BaseHTTPRequestHandler):
 
         result = voice.transcribe(audio, cancelled=disconnected)
         self._send_json(200, result.to_dict())
+
+    def _voice_stream(self) -> None:
+        """Stream incremental ``{text, final}`` frames for PCM16LE audio (ADR 0030).
+
+        Accepts ``application/octet-stream`` raw PCM or ``application/json``
+        ``{"audio": "<base64>", "language": ..., "timeout_ms": ...}`` and answers
+        with ``application/x-ndjson`` frames (one ``{"text", "final"}`` per
+        line).  Audio never touches disk or logs; cancellation maps to
+        ``VOICE_CANCELLED`` and an exceeded deadline to ``VOICE_TIMEOUT``.
+        """
+        plane = self.server.plane
+        voice = plane.voice
+        voice.require_ready()
+        query = parse_qs(urlsplit(self.path).query, keep_blank_values=False, max_num_fields=10)
+        language = (query.get("language") or [None])[0]
+        timeout_ms = self._query_int(query, "timeout_ms", default=20000, minimum=0, maximum=30000)
+        content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        if content_type == "application/json":
+            body = self._read_json(MAX_PCM_BYTES * 2)
+            encoded = body.get("audio")
+            if not isinstance(encoded, str) or not encoded:
+                raise ApiError(422, "VOICE_INVALID_PCM", "JSON 需提供 base64 audio。")
+            language = body.get("language", language)
+            if "timeout_ms" in body:
+                raw_timeout = body["timeout_ms"]
+                if type(raw_timeout) is not int:
+                    raise ApiError(422, "VOICE_INVALID_PCM", "timeout_ms 必须是整数。")
+                timeout_ms = max(0, min(30000, raw_timeout))
+            try:
+                audio = base64.b64decode(encoded, validate=True)
+            except ValueError:
+                raise ApiError(422, "VOICE_INVALID_PCM", "audio 不是合法 base64。") from None
+        elif content_type == "application/octet-stream":
+            length = self._body_length()
+            if length > MAX_PCM_BYTES:
+                raise ApiError(413, "VOICE_AUDIO_TOO_LARGE", "录音最多 30 秒。")
+            if not length:
+                raise ApiError(422, "VOICE_INVALID_PCM", "需要非空的 16 kHz 单声道 PCM16LE 音频。")
+            previous = self.connection.gettimeout()
+            try:
+                self.connection.settimeout(5)
+                audio = self.rfile.read(length)
+            except TimeoutError:
+                raise ApiError(408, "VOICE_READ_TIMEOUT", "读取录音超时。") from None
+            finally:
+                self.connection.settimeout(previous)
+            if len(audio) != length:
+                raise ApiError(400, "INVALID_BODY", "录音长度不完整。")
+        else:
+            raise ApiError(
+                415, "UNSUPPORTED_MEDIA_TYPE",
+                "录音需使用 application/octet-stream 或 application/json（base64）。",
+            )
+        if not audio or len(audio) % 2:
+            raise ApiError(422, "VOICE_INVALID_PCM", "需要非空的 16 kHz 单声道 PCM16LE 音频。")
+
+        def disconnected() -> bool:
+            try:
+                readable, _, _ = select.select([self.connection], [], [], 0)
+                return bool(readable) and not self.connection.recv(1, socket.MSG_PEEK)
+            except OSError:
+                return True
+
+        frames = [
+            {"text": item.text, "final": item.final}
+            for item in voice.stream(audio, language=language, cancelled=disconnected, timeout=timeout_ms / 1000)
+        ]
+        if not frames or not frames[-1]["final"]:
+            raise ApiError(422, "VOICE_NO_SPEECH", "未识别到语音，请重试。")
+        self._send_ndjson(frames)
+
+    def _send_ndjson(self, frames: list[dict[str, Any]], *, close: bool = True) -> None:
+        self.close_connection = close
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            if close:
+                self.send_header("Connection", "close")
+            for key, value in _SECURITY_HEADERS.items():
+                if key == "Permissions-Policy" and (self.server.dictation or self.server.plane.voice.ready):
+                    value = value.replace("microphone=()", "microphone=(self)")
+                self.send_header(key, value)
+            self.end_headers()
+            for frame in frames:
+                line = json.dumps(frame, ensure_ascii=False, separators=(",", ":")) + "\n"
+                self.wfile.write(line.encode("utf-8"))
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
 
     def _providers(self, segments: list[str]) -> None:
         plane = self.server.plane
@@ -565,6 +713,40 @@ class HandrailHandler(BaseHTTPRequestHandler):
             if not isinstance(params, dict) or not isinstance(mode, str):
                 raise ApiError(422, "INVALID_REQUEST", "params 必须是对象、mode 必须是字符串。")
             self._send_json(201, {"task": plane.replay_workflow(template_id, params, mode=mode)})
+            return
+        raise ApiError(404, "NOT_FOUND", "接口不存在。")
+
+    def _overlay(self, segments: list[str], query: dict[str, list[str]]) -> None:
+        """Read-only screen guidance endpoints (ADR 0032); never injects input."""
+
+        plane = self.server.plane
+        if segments[3:] == ["annotations"]:
+            if self.command == "GET":
+                mode = (query.get("mode") or ["numbered"])[0]
+                app = (query.get("app") or [None])[0]
+                self._send_json(200, plane.overlay_annotations(app=app, mode=mode))
+                return
+            if self.command == "POST":
+                body = self._read_json()
+                mode = body.get("mode", "numbered")
+                app = body.get("app")
+                if not isinstance(mode, str) or (app is not None and not isinstance(app, str)):
+                    raise ApiError(422, "INVALID_REQUEST", "mode 必须是字符串、app 必须是字符串。")
+                elements = body.get("elements")
+                if elements is not None and not isinstance(elements, list):
+                    raise ApiError(422, "INVALID_REQUEST", "elements 必须是数组。")
+                self._send_json(200, plane.overlay_annotations(app=app, mode=mode, elements=elements))
+                return
+            self._require_method("GET", "POST")
+            return
+        if segments[3:] == ["point-and-speak"]:
+            self._require_method("POST")
+            body = self._read_json()
+            utterance = body.get("utterance")
+            if not isinstance(utterance, str):
+                raise ApiError(422, "INVALID_REQUEST", "utterance 必须是字符串。")
+            region = body.get("region")
+            self._send_json(200, plane.overlay_point_and_speak(region=region, utterance=utterance))
             return
         raise ApiError(404, "NOT_FOUND", "接口不存在。")
 

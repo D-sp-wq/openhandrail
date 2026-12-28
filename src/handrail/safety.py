@@ -109,6 +109,8 @@ _BASE_RISK: dict[str, RiskLevel] = {
     ActionType.TYPE_TEXT: RiskLevel.REVERSIBLE_WRITE,
     ActionType.PRESS_KEY: RiskLevel.REVERSIBLE_WRITE,
     ActionType.CLICK_AT: RiskLevel.REVERSIBLE_WRITE,
+    ActionType.CLIPBOARD_READ: RiskLevel.READ_ONLY,
+    ActionType.CLIPBOARD_WRITE: RiskLevel.EXTERNAL_SIDE_EFFECT,
 }
 
 
@@ -155,6 +157,19 @@ class SafetyPolicy:
                 ),
             )
 
+        if action.type == ActionType.CLIPBOARD_WRITE:
+            # 写入剪贴板=外部副作用：始终逐次审批，不存在降级为 allow 的路径；
+            # 敏感/超长内容另由 Action.validate 与 ClipboardService 拒绝（ADR 0027）。
+            return PolicyDecision(
+                decision=PolicyAction.REQUIRE_APPROVAL,
+                risk=RiskLevel.EXTERNAL_SIDE_EFFECT,
+                rule_id="approval.clipboard_write",
+                reasons=(
+                    "写入系统剪贴板会影响其他应用，需用户逐次批准。",
+                    "批准只对当前动作哈希生效且仅可使用一次。",
+                ),
+            )
+
         if action.type in {ActionType.CLICK_ELEMENT, ActionType.PRESS_KEY}:
             if _EXTERNAL_SIDE_EFFECT_RULE.search(context):
                 return PolicyDecision(
@@ -198,6 +213,7 @@ class SafetyPolicy:
                 "approval.external_side_effect",
                 "approval.terminal_submit",
                 "approval.coordinate_click",
+                "approval.clipboard_write",
             ],
             "risk_levels": [level.value for level in RiskLevel],
             "notes": "风险由服务端根据动作目标重新计算，模型不能自行降低风险等级。",

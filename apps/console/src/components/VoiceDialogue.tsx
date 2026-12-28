@@ -3,16 +3,24 @@ import { AudioLines, Square } from "lucide-react";
 import { api, ApiError } from "../api";
 import { isActive, statusDetail } from "../format";
 import type { ProviderInfo, Task } from "../types";
-import { createPhraseDetector, startRecording } from "../voice";
+import { createPhraseDetector, microphoneError, startRecording } from "../voice";
 import { Button } from "./Button";
+import { MicrophoneControls } from "./MicrophoneControls";
 
 type Turn = { role: "user" | "assistant"; text: string };
-type Phase = "ready" | "opening" | "listening" | "hearing" | "transcribing" | "thinking" | "reading" | "settling";
+type Phase = "ready" | "opening" | "listening" | "hearing" | "transcribing" | "thinking" | "reading";
 const labels: Record<Phase, string> = {
   ready: "语音对话", opening: "开启麦克风…", listening: "正在听", hearing: "说话中",
-  transcribing: "本机识别中", thinking: "等待回答，可直接说话打断", reading: "本机播报中，暂不收音",
-  settling: "播报结束，准备收音…",
+  transcribing: "本机识别中，可继续说", thinking: "等待回答，可直接说话打断", reading: "本机播报中，可直接说话打断",
 };
+
+// A second line of defence after device echo cancellation. Use only playback
+// overlapping this utterance, and never pass a matching fragment to commands.
+function matchesPlayback(text: string, playback: string) {
+  const normalize = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const heard = normalize(text);
+  return !!heard && normalize(playback).includes(heard);
+}
 
 async function dialogue(provider: ProviderInfo, turns: Turn[], signal: AbortSignal) {
   const response = await fetch("/api/v1/voice/dialogue", {
@@ -39,13 +47,16 @@ interface Props {
   onStop: () => void;
   onDraft: (text: string, revise: boolean) => boolean;
   onClose: () => void;
+  streaming?: boolean;
 }
 
-export function VoiceDialogue({ language, providers, task, onStop, onDraft, onClose }: Props) {
+export function VoiceDialogue({ language, providers, task, onStop, onDraft, onClose, streaming = false }: Props) {
   const [destination, setDestination] = useState("");
   const [consent, setConsent] = useState<string | null>(null);
   const [phase, setPhase] = useState<Phase>("ready");
   const [spoken, setSpoken] = useState(false);
+  const [deviceId, setDeviceId] = useState("");
+  const [level, setLevel] = useState(0);
   const [voice, setVoice] = useState(() => localVoice(language));
   const [heard, setHeard] = useState("");
   const [answer, setAnswer] = useState("");
@@ -55,7 +66,7 @@ export function VoiceDialogue({ language, providers, task, onStop, onDraft, onCl
   const available = providers.filter(p => p.id !== "demo" && p.config.configured &&
     Number.isInteger(p.config.revision) && p.config.model && p.config.base_url);
   const provider = available.find(p => p.id === destination);
-  const key = JSON.stringify([language, destination, provider?.config.revision, provider?.config.model, provider?.config.base_url]);
+  const key = JSON.stringify([language, deviceId, spoken, destination, provider?.config.revision, provider?.config.model, provider?.config.base_url]);
   const running = consent !== null;
 
   useEffect(() => {
@@ -130,42 +141,44 @@ export function VoiceDialogue({ language, providers, task, onStop, onDraft, onCl
       return;
     }
     const mic = new AbortController();
-    let operation: AbortController | undefined;
+    let modelRequest: AbortController | undefined;
     let history: Turn[] = [];
-    let muted = true;
+    let recording = false;
+    let hearing = false;
+    let transcribing = false;
+    const queue: { audio: Blob; playback: string }[] = [];
+    let question = "";
     let reading: SpeechSynthesisUtterance | undefined;
+    let playback = "";
+    let echoUntil = 0;
+    let overlap = "";
     let timer: number;
     const fail = (message: string) => {
       if (mic.signal.aborted) return;
       mic.abort();
+      stopOutput();
       setConsent(null);
+      setDraft("");
       setPhase("ready");
       setNote(message);
     };
     function listen() {
       if (mic.signal.aborted) return;
       window.clearTimeout(timer);
-      muted = false;
       setPhase("listening");
       timer = window.setTimeout(() => fail("静音超过 60 秒，麦克风已关闭。"), 60000);
     }
-    function finishSpeech() {
-      // Output can still be buffered by the device after a cancellation.
-      window.clearTimeout(timer);
-      muted = true;
-      detector.reset();
-      setPhase("settling");
-      timer = window.setTimeout(listen, 240);
+    function stopOutput() {
+      modelRequest?.abort();
+      modelRequest = undefined;
+      if (!reading) return;
+      reading = undefined;
+      echoUntil = performance.now() + 650;
+      window.speechSynthesis.cancel();
     }
     function cancel() {
-      operation?.abort();
-      if (reading) {
-        reading = undefined;
-        window.speechSynthesis.cancel();
-        return finishSpeech();
-      }
-      detector.reset();
-      listen();
+      stopOutput();
+      if (!hearing && !transcribing) listen();
     }
     interrupt.current = cancel;
     function respond(reply: string) {
@@ -173,8 +186,7 @@ export function VoiceDialogue({ language, providers, task, onStop, onDraft, onCl
       setAnswer(reply);
       const local = spoken && localVoice(language);
       if (!local) return listen();
-      muted = true;
-      detector.reset();
+      playback = reply;
       setPhase("reading");
       const line = reading = new SpeechSynthesisUtterance(reply);
       line.voice = local;
@@ -182,30 +194,17 @@ export function VoiceDialogue({ language, providers, task, onStop, onDraft, onCl
       line.onend = line.onerror = () => {
         if (reading !== line || mic.signal.aborted) return;
         reading = undefined;
-        finishSpeech();
+        echoUntil = performance.now() + 650;
+        listen();
       };
       timer = window.setTimeout(cancel, 45000);
       window.speechSynthesis.speak(line);
     }
-    async function process(audio: Blob) {
-      window.clearTimeout(timer);
-      muted = true;
-      setPhase("transcribing");
-      const request = operation = new AbortController();
+    async function ask(text: string, provider: ProviderInfo) {
+      setPhase("thinking");
+      const request = modelRequest = new AbortController();
       const signal = AbortSignal.any([mic.signal, request.signal, AbortSignal.timeout(45000)]);
       try {
-        const { text } = await api.transcribe(audio, signal);
-        signal.throwIfAborted();
-        if (document.hidden) return;
-        if (!text.trim()) return listen();
-        setHeard(text);
-        setAnswer("");
-        setDraft("");
-        const result = local(text.trim());
-        if (result !== null) return respond(result);
-        if (!provider || text.length > 1000) return respond("这句话未发送，请缩短后重试。");
-        setPhase("thinking");
-        muted = false;
         const turns: Turn[] = [...history, { role: "user", text }];
         const reply = await dialogue(provider, turns, signal);
         signal.throwIfAborted();
@@ -213,33 +212,95 @@ export function VoiceDialogue({ language, providers, task, onStop, onDraft, onCl
         history = [...turns, { role: "assistant" as const, text: reply }].slice(-6);
         setDraft(reply);
         respond(reply);
-      } catch (error) {
+      } catch {
         if (mic.signal.aborted || request.signal.aborted) return;
-        if (error instanceof ApiError && error.code === "VOICE_NO_SPEECH") return listen();
-        fail(error instanceof ApiError ? error.message : "对话中断，请核对模型或本机语音配置后重试。");
+        fail("对话中断，请核对模型配置后重试。");
+      } finally {
+        if (modelRequest === request) modelRequest = undefined;
+      }
+    }
+    // Vosk accepts one clip at a time. Keep listening while it works and
+    // combine consecutive questions before starting one model request.
+    async function drain() {
+      if (transcribing) return;
+      transcribing = true;
+      let response: string | null = null;
+      try {
+        while (queue.length) {
+          const clip = queue.shift()!;
+          const signal = AbortSignal.any([mic.signal, AbortSignal.timeout(45000)]);
+          const result = streaming
+            ? await api.streamTranscribe(clip.audio, signal, frame => {
+                if (!frame.final && !mic.signal.aborted) setHeard(frame.text);
+              }).catch(error => {
+                if (error instanceof ApiError && error.code === "VOICE_NO_SPEECH") return { text: "" };
+                throw error;
+              })
+            : await api.transcribe(clip.audio, signal).catch(error => {
+                if (error instanceof ApiError && error.code === "VOICE_NO_SPEECH") return { text: "" };
+                throw error;
+              });
+          signal.throwIfAborted();
+          if (document.hidden) return;
+          const text = result.text.trim();
+          if (!text || (clip.playback && matchesPlayback(text, clip.playback))) continue;
+          setHeard(text);
+          setAnswer("");
+          setDraft("");
+          response = local(text);
+          if (response === "") return;
+          if (response !== null) question = "";
+          else question = question ? question + " " + text : text;
+          if (question.length > 1000) return fail("问题超过 1000 字，未发送。请缩短后重试。");
+        }
+        if (hearing) return;
+        if (response !== null) return respond(response);
+        if (!provider || !question) return listen();
+        const text = question;
+        question = "";
+        setHeard(text);
+        void ask(text, provider);
+      } catch (error) {
+        fail(error instanceof ApiError ? error.message : "本机识别中断，请检查语音配置后重试。");
+      } finally {
+        transcribing = false;
       }
     }
     const detector = createPhraseDetector(() => {
+      hearing = true;
+      overlap = (reading || performance.now() < echoUntil) ? playback : "";
+      // Do not reset the detector. Its buffer already holds the first syllable.
+      stopOutput();
       window.clearTimeout(timer);
       // AudioWorklet may stop sending frames if the device gets suspended.
       timer = window.setTimeout(() => fail("收音中断，麦克风已关闭。"), 35000);
-      operation?.abort();
       setPhase("hearing");
-    }, audio => void process(audio));
-    const failed = () => fail("无法录音，请检查麦克风权限后重新开启。");
+    }, audio => {
+      hearing = false;
+      window.clearTimeout(timer);
+      if (queue.length >= 3) return fail("本机识别跟不上语速，已关闭麦克风。请分段重试。");
+      queue.push({ audio, playback: overlap });
+      setPhase("transcribing");
+      void drain();
+    });
+    const failed = () => fail("录音中断，请检查麦克风连接和权限后重新开启。");
     timer = window.setTimeout(failed, 30000);
     void startRecording(mic.signal, failed, frame => {
-      if (!muted && !mic.signal.aborted && !document.hidden) detector.push(frame);
-    }).then(listen, failed);
+      if (recording && !mic.signal.aborted && !document.hidden) detector.push(frame);
+    }, { deviceId, onLevel: value => { if (!mic.signal.aborted) setLevel(value); } }).then(() => {
+      recording = true;
+      listen();
+    }, error => fail(microphoneError(error)));
     return () => {
       window.clearTimeout(timer);
       mic.abort();
-      operation?.abort();
+      queue.length = 0;
+      detector.reset();
       interrupt.current = () => {};
-      if (reading) window.speechSynthesis.cancel();
+      stopOutput();
     };
     // A refresh with identical settings must not reopen the microphone.
-  }, [consent, key]);
+  }, [consent, key, streaming]);
 
   return (
     <section aria-label="语音对话" className="mt-2 rounded-xl bg-rail-50 px-3 py-2 text-xs leading-5 text-rail-900">
@@ -252,6 +313,7 @@ export function VoiceDialogue({ language, providers, task, onStop, onDraft, onCl
           {running && <Square aria-hidden className="size-3 fill-current" />}{running ? "结束对话" : "返回"}
         </Button>
       </div>
+      <MicrophoneControls deviceId={deviceId} onChange={setDeviceId} running={running} level={level} />
       {!running ? <>
         <p>本机分句识别。可说「进度如何」「停止任务」或「改成…」。语音不会批准或提交任务。</p>
         <div className="my-1.5 flex flex-wrap items-center gap-3">
@@ -264,13 +326,14 @@ export function VoiceDialogue({ language, providers, task, onStop, onDraft, onCl
             <input type="checkbox" checked={spoken} onChange={e => setSpoken(e.target.checked)} />本机播报
           </label>}
         </div>
+        {spoken && voice && <p className="mb-2">播报时也会收音，可开口打断。建议佩戴耳机，避免外放被误识别。</p>}
         {provider && <div className="mb-2 break-words rounded-lg bg-signal-50 px-2 py-1 text-signal-700">
           <p>{provider.config.model} · <bdi className="break-all">{provider.config.base_url}</bdi></p>
           每句识别文字和最近三轮对话会发送给此模型，可能离开本机。录音仅在本机识别。
         </div>}
         <Button size="sm" variant={provider ? "amber" : "primary"} disabled={!!destination && !provider}
           onClick={() => {
-            setHeard(""); setAnswer(""); setNote(""); setDraft("");
+            setHeard(""); setAnswer(""); setNote(""); setDraft(""); setLevel(0);
             setPhase("opening"); setConsent(key);
           }}>{destination ? "允许本次对话发送文字并开启麦克风" : "开启麦克风"}</Button>
       </> : <p className="break-words">静音 60 秒或离开胶囊会结束。Esc 退出。{provider ? `文字发往 ${provider.config.model}` : "仅本机识别"}</p>}
@@ -279,7 +342,7 @@ export function VoiceDialogue({ language, providers, task, onStop, onDraft, onCl
         <p className="text-ink-500">{heard}</p>
         {answer && <p aria-live="polite">{answer}</p>}
       </div>}
-      {draft && !task?.input_stopping && !(task && isActive(task.status)) &&
+      {draft && (phase === "reading" || phase === "listening") && !task?.input_stopping && !(task && isActive(task.status)) &&
         <Button size="sm" variant="secondary" className="mt-2" onClick={() => {
           if (onDraft(draft, false)) onClose();
           else setNote("草稿过长，请手动修改。");

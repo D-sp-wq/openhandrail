@@ -102,4 +102,61 @@ function borderRects(box) {
   ];
 }
 
-module.exports = { parseReady, sameService, capsuleBounds, desktopAccess, serviceEnvironment, borderRects };
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function originHostPort(origin) {
+  try {
+    const target = new URL(origin);
+    if (target.protocol !== "http:" || target.username || target.password) return null;
+    return { hostname: target.hostname.toLowerCase(), port: target.port || "80" };
+  } catch { return null; }
+}
+
+function sameHost(host, origin) {
+  const expected = originHostPort(origin);
+  if (!expected) return false;
+  const value = String(host || "").trim().toLowerCase();
+  if (!value) return false;
+  const index = value.lastIndexOf(":");
+  const name = index === -1 ? value : value.slice(0, index);
+  const port = index === -1 ? "80" : value.slice(index + 1);
+  return name === expected.hostname && port === expected.port;
+}
+
+function headerOf(headers, name) {
+  for (const key of Object.keys(headers || {})) {
+    if (key.toLowerCase() === name) return headers[key];
+  }
+  return undefined;
+}
+
+// Reject forged origin / cross-site requests at the shell boundary before they
+// leave the renderer. This only ever adds a stricter check on top of the server's
+// own Host/Origin/CSP enforcement (server.py must stay authoritative).
+function outgoingHeadersAllowed(method, headers, origin) {
+  const host = headerOf(headers, "host");
+  if (host !== undefined && !sameHost(host, origin)) return false;
+  const fetchSite = headerOf(headers, "sec-fetch-site");
+  if (fetchSite !== undefined && !["same-origin", "none"].includes(String(fetchSite).toLowerCase())) return false;
+  if (MUTATING_METHODS.has(String(method || "GET").toUpperCase())) {
+    const requestOrigin = headerOf(headers, "origin");
+    if (requestOrigin !== undefined && !sameService(String(requestOrigin), origin)) return false;
+  }
+  return true;
+}
+
+// Decide whether a navigation/subresource request may proceed: only the local
+// service origin is allowed; a present Origin header must match it as well.
+function requestAllowed(details, origin) {
+  if (!details || typeof details !== "object") return false;
+  if (!sameService(details.url, origin)) return false;
+  const requestOrigin = details.origin;
+  if (requestOrigin !== undefined && requestOrigin !== null && requestOrigin !== ""
+      && !sameService(String(requestOrigin), origin)) return false;
+  return true;
+}
+
+module.exports = {
+  parseReady, sameService, capsuleBounds, desktopAccess, serviceEnvironment, borderRects,
+  outgoingHeadersAllowed, requestAllowed,
+};

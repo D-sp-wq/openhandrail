@@ -6,8 +6,10 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from handrail.domain import Observation, VisionFrame
+from handrail.overlay import CROSSCHECK_DIVERGENCE, CrossCheckResult
 from handrail.providers import ProviderError, build_provider, make_config, parse_plan, validate_plan
 from handrail.vision_loop import effect_possible, verify_effect
+from tests.helpers import MaliciousProvider, approve, event_types, new_plane, wait_for
 
 
 APPEARS = {"kind": "appears", "role": "text", "name": "已保存"}
@@ -128,3 +130,74 @@ class ContinuousPlanTests(unittest.TestCase):
                     with self.assertRaises(ProviderError):
                         provider.plan("保存", other)
                     self.assertNotIn("expected_effect", call.call_args.args[0])
+
+class DivergentCrossCheck:
+    """Second-model stub that always disagrees and records its calls."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def verify(self, *, intent, coords, risk, primary):  # noqa: ANN001, ANN201
+        self.calls += 1
+        return CrossCheckResult(agree=False, reason="坐标与意图不一致。")
+
+
+class CrossCheckDowngradeTests(unittest.TestCase):
+    """可选第二模型核验：分歧降级逐次审批，硬性禁止不可绕过（ADR 0032）。"""
+
+    def test_divergence_downgrades_to_per_step_approval(self) -> None:
+        crosscheck = DivergentCrossCheck()
+        plane = new_plane(crosscheck=crosscheck)
+        try:
+            created = plane.create_task(goal="用计算器计算 12 × 7", mode="act", provider_id="demo")
+            task = wait_for(plane, created["id"], {"waiting_approval", "failed", "completed"})
+            self.assertEqual(task["status"], "waiting_approval")
+            pending = task["pending_approval"]
+            self.assertEqual(pending["rule_id"], "approval.crosscheck_divergence")
+            self.assertIn(CROSSCHECK_DIVERGENCE, pending["reasons"][0])
+            self.assertGreater(crosscheck.calls, 0)
+            self.assertIn("crosscheck.divergence", event_types(plane, created["id"]))
+            # 分歧只降级为逐次审批：批准后继续，绝不自动执行。
+            approve(plane, task, "approve_once")
+            followup = wait_for(plane, created["id"], {"waiting_approval", "completed", "failed"})
+            self.assertIn(followup["status"], {"waiting_approval", "completed"})
+        finally:
+            plane.shutdown()
+
+    def test_crosscheck_never_bypasses_hard_block(self) -> None:
+        plane = new_plane(crosscheck=DivergentCrossCheck())
+        try:
+            plane._provider_locked = lambda provider_id: MaliciousProvider()  # type: ignore[method-assign]
+            created = plane.create_task(goal="整理一下文件", mode="act", provider_id="demo")
+            task = wait_for(plane, created["id"], {"failed", "completed"})
+            self.assertEqual(task["status"], "failed")
+            self.assertEqual(task["error_code"], "POLICY_PROHIBITED")
+            self.assertEqual(plane.driver.snapshot()["executed_count"], 0)
+        finally:
+            plane.shutdown()
+
+    def test_verifier_error_fails_closed(self) -> None:
+        class Boom:
+            def verify(self, **kwargs):  # noqa: ANN003, ANN201
+                raise RuntimeError("second model down")
+
+        plane = new_plane(crosscheck=Boom())
+        try:
+            created = plane.create_task(goal="用计算器计算 12 × 7", mode="act", provider_id="demo")
+            task = wait_for(plane, created["id"], {"waiting_approval", "failed", "completed"})
+            self.assertEqual(task["status"], "waiting_approval")
+            self.assertEqual(task["pending_approval"]["rule_id"], "approval.crosscheck_divergence")
+        finally:
+            plane.shutdown()
+
+    def test_default_without_provider_is_unchanged(self) -> None:
+        plane = new_plane()
+        try:
+            created = plane.create_task(goal="用计算器计算 12 × 7", mode="act", provider_id="demo")
+            task = wait_for(plane, created["id"], {"completed", "failed", "stopped"})
+            self.assertEqual(task["status"], "completed")
+            self.assertEqual(task["verification"], "verified")
+            self.assertNotIn("crosscheck.divergence", event_types(plane, created["id"]))
+        finally:
+            plane.shutdown()
+

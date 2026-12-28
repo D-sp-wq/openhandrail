@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CircleAlert, Square, X } from "lucide-react";
-import type { ExecutionMode, ProviderInfo, SystemInfo, Task } from "../types";
+import type { ExecutionMode, OverlayAnnotation, ProviderInfo, SystemInfo, Task } from "../types";
 import { isActive, statusDetail, statusTone } from "../format";
 import { ApprovalCard } from "./ApprovalCard";
 import { Badge } from "./Badge";
@@ -18,6 +18,11 @@ export interface OverlayViewProps {
   onCreate: (input: { goal: string; mode: ExecutionMode; provider_id: string }) => void;
   onControl: (command: "pause" | "resume" | "stop" | "recover") => void;
   onResolve: (decision: "approve_once" | "reject") => void;
+  /**
+   * 只读屏幕引导标注（ADR 0032）。为空/未传时不渲染叠加层。
+   * 叠加层鼠标穿透、不抢焦点、不注入输入；仅展示编号/网格、来源与置信度。
+   */
+  annotations?: OverlayAnnotation[];
 }
 
 /**
@@ -35,6 +40,7 @@ export function OverlayView({
   onCreate,
   onControl,
   onResolve,
+  annotations = [],
 }: OverlayViewProps) {
   const [closeHint, setCloseHint] = useState(false);
 
@@ -57,6 +63,46 @@ export function OverlayView({
 
   return (
     <div className="paper-grid min-h-dvh">
+      {annotations.length > 0 ? (
+        <div
+          data-testid="overlay-annotations"
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-40 select-none"
+          style={{ pointerEvents: "none" }}
+        >
+          {annotations.map((item) => {
+            const bbox = Array.isArray(item.bbox) && item.bbox.length === 4 ? item.bbox : [0, 0, 0, 0];
+            const [x, y, w, h] = bbox;
+            const confidenceLabel = item.uncertain ? "不确定" : `${Math.round(item.confidence * 100)}%`;
+            return (
+              <div
+                key={`${item.element_id}-${item.index_or_grid}`}
+                data-testid="overlay-annotation"
+                className="absolute rounded-md border-2 border-sky-400/80 bg-sky-400/10"
+                style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}
+              >
+                <span
+                  data-testid="overlay-badge"
+                  className="absolute -left-1 -top-2 inline-flex items-center rounded-full bg-sky-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white"
+                >
+                  {item.index_or_grid}
+                </span>
+                <span className="absolute left-1 top-4 inline-flex flex-col gap-0.5">
+                  <span data-testid="overlay-source" className="rounded bg-ink-950/70 px-1 py-0.5 text-[10px] leading-none text-paper-50">
+                    {item.source}
+                  </span>
+                  <span
+                    data-testid="overlay-confidence"
+                    className={`rounded px-1 py-0.5 text-[10px] leading-none ${item.uncertain ? "bg-amber-500/90 text-white" : "bg-emerald-500/90 text-white"}`}
+                  >
+                    {confidenceLabel}
+                  </span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
       <header className="sidebar-texture sticky top-0 z-30 border-b border-white/10 px-4 py-3 text-paper-50">
         <div className="mx-auto flex w-full max-w-[720px] items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">

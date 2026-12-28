@@ -177,3 +177,47 @@ describe("OverlayView", () => {
     }
   });
 });
+describe("OverlayView 只读引导标注（ADR 0032）", () => {
+  const annotations = [
+    {
+      element_id: "save-draft",
+      index_or_grid: "1",
+      bbox: [0, 0, 0.2, 0.1],
+      source: "perception",
+      confidence: 0.95,
+      uncertain: false,
+    },
+    {
+      element_id: "send-message",
+      index_or_grid: "r2c2",
+      bbox: [0.4, 0.4, 0.1, 0.1],
+      source: "uia",
+      confidence: 0.3,
+      uncertain: true,
+    },
+  ];
+
+  it("只读渲染编号/网格、来源与置信度，叠加层鼠标穿透且不抢焦点", () => {
+    renderOverlay({ annotations });
+    const layer = screen.getByTestId("overlay-annotations");
+    expect(layer).toHaveAttribute("aria-hidden", "true");
+    expect(layer.style.pointerEvents).toBe("none");
+    expect(layer.className).toContain("pointer-events-none");
+    expect(screen.getAllByTestId("overlay-annotation")).toHaveLength(2);
+    // 编号与网格
+    expect(screen.getByText("1")).toBeInTheDocument();
+    expect(screen.getByText("r2c2")).toBeInTheDocument();
+    // 来源与置信度（低置信度标“不确定”）
+    expect(screen.getByText("perception")).toBeInTheDocument();
+    expect(screen.getByText("uia")).toBeInTheDocument();
+    expect(screen.getByText("95%")).toBeInTheDocument();
+    expect(screen.getByText("不确定")).toBeInTheDocument();
+    // 叠加层不含可聚焦控件（不抢焦点）。
+    expect(layer.querySelectorAll("button, a, input, [tabindex]")).toHaveLength(0);
+  });
+
+  it("没有标注时不渲染叠加层", () => {
+    renderOverlay();
+    expect(screen.queryByTestId("overlay-annotations")).not.toBeInTheDocument();
+  });
+});

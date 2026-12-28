@@ -62,6 +62,11 @@ from .drivers.windows_vision import (
 )
 from .drivers.windows_input_driver import ACTION_RESULT_CONTRACT, LAUNCH_CODES, input_supported
 from .drivers.windows_uia_driver import uia_supported
+from .drivers.macos_ax_driver import macos_ax_status
+from .drivers.linux_atspi_driver import linux_atspi_status
+from .drivers.macos_input_driver import macos_input_status
+from .drivers.linux_input_driver import linux_input_status
+from .clipboard import ApprovalRef, ClipboardService
 from .hotkey import DEFAULT_HOTKEY, DEFAULT_SUMMON_HOTKEY, hotkey_supported
 from .providers import (
     CATALOG,
@@ -86,7 +91,14 @@ from .privacy_mask import (
     with_suggestions,
 )
 from .safety import PolicyDecision, SafetyPolicy, scan_untrusted_text
-from .voice import VoiceInputService
+from .overlay import (
+    CROSSCHECK_DIVERGENCE,
+    CrossCheckProvider,
+    CrossCheckResult,
+    OverlayAnnotationService,
+    PointAndSpeakResolver,
+)
+from .voice import TtsService, VoiceInputService, VoiceSessionController
 from .watch import VisionWatchSource, WatchService, WatchSpec
 from .storage import Repository
 from .vault import CredentialVault, CredentialVaultError, SessionVault
@@ -134,6 +146,95 @@ class _TaskSession:
             self.cond.notify_all()
 
 
+_DRIVER_TARGET_PLATFORMS: dict[str, str] = {
+    "sandbox": "all",
+    "windows-probe": "windows",
+    "windows-uia": "windows",
+    "windows-input": "windows",
+    "macos-ax": "darwin",
+    "macos-input": "darwin",
+    "linux-atspi": "linux",
+    "linux-input": "linux",
+}
+
+_CROSS_DRIVER_CLASSES: dict[str, tuple[str, str]] = {
+    "macos-ax": ("macos_ax_driver", "MacAccessibilityObserver"),
+    "macos-input": ("macos_input_driver", "MacInputDriver"),
+    "linux-atspi": ("linux_atspi_driver", "LinuxAtSpiObserver"),
+    "linux-input": ("linux_input_driver", "LinuxInputDriver"),
+}
+
+_CROSS_DRIVER_PROBES: dict[str, str] = {
+    "macos-ax": "macos_ax_supported",
+    "macos-input": "macos_input_supported",
+    "linux-atspi": "linux_atspi_supported",
+    "linux-input": "linux_input_supported",
+}
+
+
+def _cross_driver_available(driver_id: str) -> bool:
+    """True only if the platform implementation is present *and* its capability
+    probe reports the current host can run it.
+
+    The probe (``*_supported()``) never touches real OS capabilities; it only
+    checks the host platform. When a module exposes no probe it is treated as
+    available purely by import, so partially-landed drivers stay honest.
+    """
+
+    module_name, class_name = _CROSS_DRIVER_CLASSES[driver_id]
+    try:
+        module = __import__(f"handrail.drivers.{module_name}", fromlist=[class_name])
+        if getattr(module, class_name, None) is None:
+            return False
+        probe = getattr(module, _CROSS_DRIVER_PROBES.get(driver_id, ""), None)
+        if callable(probe):
+            return bool(probe())
+        return True
+    except Exception:
+        return False
+
+
+def platform_driver_matrix(current_platform: str | None = None) -> dict[str, dict[str, object]]:
+    """Honest per-driver platform support matrix for doctor/system_info (ADR 0026).
+
+    Reports ``supported`` (target platform matches) and ``available`` (capability
+    probe/import succeeds) plus a downgrade ``reason`` for each driver id. Never
+    instantiates an unavailable cross-platform driver.
+    """
+
+    if current_platform is None:
+        current_platform = platform.system().lower()
+
+    matrix: dict[str, dict[str, object]] = {}
+
+    def add(driver_id: str, target: str, supported: bool, available: bool, reason: str) -> None:
+        matrix[driver_id] = {
+            "platform": target,
+            "supported": supported,
+            "available": available,
+            "reason": reason,
+        }
+
+    add("sandbox", "all", True, True, "")
+    on_windows = current_platform == "windows"
+    add("windows-probe", "windows", on_windows and probe_supported(),
+        on_windows and probe_supported(), "" if on_windows else "仅在 Windows 上可用")
+    add("windows-uia", "windows", on_windows and uia_supported(),
+        on_windows and uia_supported(), "" if on_windows else "仅在 Windows 上可用")
+    add("windows-input", "windows", on_windows and input_supported(),
+        on_windows and input_supported(), "" if on_windows else "仅在 Windows 上可用")
+
+    for driver_id in ("macos-ax", "macos-input", "linux-atspi", "linux-input"):
+        target = _DRIVER_TARGET_PLATFORMS[driver_id]
+        if current_platform != target:
+            add(driver_id, target, False, False,
+                "仅在 macOS 上可用" if target == "darwin" else "仅在 Linux 上可用")
+            continue
+        available = _cross_driver_available(driver_id)
+        add(driver_id, target, True, available, "" if available else "驱动实现尚未提供（预览）")
+    return matrix
+
+
 class ControlPlane:
     def __init__(
         self,
@@ -142,6 +243,7 @@ class ControlPlane:
         vault: CredentialVault | None = None,
         *,
         approval_ttl_seconds: float = APPROVAL_TTL_SECONDS,
+        crosscheck: CrossCheckProvider | None = None,
     ) -> None:
         self.repo = repository
         self.driver: DesktopDriver = driver or SandboxDriver()
@@ -177,7 +279,17 @@ class ControlPlane:
             }
         self.mask_config = MaskConfig()
         self.voice = VoiceInputService(enabled=False)
+        self.tts = TtsService(enabled=False)
+        self.voice_session = VoiceSessionController(pause_active=self._interrupt_active_task)
         self.browser_dom = BrowserDomObserver(enabled=False)
+        # 剪贴板受控读写（ADR 0027）：默认关闭；写入为外部副作用，须逐次审批；
+        # 审计仅记录长度与类别，内容仅内存流转、不落盘。
+        self.clipboard = ClipboardService(enabled=False, audit=self.repo.append_audit)
+        # 屏幕引导增强（ADR 0032）：只读标注/指向并口述与可选第二模型核验。
+        # 第二模型核验默认关闭（crosscheck=None）：未接入时规划/审批行为完全不变。
+        self.crosscheck: CrossCheckProvider | None = crosscheck
+        self.overlay = OverlayAnnotationService()
+        self.point_and_speak_resolver = PointAndSpeakResolver()
         # 事件驱动低频感知 watch（ADR 0016）：默认关闭、无活跃 watch；
         # 帧源仅在显式截图授权（vision）存在时可用，命中只通知不执行。
         self.watch = WatchService(
@@ -659,6 +771,11 @@ class ControlPlane:
             "platform": platform.system().lower(),
             "platform_detail": platform.platform(),
             "driver": self.driver.capabilities().to_dict(),
+            "platform_drivers": platform_driver_matrix(),
+            "macos_ax": macos_ax_status(),
+            "linux_atspi": linux_atspi_status(),
+            "macos_input": macos_input_status(),
+            "linux_input": linux_input_status(),
             "native_probe": {
                 "windows_supported": probe_supported(),
                 "real_desktop_input": False,
@@ -690,8 +807,11 @@ class ControlPlane:
             "privacy_mask": self.mask_config.describe(),
             "vision_input": self.vision_input_info(),
             "voice": self.voice.status(),
+            "clipboard": self.clipboard.describe(),
             "browser_dom": self.browser_dom.describe(),
             "watch": self.watch.status(),
+            "overlay": self.overlay.describe(),
+            "crosscheck": self.crosscheck_info(),
             "emergency_stop": self.emergency_stop_info(),
             "summon_hotkey": self.summon_hotkey_info(),
             "safety": self.policy.describe(),
@@ -708,6 +828,45 @@ class ControlPlane:
             "boundary": "local-loopback-only",
             "remote_pairing": "disabled",
         }
+
+    def crosscheck_info(self) -> dict[str, Any]:
+        """Read-only status of the optional second-model verification (ADR 0032)."""
+
+        enabled = self.crosscheck is not None
+        return {
+            "enabled": enabled,
+            "default": "off",
+            "stops_at_divergence": True,
+            "replaces_server_policy": False,
+            "note": (
+                "第二模型核验已启用：仅在执行模式下对非硬性禁止动作核验，分歧降级为逐次审批，"
+                "硬性禁止不可绕过、不替代服务端策略。见 ADR 0032。"
+                if enabled
+                else "第二模型核验默认关闭；未接入 provider 时规划、审批与执行行为完全不变。"
+            ),
+        }
+
+    def overlay_annotations(
+        self,
+        *,
+        app: str | None = None,
+        mode: str = "numbered",
+        elements: Any = None,
+    ) -> dict[str, Any]:
+        """Read-only numbered/grid annotations; never injects input (ADR 0032)."""
+
+        if elements is not None:
+            return self.overlay.annotate(elements, mode=mode, app=app or "")
+        observation = self.driver.observe(None)
+        return self.overlay.annotate_observation(observation, mode=mode, app=app or observation.app)
+
+    def overlay_point_and_speak(self, *, region: Any, utterance: str) -> dict[str, Any]:
+        """Rank candidate targets for a pointer region + utterance; confirm before approval."""
+
+        observation = self.driver.observe(None)
+        return self.point_and_speak_resolver.resolve(
+            observation.elements, region=region, utterance=utterance, app=observation.app
+        )
 
     def vision_input_info(self) -> dict[str, Any]:
         """Read-only status of the opt-in vision observation input (ADR 0017)."""
@@ -824,17 +983,22 @@ class ControlPlane:
                 f"已检测到 {self.vault.label}：保存时显式启用“记住密钥”才会把 API Key 交给系统凭据库；"
                 "不启用时仅保留在服务进程内存。清除密钥会同时删除系统凭据库中的条目。"
             )
+            degraded_reason = None
         else:
             note = (
                 "当前凭据后端仅支持服务进程内存，重启后需重新输入密钥；"
-                "Windows 上运行 handrail serve 时会自动检测 Windows 凭据管理器，macOS/Linux 持久化仍在路线图中。"
+                "未检测到可用的系统凭据库后端（Windows 凭据管理器 / macOS 钥匙串 / Linux Secret Service），"
+                "API Key 仅保存在本次会话内存。"
             )
+            degraded_reason = "未检测到可用的系统凭据库后端，API Key 仅保存在本次会话内存。"
         return {
             "backend": self.vault.backend_name(),
             "label": self.vault.label,
             "default": "session-memory",
             "persistent_keyring_enabled": persistent,
             "remember_key_supported": persistent,
+            "degraded": not persistent,
+            "degraded_reason": degraded_reason,
             "note": note,
         }
 
@@ -1051,6 +1215,28 @@ class ControlPlane:
             self._persist_locked(task)
             self.repo.append_event(task_id, "task.paused", {"step_seq": task["current_step"]})
             return task
+
+    def _interrupt_active_task(self, by: str) -> str | None:
+        """Pause the running session for a voice/hotkey interrupt (ADR 0030).
+
+        Never starts, approves, submits or executes anything; it only requests
+        the active ``_TaskSession`` to pause and records the interrupt so the
+        user can correct the goal.  Returns the task id, or ``None`` when there
+        is nothing running to interrupt.
+        """
+        with self._lock:
+            for task_id, session in list(self._sessions.items()):
+                task = self.repo.get_task(task_id)
+                if not task:
+                    continue
+                if task["status"] not in {TaskStatus.PLANNING.value, TaskStatus.RUNNING.value}:
+                    continue
+                session.request_pause()
+                task["status"] = TaskStatus.PAUSED.value
+                self._persist_locked(task)
+                self.repo.append_event(task_id, "task.interrupted", {"by": by, "step_seq": task["current_step"]})
+                return task_id
+        return None
 
     def resume_task(self, task_id: str, expected_version: int | None = None) -> dict[str, Any]:
         with self._lock:
@@ -1275,6 +1461,29 @@ class ControlPlane:
         status["last_emergency_stop_at"] = self._last_emergency_stop_at
         status["emergency_stop_count"] = self._emergency_stop_count
         return status
+
+    # ------------------------------------------------------------- clipboard
+    @staticmethod
+    def _as_approval_ref(approval: Any, *, granted: bool = False) -> ApprovalRef | None:
+        if isinstance(approval, ApprovalRef):
+            return approval
+        if approval is not None or granted:
+            reference = approval if isinstance(approval, str) else ""
+            return ApprovalRef(granted=True, reference=reference)
+        return None
+
+    def clipboard_read(self, *, approval: Any = None) -> dict[str, Any]:
+        """Controlled clipboard read (ADR 0027): returns only length/category."""
+
+        result = self.clipboard.read(approval=self._as_approval_ref(approval))
+        return result.public_dict()
+
+    def clipboard_write(self, content: Any, *, approved: bool = False, approval: Any = None) -> dict[str, Any]:
+        """Controlled clipboard write (ADR 0027): external effect, per-write approval."""
+
+        ref = self._as_approval_ref(approval, granted=approved)
+        result = self.clipboard.write(content, approval=ref)
+        return result.to_dict()
 
     def _stop_task_locked(self, task: dict[str, Any], *, by: str, summary: str) -> None:
         # Reserve the source while a capsule input is stopping. Only a confirmed
@@ -1877,6 +2086,12 @@ class ControlPlane:
         self._checkpoint(task_id, session)
         checkpoints.validate_segment(plan, prior + completed, observation.app, visual_alias=alias if scope else None)
 
+        # 可选第二模型核验（ADR 0032）：默认关闭；仅在执行模式下、针对非硬性禁止
+        # 动作调用 verify（在锁外调用，避免持有控制面锁执行第二模型请求）。
+        crosscheck_map: dict[int, CrossCheckResult] = {}
+        if self.crosscheck is not None and mode == ExecutionMode.ACT:
+            crosscheck_map = self._crosscheck_plan(goal, plan, mode, start=offset)
+
         with self._lock:
             task = self.repo.get_task(task_id)
             if task is None or task["status"] in {s.value for s in TERMINAL_STATUSES}:
@@ -1902,6 +2117,24 @@ class ControlPlane:
                     )
                 else:
                     decision = self._evaluate(task, session, action, mode)
+                crosscheck_marker: dict[str, Any] | None = None
+                divergence = crosscheck_map.get(index)
+                if divergence is not None and not decision.prohibited:
+                    decision = PolicyDecision(
+                        PolicyAction.REQUIRE_APPROVAL,
+                        decision.risk,
+                        "approval.crosscheck_divergence",
+                        (
+                            f"第二模型核验分歧（{CROSSCHECK_DIVERGENCE}）："
+                            f"{divergence.reason or '主模型结论未通过第二模型核验。'}",
+                            *decision.reasons,
+                        ),
+                    )
+                    crosscheck_marker = {
+                        "diverged": True,
+                        "code": CROSSCHECK_DIVERGENCE,
+                        "reason": divergence.reason,
+                    }
                 decisions.append(decision)
                 step_entry: dict[str, Any] = {
                     "index": index,
@@ -1920,6 +2153,8 @@ class ControlPlane:
                     "executed_at": None,
                     "approval": None,
                 }
+                if crosscheck_marker is not None:
+                    step_entry["crosscheck"] = crosscheck_marker
                 if (visual or action.type == ActionType.CLICK_AT) and frames and window_binding is not None:
                     # 只存帧哈希与窗口身份（元数据），不存像素；执行前重新抓帧比对。
                     step_entry["target_frame"] = {"sha256": frames[0].sha256, "window": window_binding}
@@ -1959,6 +2194,17 @@ class ControlPlane:
                     ],
                 },
             )
+            for crosscheck_index in sorted(crosscheck_map):
+                divergence = crosscheck_map[crosscheck_index]
+                self.repo.append_event(
+                    task_id,
+                    "crosscheck.divergence",
+                    {
+                        "step_seq": crosscheck_index,
+                        "code": CROSSCHECK_DIVERGENCE,
+                        "reason": divergence.reason,
+                    },
+                )
             blocked = [
                 (decision, step)
                 for decision, step in zip(decisions, plan_steps)
@@ -2043,6 +2289,54 @@ class ControlPlane:
                 return False
         return True
 
+    def _crosscheck_plan(
+        self,
+        goal: str,
+        plan: Plan,
+        mode: ExecutionMode,
+        *,
+        start: int = 0,
+    ) -> dict[int, CrossCheckResult]:
+        """Ask the optional second model to verify each non-hard-blocked step.
+
+        Called outside the control-plane lock. Never bypasses a hard block: any
+        step already classified as prohibited is left to the deterministic
+        policy. A verifier exception fails closed (treated as a divergence).
+        """
+
+        provider = self.crosscheck
+        if provider is None:
+            return {}
+        results: dict[int, CrossCheckResult] = {}
+        for index, item in enumerate(plan.steps, start=start):
+            action = item.action.normalized()
+            try:
+                base = self.policy.evaluate(action, mode)
+            except AppError:
+                continue
+            if base.prohibited:
+                continue
+            coords = None
+            if action.type == ActionType.CLICK_AT and action.x is not None and action.y is not None:
+                coords = (float(action.x), float(action.y))
+            try:
+                result = provider.verify(
+                    intent=goal,
+                    coords=coords,
+                    risk=base.risk.value,
+                    primary={
+                        "decision": base.decision.value,
+                        "rule_id": base.rule_id,
+                        "risk": base.risk.value,
+                        "action": action.to_dict(),
+                    },
+                )
+            except Exception:  # noqa: BLE001 - verifier failure must fail closed
+                result = CrossCheckResult(agree=False, reason="第二模型核验异常，已降级为逐次审批。")
+            if not result.agree:
+                results[index] = result
+        return results
+
     def _evaluate(self, task, session, action, mode):
         decision = self.policy.evaluate(action, mode, target=session.driver.target_context(action))
         if decision.prohibited:
@@ -2117,6 +2411,19 @@ class ControlPlane:
                     return
                 mode = ExecutionMode(task["mode"])
                 decision = self._evaluate(task, session, action, mode)
+                marker = step.get("crosscheck")
+                if isinstance(marker, dict) and marker.get("diverged") and not decision.prohibited:
+                    # 规划期第二模型分歧：执行前再次降级为逐次审批（硬性禁止不可绕过）。
+                    decision = PolicyDecision(
+                        PolicyAction.REQUIRE_APPROVAL,
+                        decision.risk,
+                        "approval.crosscheck_divergence",
+                        (
+                            f"第二模型核验分歧（{CROSSCHECK_DIVERGENCE}）："
+                            f"{marker.get('reason') or '主模型结论未通过第二模型核验。'}",
+                            *decision.reasons,
+                        ),
+                    )
                 expected_hash = self._approval_hash(task, index, action)
                 step["risk"] = decision.risk.value
                 step["decision"] = decision.decision.value

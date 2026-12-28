@@ -4,7 +4,7 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, sc
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const path = require("node:path");
-const { parseReady, sameService, capsuleBounds, desktopAccess, serviceEnvironment } = require("./policy.cjs");
+const { parseReady, sameService, capsuleBounds, desktopAccess, serviceEnvironment, outgoingHeadersAllowed } = require("./policy.cjs");
 const { highlight, clearBorder, makeRoom } = require("./highlight.cjs");
 const { mountWorkspace } = require("./browser-workspace.cjs");
 
@@ -48,6 +48,9 @@ function restrictSession(local) {
   local.webRequest.onBeforeRequest(({ url }, done) => {
     done({ cancel: !sameService(url, service.origin) && !url.startsWith("data:image/") });
   });
+  local.webRequest.onBeforeSendHeaders((details, done) => {
+    done({ cancel: !outgoingHeadersAllowed(details.method, details.requestHeaders, service.origin) });
+  });
   local.on("will-download", event => event.preventDefault());
   let microphoneAllowed = false;
   local.setPermissionCheckHandler((contents, permission, origin, details) =>
@@ -60,7 +63,7 @@ function restrictSession(local) {
       microphoneAllowed = dialog.showMessageBoxSync(BrowserWindow.fromWebContents(contents), {
         type: "question", buttons: ["拒绝", "允许本次运行"], defaultId: 0, cancelId: 0,
         message: "允许 OpenHandrail 使用麦克风？",
-        detail: "按住说话或主动开启实时对话时使用麦克风，声音在本机转写。另行确认后可将转写文字发送给所选模型。首次授权后请重新开始。",
+        detail: "测试麦克风时只测电平。按住说话或开启对话时在本机转写，播报期间也会收音。另行确认后才向模型发送识别文字。若授权后界面关闭，请重新开始。",
       }) === 1;
     }
     done(microphoneAllowed);

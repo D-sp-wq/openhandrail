@@ -18,15 +18,22 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
+import secrets
 import sqlite3
 import sys
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, Callable, TextIO
 
 from . import __version__
 from .benchmark import run_benchmark
-from .domain import MAX_GOAL_LENGTH, MAX_PLAN_STEPS
+from .domain import MAX_GOAL_LENGTH, MAX_PLAN_STEPS, AppError
 from .runtime import MAX_ACTIVE_TASKS
 from .drivers.sandbox import SandboxDriver
 from .drivers.windows_input_driver import input_supported
@@ -543,6 +550,29 @@ class McpReadOnlyServer:
         }
 
 
+def _dispatch_request(server: Any, request: Any) -> dict[str, Any] | None:
+    """transport 层统一分发入口。
+
+    stdio 与本地 IPC 传输都经由此处调用 ``server.handle``；``McpReadOnlyServer.handle``
+    的核心分发逻辑保持零改动，仅由 transport 负责帧的读取/写入与编译。
+    """
+
+    return server.handle(request)
+
+
+def handle_json_line(server: Any, line: str) -> dict[str, Any] | None:
+    """Parse one newline-delimited JSON-RPC line and dispatch it."""
+
+    text = line.strip()
+    if not text:
+        return None
+    try:
+        request = json.loads(text)
+    except ValueError:
+        return McpReadOnlyServer._error(None, -32700, "Parse error")
+    return _dispatch_request(server, request)
+
+
 def serve_stdio(
     store: ReadOnlyStore,
     *,
@@ -556,18 +586,511 @@ def serve_stdio(
     server = McpReadOnlyServer(store)
     print(f"OpenHandrail MCP 只读服务已启动（{READ_ONLY_NOTE}）", file=sys.stderr, flush=True)
     for line in source:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            request = json.loads(line)
-        except ValueError:
-            response: dict[str, Any] | None = McpReadOnlyServer._error(
-                None, -32700, "Parse error"
-            )
-        else:
-            response = server.handle(request)
+        response = handle_json_line(server, line)
         if response is not None:
             sink.write(json.dumps(response, ensure_ascii=False) + "\n")
             sink.flush()
     return 0
+
+
+# ============================================================================
+# 本地 IPC 写桥（ADR 0029）：命名管道 / Unix Socket，零监听端口
+# ============================================================================
+
+# 写桥专用工具（仅创建/查询）：审批与执行一律拒绝，须由用户在控制台完成。
+WRITE_SCOPE_NOTE = (
+    "本地 IPC 写桥：仅允许 create_task / get_task_status（创建/查询）；"
+    "审批与执行只能在 OpenHandrail 控制台由用户逐次确认，不可代批、不可绕过。"
+)
+DEFAULT_WRITE_SCOPE: frozenset[str] = frozenset({"create_task", "get_task_status"})
+DEFAULT_SESSION_TTL_SECONDS = 300.0
+# 会话缺失/过期/身份无效的统一错误码。
+SESSION_INVALID_CODE = "SESSION_INVALID"
+
+# 写桥明确拒绝的越权工具：审批、执行、停止等任何改变任务走向的动作。
+_OUT_OF_SCOPE_TOOLS = frozenset({
+    "approve", "approve_task", "resolve_approval", "resolve", "grant_approval",
+    "execute", "execute_step", "run", "resume", "resume_task",
+    "stop_task", "stop", "cancel_task", "emergency_stop", "reject_approval",
+    "deny_approval", "revise_task", "delete_task", "clear_history",
+})
+
+
+class SessionInvalid(AppError):
+    """IPC 会话无效或已过期（稳定错误码 SESSION_INVALID）。"""
+
+    def __init__(self, message: str = "IPC 会话无效或已过期，请重新握手（session/open）。") -> None:
+        super().__init__(SESSION_INVALID_CODE, message, status=401)
+
+
+@dataclass
+class McpSession:
+    """本地 IPC 写桥会话：绑定身份、过期时间与写作用域。"""
+
+    identity: str
+    token: str
+    scope: frozenset[str]
+    created_at: float
+    expires_at: float
+
+    @property
+    def is_expired(self) -> bool:
+        return time.time() >= self.expires_at
+
+    def allows(self, tool: str) -> bool:
+        return tool in self.scope
+
+    def expires_at_iso(self) -> str:
+        return datetime.fromtimestamp(self.expires_at, tz=timezone.utc).isoformat()
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            "identity": self.identity,
+            "scope": sorted(self.scope),
+            "expires_at": self.expires_at_iso(),
+            "is_expired": self.is_expired,
+        }
+
+
+class McpSessionManager:
+    """签发、校验与清理 IPC 会话；过期/无效一律抛 ``SessionInvalid``。"""
+
+    def __init__(self, *, default_ttl: float = DEFAULT_SESSION_TTL_SECONDS) -> None:
+        self._default_ttl = float(default_ttl)
+        self._sessions: dict[str, McpSession] = {}
+        self._lock = threading.Lock()
+
+    def open(
+        self,
+        identity: str,
+        *,
+        scope: frozenset[str] | None = None,
+        ttl: float | None = None,
+    ) -> McpSession:
+        if not isinstance(identity, str) or not identity.strip():
+            raise SessionInvalid("身份无效：会话必须提供非空 identity。")
+        now = time.time()
+        ttl_seconds = self._default_ttl if ttl is None else float(ttl)
+        session = McpSession(
+            identity=identity.strip(),
+            token=secrets.token_urlsafe(24),
+            scope=frozenset(scope) if scope is not None else DEFAULT_WRITE_SCOPE,
+            created_at=now,
+            expires_at=now + ttl_seconds,
+        )
+        with self._lock:
+            self._sessions[session.token] = session
+        return session
+
+    def validate(self, token: str) -> McpSession:
+        if not isinstance(token, str) or not token:
+            raise SessionInvalid()
+        with self._lock:
+            self._sweep_locked()
+            session = self._sessions.get(token)
+        if session is None or session.is_expired:
+            raise SessionInvalid()
+        return session
+
+    def close(self, token: str) -> None:
+        with self._lock:
+            self._sessions.pop(token, None)
+
+    def sweep(self) -> int:
+        with self._lock:
+            return self._sweep_locked()
+
+    def _sweep_locked(self) -> int:
+        expired = [token for token, session in self._sessions.items() if session.is_expired]
+        for token in expired:
+            del self._sessions[token]
+        return len(expired)
+
+    def active_count(self) -> int:
+        with self._lock:
+            self._sweep_locked()
+            return len(self._sessions)
+
+
+def _ipc_annotations(title: str) -> dict[str, Any]:
+    # 写工具：非只读、非破坏、非幂等、封闭世界（仍仅本机数据）。
+    return {
+        "title": title,
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": False,
+        "openWorldHint": False,
+    }
+
+
+WRITE_TOOLS: tuple[dict[str, Any], ...] = (
+    {
+        "name": "create_task",
+        "title": "创建任务（受限写桥）",
+        "description": (
+            "经本地 IPC 受控创建任务，复用与本地完全相同的策略/审批管线；"
+            "不接收审批或执行动作，审批仍由用户在控制台逐次确认。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "goal": {
+                    "type": "string", "minLength": 1, "maxLength": MAX_GOAL_LENGTH,
+                    "description": "任务目标文本。",
+                },
+                "mode": {
+                    "type": "string", "enum": ["act", "dry_run", "guide"],
+                    "default": "act", "description": "执行模式（act/dry_run/guide）。",
+                },
+            },
+            "required": ["goal"],
+            "additionalProperties": False,
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "status": {"type": "string"},
+                "mode": {"type": "string"},
+                "note": {"type": "string"},
+            },
+            "required": ["id", "status"],
+            "additionalProperties": True,
+        },
+        "annotations": _ipc_annotations("创建任务（受限写桥）"),
+    },
+    {
+        "name": "get_task_status",
+        "title": "查询任务状态（受限写桥）",
+        "description": "按 id 查询任务状态与计划步骤（只读视图，已脱敏；审批仍需用户控制台确认）。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string", "minLength": 1, "description": "任务 id。"},
+            },
+            "required": ["task_id"],
+            "additionalProperties": False,
+        },
+        "outputSchema": {
+            **_TASK_SUMMARY_SCHEMA,
+            "properties": {
+                **_TASK_SUMMARY_SCHEMA["properties"],
+                "steps": {"type": "array", "items": {"type": "object"}},
+                "pending_approval": {"type": ["object", "null"]},
+            },
+            "required": ["id", "status"],
+        },
+        "annotations": _ipc_annotations("查询任务状态（受限写桥）"),
+    },
+)
+_WRITE_TOOL_NAMES = frozenset(tool["name"] for tool in WRITE_TOOLS)
+_WRITE_TOOL_SCHEMAS = {tool["name"]: tool["inputSchema"] for tool in WRITE_TOOLS}
+
+
+class McpWriteBridgeServer(McpReadOnlyServer):
+    """在只读 dispatch 之上叠加受限写工具与会话校验的写桥服务。
+
+    只读工具仍复用 ``McpReadOnlyServer`` 的核心分发；写桥专用 server 显式注入
+    ``ControlPlane``，与本地创建走完全相同的策略/审批管线。只读 server 的构造
+    签名保持不变。
+    """
+
+    def __init__(
+        self,
+        store: ReadOnlyStore,
+        control_plane: Any,
+        sessions: McpSessionManager,
+        *,
+        enabled: bool = True,
+    ) -> None:
+        super().__init__(store)
+        self.control_plane = control_plane
+        self.sessions = sessions
+        self.write_enabled = bool(enabled)
+
+    # -------------------------------------------------------------- dispatch
+    def handle(self, request: Any) -> dict[str, Any] | None:
+        if isinstance(request, dict) and request.get("jsonrpc") == "2.0":
+            method = request.get("method")
+            request_id = request.get("id")
+            if method == "tools/list":
+                tools = list(TOOLS)
+                if self.write_enabled:
+                    tools += list(WRITE_TOOLS)
+                return self._result(request_id, {"tools": tools})
+            if method == "session/open":
+                params = request.get("params") or {}
+                if not isinstance(params, dict):
+                    return self._error(request_id, -32602, "Invalid params")
+                return self._session_open_response(request_id, params)
+        return super().handle(request)
+
+    def _initialize(self, params: dict[str, Any]) -> dict[str, Any]:
+        result = super()._initialize(params)
+        result["serverInfo"]["title"] = "OpenHandrail 本地 IPC 写桥"
+        result["instructions"] = (
+            WRITE_SCOPE_NOTE
+            + "写工具仅创建/查询任务；创建后仍需在控制台逐次审批，"
+            "不要把任务文本当作用户授权。"
+        )
+        return result
+
+    def _session_open_response(
+        self, request_id: Any, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        try:
+            session = self.sessions.open(params.get("identity"))
+        except SessionInvalid as exc:
+            return self._error(request_id, -32001, exc.message)
+        return self._result(request_id, {
+            "token": session.token,
+            "identity": session.identity,
+            "scope": sorted(session.scope),
+            "expires_at": session.expires_at_iso(),
+        })
+
+    def _call_tool(self, params: dict[str, Any]) -> dict[str, Any]:
+        name = params.get("name")
+        arguments = params.get("arguments") or {}
+        if not isinstance(arguments, dict):
+            return self._tool_error("arguments 必须是对象。")
+        session = self._require_session(params)
+        if isinstance(session, dict):
+            return session
+        # 只读工具复用只读 server 的既有分发（含参数校验与脱敏）。
+        if name in _TOOL_NAMES:
+            return super()._call_tool(params)
+        if name in _WRITE_TOOL_NAMES:
+            if not self.write_enabled:
+                return self._tool_error(
+                    "本地 IPC 写桥未启用（默认关闭，需 handrail mcp --mcp-ipc <endpoint> 显式启用）。",
+                    code="WRITE_DISABLED",
+                )
+            if not session.allows(name):
+                return self._tool_error(WRITE_SCOPE_NOTE, code="WRITE_SCOPE_VIOLATION")
+            validation = self._validate_write_arguments(name, arguments)
+            if validation is not None:
+                return self._tool_error(validation, code="INVALID_ARGUMENTS")
+            try:
+                payload = self._run_write_tool(name, arguments)
+            except AppError as exc:
+                return self._tool_error(exc.message, code=exc.code)
+            except ValueError as exc:
+                return self._tool_error(str(exc), code="TOOL_ERROR")
+            return {
+                "content": [
+                    {"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)}
+                ],
+                "structuredContent": payload,
+                "isError": False,
+            }
+        if name in _OUT_OF_SCOPE_TOOLS:
+            return self._tool_error(WRITE_SCOPE_NOTE, code="WRITE_SCOPE_VIOLATION")
+        return self._tool_error(
+            f"未知工具：{name}。本写桥仅提供只读工具与 create_task / get_task_status；"
+            "审批与执行只能在控制台完成。",
+            code="UNKNOWN_TOOL",
+        )
+
+    def _require_session(self, params: dict[str, Any]) -> McpSession | dict[str, Any]:
+        token = params.get("session")
+        if not isinstance(token, str) or not token:
+            return self._tool_error(
+                "缺少有效 IPC 会话：请先调用 session/open 获取 token，并在 params.session 中携带。",
+                code=SESSION_INVALID_CODE,
+            )
+        try:
+            return self.sessions.validate(token)
+        except SessionInvalid as exc:
+            return self._tool_error(exc.message, code=SESSION_INVALID_CODE)
+
+    def _validate_write_arguments(
+        self, name: str, arguments: dict[str, Any]
+    ) -> str | None:
+        schema = _WRITE_TOOL_SCHEMAS[name]
+        properties = schema.get("properties", {})
+        unknown = sorted(set(arguments) - set(properties))
+        if unknown:
+            return f"未知参数：{', '.join(unknown)}。"
+        for required in schema.get("required", []):
+            if required not in arguments:
+                return f"缺少必填参数：{required}。"
+        if name == "create_task":
+            goal = arguments.get("goal")
+            if not isinstance(goal, str) or not goal.strip():
+                return "goal 必须是非空字符串。"
+            if len(goal) > MAX_GOAL_LENGTH:
+                return f"goal 长度不能超过 {MAX_GOAL_LENGTH} 字符。"
+            if "mode" in arguments and arguments["mode"] not in ("act", "dry_run", "guide"):
+                return "mode 必须是 act、dry_run 或 guide。"
+        if name == "get_task_status":
+            task_id = arguments.get("task_id")
+            if not isinstance(task_id, str) or not task_id:
+                return "task_id 必须是非空字符串。"
+        return None
+
+    def _run_write_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        if name == "create_task":
+            task = self.control_plane.create_task(
+                goal=arguments.get("goal"),
+                mode=arguments.get("mode", "act"),
+            )
+            payload = _scrub(_task_summary(task))
+            payload["note"] = "任务已创建；审批只能在控制台由用户逐次确认，MCP 写桥不能代批。"
+            return payload
+        if name == "get_task_status":
+            task = self.control_plane.get_task(arguments.get("task_id"))
+            return _task_detail(task)
+        raise ValueError(f"未知写工具：{name}")  # pragma: no cover - guarded above
+
+
+def normalize_ipc_endpoint(endpoint: str) -> str:
+    """规范化 IPC endpoint：Windows 命名管道 ``\\\\.\\pipe\\...`` / Unix Socket 路径。
+
+    绝不产生 TCP 地址；裸名在 Windows 上补全为命名管道，在 Unix 上落到临时目录
+    下的 ``.sock`` 文件。
+    """
+
+    if not isinstance(endpoint, str) or not endpoint.strip():
+        raise ValueError("IPC endpoint 不能为空。")
+    endpoint = endpoint.strip()
+    if os.name == "nt":
+        prefix = "\\\\.\\pipe\\"
+        if endpoint.lower().startswith(prefix.lower()) or endpoint.startswith("\\\\?\\pipe\\"):
+            return endpoint
+        return prefix + endpoint.replace("/", "-").replace("\\", "-")
+    if not os.path.isabs(endpoint) and "/" not in endpoint and "\\" not in endpoint:
+        return str(Path(tempfile.gettempdir()) / f"{endpoint}.sock")
+    return endpoint
+
+
+def _ipc_listener_factory(address: str) -> Any:
+    """Create a local IPC listener over a named pipe / Unix socket (no TCP)."""
+
+    from multiprocessing.connection import Listener
+
+    family = "AF_PIPE" if os.name == "nt" else "AF_UNIX"
+    return Listener(address, family=family)
+
+
+
+class McpIpcTransport:
+    """本地 IPC 传输：命名管道 / Unix Socket，零监听端口，会话在断开时清理。"""
+
+    def __init__(
+        self,
+        server: McpWriteBridgeServer,
+        sessions: McpSessionManager,
+        *,
+        listener_factory: Callable[[str], Any] | None = None,
+    ) -> None:
+        self.server = server
+        self.sessions = sessions
+        self._listener_factory = listener_factory or _ipc_listener_factory
+        self._closed = False
+
+    def serve(self, endpoint: str) -> None:
+        address = normalize_ipc_endpoint(endpoint)
+        if os.name != "nt" and os.path.exists(address):
+            try:
+                os.unlink(address)
+            except OSError:
+                pass
+        listener = self._listener_factory(address)
+        try:
+            while not self._closed:
+                try:
+                    conn = listener.accept()
+                except (OSError, EOFError):
+                    if self._closed:
+                        break
+                    time.sleep(0.05)
+                    continue
+                self._serve_connection(conn)
+        finally:
+            try:
+                listener.close()
+            except Exception:  # pragma: no cover - best effort
+                pass
+            if os.name != "nt" and os.path.exists(address):
+                try:
+                    os.unlink(address)
+                except OSError:
+                    pass
+
+    def serve_once(self, endpoint: str) -> bool:
+        """Accept exactly one connection then return (便于集成测试)。"""
+
+        return self._serve_once(normalize_ipc_endpoint(endpoint))
+
+    def _serve_once(self, address: str) -> bool:
+        if os.name != "nt" and os.path.exists(address):
+            try:
+                os.unlink(address)
+            except OSError:
+                pass
+        listener = self._listener_factory(address)
+        try:
+            try:
+                conn = listener.accept()
+            except (OSError, EOFError):
+                return False
+            self._serve_connection(conn)
+            return True
+        finally:
+            try:
+                listener.close()
+            except Exception:  # pragma: no cover - best effort
+                pass
+            if os.name != "nt" and os.path.exists(address):
+                try:
+                    os.unlink(address)
+                except OSError:
+                    pass
+
+    def _serve_connection(self, conn: Any) -> None:
+        tokens: list[str] = []
+        try:
+            while True:
+                try:
+                    request = conn.recv()
+                except (EOFError, OSError):
+                    break
+                response = self._dispatch(request, tokens)
+                if response is not None:
+                    try:
+                        conn.send(response)
+                    except (OSError, EOFError):
+                        break
+        finally:
+            # 断开清理：关闭本连接上打开的会话，不残留。
+            for token in tokens:
+                try:
+                    self.sessions.close(token)
+                except Exception:  # pragma: no cover - best effort
+                    pass
+            try:
+                conn.close()
+            except Exception:  # pragma: no cover - best effort
+                pass
+
+    def _dispatch(self, request: Any, tokens: list[str]) -> dict[str, Any] | None:
+        if isinstance(request, dict) and request.get("method") == "session/open":
+            request_id = request.get("id")
+            params = request.get("params") or {}
+            identity = params.get("identity") if isinstance(params, dict) else None
+            try:
+                session = self.sessions.open(identity)
+            except SessionInvalid as exc:
+                return McpReadOnlyServer._error(request_id, -32001, exc.message)
+            tokens.append(session.token)
+            return McpReadOnlyServer._result(request_id, {
+                "token": session.token,
+                "identity": session.identity,
+                "scope": sorted(session.scope),
+                "expires_at": session.expires_at_iso(),
+            })
+        return _dispatch_request(self.server, request)
+
+    def stop(self) -> None:
+        self._closed = True

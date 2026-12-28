@@ -95,6 +95,12 @@ def main() -> None:
     stopping = threading.Event()
     try:
         model = os.environ.get("OPENHANDRAIL_DESKTOP_VOICE_MODEL")
+        if (not model and getattr(sys, "frozen", False)
+                and os.environ.get("OPENHANDRAIL_DESKTOP_DISABLE_VOICE") != "1"
+                and os.environ.get("OPENHANDRAIL_DESKTOP_LANGUAGE") != "en-US"):
+            bundled = Path(sys.executable).parent / "vosk-model-small-cn-0.22"
+            if bundled.is_dir():
+                model = str(bundled)
         if model:
             language = "en-US" if os.environ.get("OPENHANDRAIL_DESKTOP_LANGUAGE") == "en-US" else "zh-CN"
             plane.voice = VoiceInputService(enabled=True, model=Path(model), language=language)

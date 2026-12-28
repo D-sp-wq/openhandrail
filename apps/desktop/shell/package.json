@@ -20,14 +20,15 @@
     "appId": "org.openhandrail.desktop",
     "productName": "OpenHandrail",
     "directories": { "output": "../../../dist/desktop" },
-    "files": ["main.cjs", "preload.cjs", "policy.cjs", "highlight.cjs", "placement.cjs", "browser-workspace.cjs", "browser-page.cjs", "assets/icon.png"],
+    "files": ["main.cjs", "preload.cjs", "policy.cjs", "highlight.cjs", "placement.cjs", "browser-workspace.cjs", "browser-page.cjs", "live-office.cjs", "assets/icon.png"],
     "extraResources": [
       { "from": "../../../build/shell/handrail-service", "to": "backend" },
+      { "from": "live-office.ps1", "to": "live-office.ps1" },
       { "from": "../../../LICENSE", "to": "LICENSE-OpenHandrail.txt" }
     ],
     "icon": "assets/icon.png",
     "win": { "target": "nsis" },
-    "nsis": { "artifactName": "OpenHandrail-Workspace-${version}-${arch}.${ext}", "oneClick": false, "perMachine": false, "runAfterFinish": false },
+    "nsis": { "artifactName": "OpenHandrail-Live-${version}-${arch}.${ext}", "oneClick": false, "perMachine": false, "runAfterFinish": false },
     "mac": { "target": "dmg", "category": "public.app-category.productivity" },
     "linux": { "target": ["AppImage", "deb"], "category": "Utility", "maintainer": "OpenHandrail contributors" }
   },

@@ -4,10 +4,12 @@ from io import BytesIO
 import unittest
 from xml.etree import ElementTree as ET
 import zipfile
+import zlib
 
 from handrail.domain import AppError
 from handrail.office import (
-    MAX_CELL, MAX_COLS, MAX_OFFICE_BYTES, MAX_ROWS, MAX_TABLE_TEXT, MAX_TEXT, MAX_TITLE, read_office, write_office,
+    CSV_MAX_BYTES, CsvDocument, MAX_CELL, MAX_COLS, MAX_OFFICE_BYTES, MAX_ROWS, MAX_TABLE_TEXT, MAX_TEXT,
+    MAX_TITLE, PDF_PARSE_UNAVAILABLE, PdfDocument, read_document, read_office, write_document, write_office,
 )
 
 
@@ -139,3 +141,62 @@ class OfficeTests(unittest.TestCase):
             with self.assertRaises(AppError) as exc:
                 read_office(data, "in.docx")
             self.assertEqual(exc.exception.code, "OFFICE_LIMIT_EXCEEDED")
+
+class CsvPdfDocumentTests(unittest.TestCase):
+    def _pdf(self, text: str, *, compress: bool) -> bytes:
+        content = f"BT /F1 12 Tf 72 700 Td ({text}) Tj ET".encode("utf-8")
+        if compress:
+            stream = zlib.compress(content)
+            dictionary = f"<< /Length {len(stream)} /Filter /FlateDecode >>".encode()
+        else:
+            stream = content
+            dictionary = f"<< /Length {len(stream)} >>".encode()
+        return (b"%PDF-1.4\n1 0 obj\n" + dictionary + b"\nstream\n"
+                + stream + b"\nendstream\nendobj\n%%EOF")
+
+    def test_csv_read_round_trip_encoding_and_limits(self):
+        data = "部门,预算\n研发,12.50\n甲 & 乙,-45\n".encode("utf-8")
+        parsed = read_document(data, "预算.CSV")
+        self.assertEqual(parsed["rows"], [["部门", "预算"], ["研发", "12.50"], ["甲 & 乙", "-45"]])
+        self.assertFalse(parsed["truncated"])
+        self.assertEqual(parsed["title"], "预算")
+        self.assertEqual(CsvDocument.read("姓名,值\n张三,1\n".encode("gbk"), "a.csv")["rows"],
+                         [["姓名", "值"], ["张三", "1"]])
+        # 受限另存
+        out = write_document("csv", {"title": "t", "text": "", "rows": [["a", "b"], ["1", "2"]]})
+        self.assertTrue(out.startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(CsvDocument.read(out, "t.csv")["rows"], [["a", "b"], ["1", "2"]])
+        # 行/列截断
+        many = "a\n" * (MAX_ROWS + 5)
+        self.assertTrue(CsvDocument.read(many.encode(), "many.csv")["truncated"])
+        wide = ",".join("c" * MAX_CELL for _ in range(MAX_COLS + 2)).encode()
+        self.assertTrue(CsvDocument.read(wide, "wide.csv")["truncated"])
+        with self.assertRaises(AppError) as exc:
+            read_document(b"x" * (CSV_MAX_BYTES + 1), "big.csv")
+        self.assertEqual(exc.exception.status, 413)
+
+    def test_csv_write_rejects_invalid_rows(self):
+        for rows in ([], [[]], [[1]], [["\ud800"]], [["x" * (MAX_CELL + 1)]]):
+            with self.subTest(rows=rows), self.assertRaises(AppError):
+                CsvDocument.save(rows, "t")
+
+    def test_pdf_extracts_text_and_degrades_explicitly(self):
+        self.assertEqual(read_document(self._pdf("Hello PDF", compress=False), "a.pdf")["text"], "Hello PDF")
+        self.assertIn("压缩文本", read_document(self._pdf("压缩文本", compress=True), "b.pdf")["text"])
+        for bad in (b"%PDF-1.4 nothing", b"%PDF-1.4\n1 0 obj\n<< /Encrypt 1 >>\nstream\nBT (x) Tj ET\nendstream"):
+            with self.subTest(bad=bad[:12]), self.assertRaises(AppError) as exc:
+                read_document(bad, "c.pdf")
+            self.assertEqual(exc.exception.code, PDF_PARSE_UNAVAILABLE)
+        with self.assertRaises(AppError) as exc:
+            read_document(b"not a pdf", "d.pdf")
+        self.assertEqual(exc.exception.code, "INVALID_OFFICE_DOCUMENT")
+
+    def test_read_document_dispatch_keeps_ooxml_contract(self):
+        doc = write_office("docx", "报告", "第一段", ROWS)
+        self.assertEqual(read_document(doc, "x.docx")["text"], "第一段")
+        as_generic = read_document(write_office("xlsx", "报告", "第一段", ROWS), "x.xlsx")
+        self.assertEqual(as_generic["rows"], ROWS)
+        for filename in ("a.exe", "noext", "a.docm"):
+            with self.subTest(filename=filename), self.assertRaises(AppError) as exc:
+                read_document(b"x", filename)
+            self.assertEqual(exc.exception.code, "DOC_UNSUPPORTED_FORMAT")

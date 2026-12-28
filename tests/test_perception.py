@@ -8,6 +8,8 @@ from contextlib import redirect_stderr
 
 from handrail.cli import main
 from handrail.domain import AppError, Observation
+
+from handrail.overlay import OverlayAnnotationService, PointAndSpeakResolver
 from handrail.perception import (
     AppMaskRule,
     FusedObserver,
@@ -122,6 +124,72 @@ class PerceptionTests(unittest.TestCase):
             code = main(["observe"])
         self.assertEqual(code, 2)
         self.assertIn("默认关闭", stderr.getvalue())
+
+
+class OverlayGuidanceTests(unittest.TestCase):
+    """只读编号/网格标注与 point-and-speak 候选（ADR 0032）。"""
+
+    ELEMENTS = (
+        {"id": "save", "name": "保存", "bbox": [0.0, 0.0, 0.2, 0.1], "confidence": 0.95},
+        {"id": "cancel", "name": "取消", "bbox": [0.1, 0.05, 0.2, 0.1], "confidence": 0.3},
+        {"id": "pwd", "name": "密码", "is_password": True, "bbox": [0.5, 0.5, 0.1, 0.1]},
+    )
+
+    def test_annotations_numbered_and_grid_are_read_only(self) -> None:
+        service = OverlayAnnotationService(confidence_threshold=0.6)
+        numbered = service.annotate(self.ELEMENTS, mode="numbered", app="notepad.exe")
+        self.assertTrue(numbered["read_only"])
+        self.assertFalse(numbered["injected"])
+        self.assertEqual(numbered["count"], 2)  # 密码元素剔除
+        self.assertEqual([item["index_or_grid"] for item in numbered["annotations"]], ["1", "2"])
+        first = numbered["annotations"][0]
+        self.assertEqual(first["element_id"], "save")
+        self.assertEqual(first["bbox"], [0.0, 0.0, 0.2, 0.1])
+        self.assertEqual(first["source"], "perception")
+        self.assertFalse(first["uncertain"])
+        # 只读服务没有任何执行/注入能力。
+        self.assertFalse(hasattr(service, "execute"))
+
+        grid = service.annotate(self.ELEMENTS, mode="grid")
+        for item in grid["annotations"]:
+            self.assertRegex(item["index_or_grid"], r"^r[1-3]c[1-3]$")
+
+    def test_low_confidence_marked_uncertain(self) -> None:
+        service = OverlayAnnotationService(confidence_threshold=0.6)
+        result = service.annotate(self.ELEMENTS, mode="numbered")
+        by_id = {item["element_id"]: item for item in result["annotations"]}
+        self.assertTrue(by_id["cancel"]["uncertain"])
+        self.assertEqual(result["uncertain_count"], 1)
+
+    def test_point_and_speak_merges_region_and_utterance(self) -> None:
+        resolver = PointAndSpeakResolver(confidence_threshold=0.5)
+        result = resolver.resolve(
+            self.ELEMENTS,
+            region={"x": 0.0, "y": 0.0, "width": 0.25, "height": 0.2},
+            utterance="点击保存",
+            app="notepad.exe",
+        )
+        self.assertTrue(result["read_only"])
+        self.assertFalse(result["auto_executed"])
+        self.assertTrue(result["requires_confirmation"])
+        top = result["candidates"][0]
+        self.assertEqual(top["element_id"], "save")
+        # region + utterance 双信号合并为单一候选并提权。
+        self.assertIn("region", top["signals"])
+        self.assertIn("utterance", top["signals"])
+        ids = [item["element_id"] for item in result["candidates"]]
+        self.assertEqual(ids.count("save"), 1)
+        self.assertNotIn("pwd", ids)
+
+    def test_point_and_speak_unresolved_does_not_guess(self) -> None:
+        resolver = PointAndSpeakResolver(confidence_threshold=0.5)
+        with self.assertRaises(AppError) as ctx:
+            resolver.resolve(
+                self.ELEMENTS,
+                region={"x": 0.9, "y": 0.9, "width": 0.01, "height": 0.01},
+                utterance="zzz毫无相关",
+            )
+        self.assertEqual(ctx.exception.code, "TARGET_UNRESOLVED")
 
 
 if __name__ == "__main__":

@@ -34,6 +34,7 @@ import logging
 import sys
 import threading
 import webbrowser
+from abc import ABC, abstractmethod
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -273,7 +274,35 @@ if IS_WINDOWS:  # pragma: no cover - Windows-only ctypes bindings
         return int(kernel32.GetCurrentThreadId())
 
 
-class GlobalHotkey:
+class HotkeyBackend(ABC):
+    """Port for a global-hotkey backend (ADR 0027, spec 5.2).
+
+    Concrete implementations register a global shortcut and report registration
+    status honestly. The two controls built on this port stay deny-only for the
+    emergency stop: a press can stop tasks but can never start, resume, approve
+    or type anything.
+    """
+
+    @abstractmethod
+    def start(self, wait_timeout: float = 2.0) -> bool:
+        """Register the shortcut; return True only when it is active."""
+
+        raise NotImplementedError
+
+    @abstractmethod
+    def stop(self, timeout: float = 2.0) -> None:
+        """Release the registration (idempotent, safe before ``start``)."""
+
+        raise NotImplementedError
+
+    @abstractmethod
+    def status(self) -> dict[str, Any]:
+        """Report support/enabled/registration error honestly (never raises)."""
+
+        raise NotImplementedError
+
+
+class GlobalHotkey(HotkeyBackend):
     """Register one global hotkey on Windows and call ``on_trigger`` when pressed.
 
     Shared listener for the emergency-stop and summon controls. The callback
@@ -503,3 +532,82 @@ def probe_hotkey(hotkey: str | Hotkey = DEFAULT_HOTKEY) -> dict[str, Any]:
     user32.UnregisterHotKey(None, _PROBE_HOTKEY_ID)
     result["available"] = True
     return result
+
+class _StubHotkeyBackend(HotkeyBackend):
+    """Honest stub for a platform whose global-hotkey backend is not shipping yet.
+
+    It never claims a registration it does not have: on the target platform it
+    reports ``HOTKEY_BACKEND_UNAVAILABLE`` (backend not implemented/validated);
+    on any other platform it reports ``UNSUPPORTED_PLATFORM``. ``start`` always
+    returns ``False`` so callers fall back to the console.
+    """
+
+    platform_label = "该平台"
+
+    def __init__(
+        self,
+        hotkey: str | Hotkey = DEFAULT_HOTKEY,
+        on_trigger: Callable[[], Any] | None = None,
+        *,
+        label: str = "全局热键",
+    ) -> None:
+        self.hotkey = parse_hotkey(hotkey) if isinstance(hotkey, str) else hotkey
+        self._on_trigger = on_trigger
+        self._label = label
+        self._enabled = False
+        self._trigger_count = 0
+        self._last_triggered_at: str | None = None
+        self._error_code: str | None = None
+        self._error_message: str | None = None
+
+    def _on_target_platform(self) -> bool:
+        raise NotImplementedError
+
+    def start(self, wait_timeout: float = 2.0) -> bool:
+        self._enabled = False
+        if not self._on_target_platform():
+            self._error_code = "UNSUPPORTED_PLATFORM"
+            self._error_message = f"{self._label}当前仅支持 {self.platform_label}。"
+            return False
+        self._error_code = "HOTKEY_BACKEND_UNAVAILABLE"
+        self._error_message = (
+            f"{self._label}的 {self.platform_label}全局热键后端尚未实测/实现，无法注册；仍可从控制台停止任务。"
+        )
+        return False
+
+
+    def stop(self, timeout: float = 2.0) -> None:
+        self._enabled = False
+
+    def status(self) -> dict[str, Any]:
+        supported = self._on_target_platform()
+        return {
+            "supported": supported,
+            "enabled": self._enabled,
+            "hotkey": self.hotkey.spec,
+            "hotkey_label": self.hotkey.display,
+            "trigger_count": self._trigger_count,
+            "last_triggered_at": self._last_triggered_at,
+            "error_code": self._error_code,
+            "error_message": self._error_message,
+            "reason": self._error_message,
+        }
+
+
+class MacHotkey(_StubHotkeyBackend):
+    """macOS global-hotkey backend stub (Carbon/EventTap, honest unavailable)."""
+
+    platform_label = "macOS"
+
+    def _on_target_platform(self) -> bool:
+        return sys.platform == "darwin"
+
+
+class LinuxHotkey(_StubHotkeyBackend):
+    """Linux global-hotkey backend stub (X11 XGrabKey, honest unavailable)."""
+
+    platform_label = "Linux"
+
+    def _on_target_platform(self) -> bool:
+        return sys.platform.startswith("linux")
+

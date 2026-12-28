@@ -1,18 +1,26 @@
 """Credential storage ports and adapters.
 
 API keys are never written to SQLite, JSON settings, exports, logs, or browser
-storage. v0.1 shipped only ``SessionVault`` (process memory). The optional
-``WindowsCredentialVault`` adapter stores explicitly remembered keys in the
-current Windows user's Credential Manager (generic credential, local machine
-persistence). Other operating systems keep the session-memory fallback until
-their backends have been implemented and verified.
+storage. v0.1 shipped only ``SessionVault`` (process memory). Optional
+persistent adapters store explicitly remembered keys in the platform keyring:
+
+- ``WindowsCredentialVault`` — the current Windows user's Credential Manager
+  (generic credential, local machine persistence) via ``ctypes``/advapi32.
+- ``MacKeychainVault`` — the macOS login Keychain via the ``security`` CLI.
+- ``LinuxSecretServiceVault`` — the Secret Service (D-Bus) via ``secret-tool``.
+
+When no verified backend is available the port falls back to ``SessionVault``
+and never silently writes a plaintext file. ``ADR 0028`` records the decision.
 """
 
 from __future__ import annotations
 
 import ctypes
 import os
+import platform
 import re
+import shutil
+import subprocess
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -304,12 +312,293 @@ class WindowsCredentialVault(CredentialVault):
         return "WindowsCredentialVault()"
 
 
-def default_credential_vault() -> CredentialVault:
-    """Select the verified persistent backend when available, else memory."""
+def keychain_available() -> bool:
+    """True only when running on macOS with the ``security`` CLI on PATH."""
 
-    if os.name == "nt":
+    if platform.system() != "Darwin":
+        return False
+    return shutil.which("security") is not None
+
+
+def secret_service_available() -> bool:
+    """True only when a Linux Secret Service backend can be reached.
+
+    Requires the ``secret-tool`` CLI plus a resolvable D-Bus session bus. Any
+    missing piece means the backend is not available and the caller falls back
+    to session memory (``persistent=False``).
+    """
+
+    if platform.system() != "Linux":
+        return False
+    if shutil.which("secret-tool") is None:
+        return False
+    if not (os.environ.get("DBUS_SESSION_BUS_ADDRESS") or os.environ.get("XDG_RUNTIME_DIR")):
+        return False
+    return True
+
+
+def _validate_provider_target(provider_id: str) -> str:
+    """Validate a provider id and return its namespaced credential target."""
+
+    if not isinstance(provider_id, str) or not _PROVIDER_ID_RE.fullmatch(provider_id):
+        raise CredentialVaultError(
+            "Provider 标识不适用于系统凭据库。",
+            code="INVALID_CREDENTIAL_TARGET",
+            status=400,
+        )
+    return f"{_TARGET_PREFIX}{provider_id}"
+
+
+def _validate_secret(secret: str) -> None:
+    """Reject empty, NUL-bearing, unencodable or oversize secrets."""
+
+    if not isinstance(secret, str) or not secret:
+        raise CredentialVaultError(
+            "凭据不能为空。", code="INVALID_CREDENTIAL", status=400
+        )
+    if "\x00" in secret:
+        raise CredentialVaultError(
+            "凭据不能包含空字符。", code="INVALID_CREDENTIAL", status=400
+        )
+    try:
+        encoded = secret.encode("utf-16-le")
+    except UnicodeEncodeError as exc:
+        raise CredentialVaultError(
+            "凭据包含无法编码的字符。", code="INVALID_CREDENTIAL", status=400
+        ) from exc
+    if len(encoded) > _CRED_BLOB_MAX_BYTES:
+        raise CredentialVaultError(
+            "密钥超过系统凭据库 2560 字节上限（最多约 1280 个 ASCII 字符）；"
+            "请使用更短的密钥，或仅保存在本次会话。",
+            code="CREDENTIAL_TOO_LONG",
+            status=400,
+        )
+
+
+class _CommandResult:
+    """Normalized result of one CLI invocation."""
+
+    __slots__ = ("returncode", "stdout", "stderr")
+
+    def __init__(self, returncode: int, stdout: str, stderr: str) -> None:
+        self.returncode = int(returncode)
+        self.stdout = stdout or ""
+        self.stderr = stderr or ""
+
+
+class _SubprocessRunner:
+    """Thin subprocess wrapper; injectable so tests never touch a real keyring."""
+
+    def __init__(self, timeout: float = 20.0) -> None:
+        self._timeout = float(timeout)
+
+    def run(self, args: list[str], *, input_text: str | None = None) -> _CommandResult:
+        try:
+            proc = subprocess.run(
+                args,
+                input=input_text,
+                capture_output=True,
+                text=True,
+                timeout=self._timeout,
+                check=False,
+            )
+        except FileNotFoundError as exc:
+            raise CredentialVaultError("未找到系统凭据命令行工具。") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise CredentialVaultError("系统凭据命令行工具响应超时。") from exc
+        except OSError as exc:
+            raise CredentialVaultError("无法调用系统凭据命令行工具。") from exc
+        return _CommandResult(proc.returncode, proc.stdout, proc.stderr)
+
+
+class MacKeychainVault(CredentialVault):
+    """macOS login Keychain adapter backed by the ``security`` CLI.
+
+    Keys are stored as generic passwords under
+    ``OpenHandrail/provider/v1/<provider_id>`` with the account
+    ``OpenHandrail``. ``remember_key`` must be explicitly requested by the user.
+    """
+
+    persistent = True
+    label = "macOS 钥匙串"
+
+    _NOT_FOUND_CODES = frozenset({44})  # errSecItemNotFound
+
+    def __init__(self, runner: Any | None = None) -> None:
+        if runner is not None:
+            self._runner = runner
+        else:
+            if platform.system() != "Darwin":
+                raise CredentialVaultError("macOS 钥匙串仅在 macOS 上可用。")
+            if not keychain_available():
+                raise CredentialVaultError(
+                    "未检测到可用的 macOS 钥匙串（security 命令不可用）。"
+                )
+            self._runner = _SubprocessRunner()
+
+    def backend_name(self) -> str:
+        return "macos-keychain"
+
+    def _target(self, provider_id: str) -> str:
+        return _validate_provider_target(provider_id)
+
+    def get(self, provider_id: str) -> str | None:
+        target = self._target(provider_id)
+        try:
+            result = self._runner.run(
+                ["security", "find-generic-password", "-a", _USERNAME, "-s", target, "-w"]
+            )
+        except AppError:
+            raise
+        except Exception as exc:
+            raise CredentialVaultError("无法读取 macOS 钥匙串。") from exc
+        if result.returncode != 0:
+            if result.returncode in self._NOT_FOUND_CODES:
+                return None
+            raise CredentialVaultError("无法读取 macOS 钥匙串。")
+        value = result.stdout[:-1] if result.stdout.endswith("\n") else result.stdout
+        if not value:
+            raise CredentialVaultError(
+                "macOS 钥匙串返回了无效的密钥格式。", code="CREDENTIAL_VAULT_CORRUPT"
+            )
+        return value
+
+    def set(self, provider_id: str, secret: str) -> None:
+        target = self._target(provider_id)
+        _validate_secret(secret)
+        try:
+            result = self._runner.run(
+                ["security", "add-generic-password", "-a", _USERNAME, "-s", target, "-w", secret, "-U"]
+            )
+        except AppError:
+            raise
+        except Exception as exc:
+            raise CredentialVaultError("无法写入 macOS 钥匙串。") from exc
+        if result.returncode != 0:
+            raise CredentialVaultError("无法写入 macOS 钥匙串。")
+
+    def delete(self, provider_id: str) -> None:
+        target = self._target(provider_id)
+        try:
+            result = self._runner.run(
+                ["security", "delete-generic-password", "-a", _USERNAME, "-s", target]
+            )
+        except AppError:
+            raise
+        except Exception as exc:
+            raise CredentialVaultError("无法删除 macOS 钥匙串中的密钥。") from exc
+        if result.returncode != 0 and result.returncode not in self._NOT_FOUND_CODES:
+            raise CredentialVaultError("无法删除 macOS 钥匙串中的密钥。")
+
+    def __repr__(self) -> str:
+        return "MacKeychainVault()"
+
+
+class LinuxSecretServiceVault(CredentialVault):
+    """Linux Secret Service (D-Bus) adapter backed by the ``secret-tool`` CLI.
+
+    Keys are stored under the attribute ``target=OpenHandrail/provider/v1/<provider_id>``.
+    ``remember_key`` must be explicitly requested by the user. When no
+    ``secret-tool`` or D-Bus session is reachable the constructor raises
+    ``CREDENTIAL_VAULT_UNAVAILABLE`` so callers never silently fall back to disk.
+    """
+
+    persistent = True
+    label = "Linux Secret Service（D-Bus）"
+
+    def __init__(self, runner: Any | None = None) -> None:
+        if runner is not None:
+            self._runner = runner
+        else:
+            if platform.system() != "Linux":
+                raise CredentialVaultError("Linux Secret Service 仅在 Linux 上可用。")
+            if not secret_service_available():
+                raise CredentialVaultError(
+                    "未检测到可用的 Linux Secret Service（secret-tool 或 D-Bus 会话不可用）。"
+                )
+            self._runner = _SubprocessRunner()
+
+    def backend_name(self) -> str:
+        return "linux-secret-service"
+
+    def _target(self, provider_id: str) -> str:
+        return _validate_provider_target(provider_id)
+
+    def get(self, provider_id: str) -> str | None:
+        target = self._target(provider_id)
+        try:
+            result = self._runner.run(["secret-tool", "lookup", "target", target])
+        except AppError:
+            raise
+        except Exception as exc:
+            raise CredentialVaultError("无法读取 Linux Secret Service。") from exc
+        if result.returncode != 0:
+            if result.returncode == 1 and not result.stdout.strip():
+                return None
+            raise CredentialVaultError("无法读取 Linux Secret Service。")
+        value = result.stdout[:-1] if result.stdout.endswith("\n") else result.stdout
+        if not value:
+            raise CredentialVaultError(
+                "Linux Secret Service 返回了无效的密钥格式。",
+                code="CREDENTIAL_VAULT_CORRUPT",
+            )
+        return value
+
+    def set(self, provider_id: str, secret: str) -> None:
+        target = self._target(provider_id)
+        _validate_secret(secret)
+        try:
+            result = self._runner.run(
+                ["secret-tool", "store", "--label", _COMMENT, "target", target],
+                input_text=secret,
+            )
+        except AppError:
+            raise
+        except Exception as exc:
+            raise CredentialVaultError("无法写入 Linux Secret Service。") from exc
+        if result.returncode != 0:
+            raise CredentialVaultError("无法写入 Linux Secret Service。")
+
+    def delete(self, provider_id: str) -> None:
+        target = self._target(provider_id)
+        try:
+            result = self._runner.run(["secret-tool", "clear", "target", target])
+        except AppError:
+            raise
+        except Exception as exc:
+            raise CredentialVaultError("无法删除 Linux Secret Service 中的密钥。") from exc
+        if result.returncode != 0:
+            raise CredentialVaultError("无法删除 Linux Secret Service 中的密钥。")
+
+    def __repr__(self) -> str:
+        return "LinuxSecretServiceVault()"
+
+
+def default_credential_vault() -> CredentialVault:
+    """Select the verified persistent backend when available, else memory.
+
+    Never raises: a missing/unavailable platform keyring degrades to
+    ``SessionVault`` (``persistent=False``) so ``handrail serve`` still starts.
+    """
+
+    system = platform.system()
+    if system == "Windows":
         try:
             return WindowsCredentialVault()
         except CredentialVaultError:
+            return SessionVault()
+    if system == "Darwin":
+        try:
+            if keychain_available():
+                return MacKeychainVault()
+        except CredentialVaultError:
             pass
+        return SessionVault()
+    if system == "Linux":
+        try:
+            if secret_service_available():
+                return LinuxSecretServiceVault()
+        except CredentialVaultError:
+            pass
+        return SessionVault()
     return SessionVault()

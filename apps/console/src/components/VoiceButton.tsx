@@ -26,6 +26,7 @@ export function VoiceButton({ voice, busy, onActive, onText, onInterrupt }: {
   const [hint, setHint] = useState("");
   const hintId = useId();
   const ready = voice?.state === "ready";
+  const streaming = ready && voice?.streaming === true;
   const recording = phase === "recording";
   const talkEnabled = window.handrailWindow?.talkEnabled;
 
@@ -76,17 +77,26 @@ export function VoiceButton({ voice, busy, onActive, onText, onInterrupt }: {
     const audio = session.stop();
     if (!audio.size) return finish("录音太短，请按住说话。");
     setPhase("transcribing");
-    setHint("正在本机识别，按 Esc 取消。");
+    setHint(streaming ? "正在本机识别，边说边显示；按 Esc 取消。" : "正在本机识别，按 Esc 取消。");
     session.timer = window.setTimeout(() => finish("本地识别超时，请重试。"), 25000);
     try {
-      const { text } = await api.transcribe(audio, session.controller.signal);
+      let text: string;
+      if (streaming) {
+        const last = await api.streamTranscribe(audio, session.controller.signal, frame => {
+          if (session !== current.current || frame.final) return;
+          setHint(`识别中：${frame.text || "…"}`);
+        });
+        text = last.text;
+      } else {
+        text = (await api.transcribe(audio, session.controller.signal)).text;
+      }
       if (session !== current.current) return;
       if (!text.trim()) return finish("未识别到语音，请重试。");
       if (session.interrupted && /^(?:停|停止|停一下|stop)[。.!！,，?？]*$/i.test(text.replace(/\s/g, ""))) {
         return finish("已请求停止，草稿未变。");
       }
       if (!onText(text, session.interrupted)) return finish("追加后将超过 2000 字符，已保留原草稿。请缩短后重试。");
-      finish("已追加到草稿，请核对后提交。");
+      finish("已追加到草稿，提交前请核对。");
     } catch (error) {
       if (session === current.current) finish(error instanceof ApiError ? error.message : "识别失败，请重试。");
     }

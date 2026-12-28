@@ -37,6 +37,7 @@ export interface VoiceInfo {
   tiers: Array<{ id: string; label: string; approx_size: string; languages: string; latency: string; licence_note: string }>;
   network: string;
   audio_persisted: boolean;
+  streaming?: boolean;
   hint: string;
 }
 
@@ -234,4 +235,47 @@ export interface ErrorEnvelope {
     details?: Record<string, unknown>;
   };
   request_id?: string;
+}
+export interface OverlayAnnotation {
+  element_id: string;
+  index_or_grid: string;
+  bbox: number[];
+  source: string;
+  confidence: number;
+  uncertain: boolean;
+}
+
+export interface OverlayAnnotationsResponse {
+  schema: string;
+  read_only: boolean;
+  injected: boolean;
+  captured?: boolean;
+  app: string;
+  mode: "numbered" | "grid";
+  annotations: OverlayAnnotation[];
+  count: number;
+  uncertain_count: number;
+  confidence_threshold: number;
+  note: string;
+}
+
+export interface PointAndSpeakCandidate {
+  element_id: string;
+  label: string;
+  confidence: number;
+  bbox: number[];
+  signals: string[];
+}
+
+export interface PointAndSpeakResponse {
+  schema: string;
+  read_only: boolean;
+  injected: boolean;
+  auto_executed: boolean;
+  requires_confirmation: boolean;
+  app: string;
+  region: unknown;
+  utterance: string;
+  candidates: PointAndSpeakCandidate[];
+  note: string;
 }

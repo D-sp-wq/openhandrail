@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import io
 import posixpath
 import re
@@ -471,3 +472,234 @@ def write_office(kind: str, title: str, text: str, rows: list[list[str]]) -> byt
         for name, xml in parts.items():
             package.writestr(name, xml.encode("utf-8"))
     return buffer.getvalue()
+
+# ---------------------------------------------------------------------------
+# CSV / PDF 只读抽取与受限另存
+#
+# 仅使用标准库：CSV 用 csv 模块、PDF 用极简文本抽取（zlib 解压 FlateDecode
+# 后读取 BT/ET 文本块）。既有 read_office/write_office 纯函数契约保持不变，
+# 此处新增格式通过独立白名单 _DOCUMENT_FORMATS 与 read_document/write_document
+# 分发，不改变 _MAIN（仍仅承载 OOXML 主部件映射）。
+# ---------------------------------------------------------------------------
+
+CSV_MAX_BYTES = 8 * 1024 * 1024
+PDF_MAX_BYTES = 64 * 1024 * 1024
+PDF_PARSE_UNAVAILABLE = "PDF_PARSE_UNAVAILABLE"
+_CSV_ENCODINGS = ("utf-8-sig", "utf-8", "gb18030", "latin-1")
+
+
+def _unsupported(message: str = "仅支持 DOCX、XLSX、CSV、TSV 或 PDF 文档。") -> AppError:
+    return AppError("DOC_UNSUPPORTED_FORMAT", message, status=422)
+
+
+def _pdf_unavailable(
+    message: str = "无法从该 PDF 提取文本，请改用可复制文本的 PDF 或 Office 文档。",
+) -> AppError:
+    return AppError(PDF_PARSE_UNAVAILABLE, message, status=422)
+
+
+def _suffix(filename: str) -> str:
+    if not isinstance(filename, str) or not filename:
+        raise _unsupported()
+    name = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    _, dot, ext = name.rpartition(".")
+    if not dot or not ext:
+        raise _unsupported()
+    return ext.lower()
+
+
+def _document_title(filename: str) -> str:
+    name = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    stem, dot, _ = name.rpartition(".")
+    return (stem if dot else name)[:MAX_TITLE]
+
+
+class CsvDocument:
+    """CSV/TSV 只读解析与受限另存：不做公式求值，仅处理纯文本单元格。"""
+
+    SUFFIXES = ("csv", "tsv")
+
+    @staticmethod
+    def _decode(data: bytes) -> str:
+        for encoding in _CSV_ENCODINGS:
+            try:
+                return data.decode(encoding)
+            except UnicodeDecodeError:
+                continue
+        raise _invalid("无法识别 CSV 文本编码。")
+
+    @classmethod
+    def read(cls, data: bytes, filename: str = "") -> dict:
+        if not isinstance(data, bytes) or not data:
+            raise _invalid("CSV 内容为空。")
+        if len(data) > CSV_MAX_BYTES:
+            raise _large()
+        text = cls._decode(data)
+        delimiter = "\t" if _suffix(filename) == "tsv" else ","
+        rows: list[list[str]] = []
+        truncated = False
+        remaining = MAX_TABLE_TEXT
+        try:
+            reader = csv.reader(io.StringIO(text), delimiter=delimiter)
+            for index, fields in enumerate(reader):
+                if index >= MAX_ROWS:
+                    truncated = True
+                    break
+                if len(fields) > MAX_COLS:
+                    truncated = True
+                row: list[str] = []
+                for value in fields[:MAX_COLS]:
+                    if len(value) > MAX_CELL:
+                        truncated = True
+                        value = value[:MAX_CELL]
+                    if len(value) > remaining:
+                        truncated = True
+                        value = value[:remaining]
+                    remaining -= len(value)
+                    row.append(value)
+                rows.append(row or [""])
+                if remaining <= 0:
+                    truncated = True
+                    break
+        except csv.Error as exc:
+            raise _invalid("CSV 结构无效。") from exc
+        return {"title": _document_title(filename), "text": "", "rows": rows, "truncated": truncated}
+
+    @staticmethod
+    def save(rows: list[list[str]], title: str = "") -> bytes:
+        if not isinstance(rows, list) or not rows:
+            raise _invalid("CSV 另存需要至少一行内容。")
+        if not isinstance(title, str):
+            raise _invalid("标题必须是文本。")
+        if len(rows) > MAX_ROWS:
+            raise _large()
+        remaining = MAX_TABLE_TEXT
+        normalized: list[list[str]] = []
+        for row in rows:
+            if not isinstance(row, list) or not row:
+                raise _invalid("CSV 每行至少需要一个文本单元格。")
+            if len(row) > MAX_COLS:
+                raise _large()
+            cells: list[str] = []
+            for value in row:
+                if not isinstance(value, str) or _INVALID.search(value):
+                    raise _invalid("单元格必须是有效文本。")
+                remaining -= len(value)
+                if remaining < 0 or len(value) > MAX_CELL:
+                    raise _large()
+                cells.append(value)
+            normalized.append(cells)
+        buffer = io.StringIO()
+        csv.writer(buffer, lineterminator="\n").writerows(normalized)
+        return buffer.getvalue().encode("utf-8-sig")
+
+
+class PdfDocument:
+    """PDF 只读文本抽取（标准库极简实现），无法抽取时明确降级 PDF_PARSE_UNAVAILABLE。"""
+
+    SUFFIXES = ("pdf",)
+    _ESCAPES = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"b": b"\b", b"f": b"\f",
+                b"(": b"(", b")": b")", b"\\": b"\\"}
+
+    @classmethod
+    def read(cls, data: bytes, filename: str = "") -> dict:
+        if not isinstance(data, bytes) or len(data) < 8 or not data.startswith(b"%PDF-"):
+            raise _invalid("不是有效的 PDF 文件。")
+        if len(data) > PDF_MAX_BYTES:
+            raise _large()
+        if b"/Encrypt" in data:
+            raise _pdf_unavailable(
+                "加密或受保护的 PDF 暂不支持提取文本，请另存为未加密格式。"
+            )
+        text = cls._extract_text(data)
+        if not text.strip():
+            raise _pdf_unavailable(
+                "无法从该 PDF 提取文本（可能为扫描件或压缩方式不受支持），"
+                "请改用可复制文本的 PDF 或 Office 文档。"
+            )
+        return {"title": _document_title(filename), "text": text[:MAX_TEXT], "rows": [],
+                "truncated": len(text) > MAX_TEXT}
+
+    @classmethod
+    def _unescape(cls, raw: bytes) -> str:
+        out = bytearray()
+        index = 0
+        while index < len(raw):
+            char = raw[index:index + 1]
+            if char == b"\\" and index + 1 < len(raw):
+                nxt = raw[index + 1:index + 2]
+                if nxt in cls._ESCAPES:
+                    out += cls._ESCAPES[nxt]
+                    index += 2
+                    continue
+                octal = re.match(rb"[0-7]{1,3}", raw[index + 1:index + 4])
+                if octal:
+                    out.append(int(octal.group(0), 8) & 0xFF)
+                    index += 1 + len(octal.group(0))
+                    continue
+                out += nxt
+                index += 2
+                continue
+            out += char
+            index += 1
+        try:
+            return out.decode("utf-8")
+        except UnicodeDecodeError:
+            return out.decode("latin-1")
+
+    @classmethod
+    def _strings(cls, content: bytes) -> str:
+        parts = [cls._unescape(match.group(0)[1:-1])
+                 for match in re.finditer(rb"\((?:\\.|[^\\()])*\)", content, re.S)]
+        return "".join(parts)
+
+    @classmethod
+    def _extract_text(cls, data: bytes) -> str:
+        collected: list[str] = []
+        for match in re.finditer(rb"stream\r?\n(.*?)endstream", data, re.S):
+            raw = match.group(1)
+            content = raw
+            try:
+                content = zlib.decompress(raw)
+            except zlib.error:
+                try:
+                    content = zlib.decompress(raw.rstrip(b"\r\n"))
+                except zlib.error:
+                    content = raw
+            if b"BT" not in content:
+                continue
+            for block in re.findall(rb"BT(.*?)ET", content, re.S):
+                collected.append(cls._strings(block))
+        return "".join(collected)
+
+
+_DOCUMENT_FORMATS = {
+    "docx": read_office,
+    "xlsx": read_office,
+    "csv": CsvDocument.read,
+    "tsv": CsvDocument.read,
+    "pdf": PdfDocument.read,
+}
+
+
+def read_document(data: bytes, filename: str) -> dict:
+    """按扩展名分派只读解析，返回有界 text/rows + truncated；不修改既有 read_office。"""
+    suffix = _suffix(filename)
+    reader = _DOCUMENT_FORMATS.get(suffix)
+    if reader is None:
+        raise _unsupported(f"暂不支持 .{suffix} 格式。")
+    return reader(data, filename)
+
+
+def write_document(kind: str, model: dict) -> bytes:
+    """按类型生成另存副本（PDF 只读，另存由调用方复制原件实现）。"""
+    if not isinstance(model, dict):
+        raise _invalid()
+    title = model.get("title", "")
+    text = model.get("text", "")
+    rows = model.get("rows", [])
+    if kind in ("docx", "xlsx"):
+        return write_office(kind, title, text, rows)
+    if kind in ("csv", "tsv"):
+        return CsvDocument.save(rows, title)
+    raise _unsupported(f"暂不支持写入 .{kind} 格式。")

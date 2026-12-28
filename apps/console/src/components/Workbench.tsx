@@ -4,6 +4,8 @@ import { request } from "../api";
 import { errorMessage } from "../format";
 import type { ProviderInfo } from "../types";
 import { Button } from "./Button";
+import { DocumentPanel } from "./DocumentPanel";
+import { LiveOffice } from "./LiveOffice";
 
 type Draft = { title: string; text: string; rows: string[][]; truncated?: boolean };
 type Proposal = { kind: "click"; id: string } | { kind: "fill"; id: string; text: string }
@@ -249,6 +251,11 @@ export function Workbench({active, providers, onSettings}: Props) {
         </details>}
       </div> : <p className="text-xs text-ink-500">桌面版另支持从独立浏览窗口读取网页正文和表格。</p>}
 
+      <LiveOffice draft={draft} run={run} onImport={data => {
+        replaceSource({ title: "", ...data });
+        setProgress([]); setError(""); setStatus("");
+      }} />
+      <DocumentPanel draft={{ title: draft.title, text: draft.text, rows: draft.rows }} />
       <Editor key={page?.revision} draft={draft} onEdit={v=>{setDraft(v);setProposal(undefined);setStatus("");}} />
       {draft.truncated && <p role="alert" className="text-sm text-signal-700">仅导入了部分内容，请核对行数、工作表和正文后使用。</p>}
       <div className="flex flex-wrap items-center gap-2">

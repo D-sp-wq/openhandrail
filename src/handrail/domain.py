@@ -22,6 +22,28 @@ MAX_TASK_STEPS = 32  # 长任务总预算：分段规划续跑，段间落检查
 MAX_RECOVERIES = 3
 MAX_GOAL_LENGTH = 2000
 MAX_TEXT_LENGTH = 2000
+MAX_CLIPBOARD_LENGTH = 100_000  # 剪贴板写入内容长度上限（ADR 0027）
+
+# 剪贴板写入敏感内容检测（ADR 0027）：命中即拒绝，避免把密钥/凭据写入系统剪贴板。
+_SENSITIVE_CONTENT_PATTERN = re.compile(
+    r"(密码|口令|密钥|私钥|凭据|身份证|银行卡|"
+    r"\bpassword\b|\bpasswd\b|\bapi[\s_-]?key\b|\bsecret\b|\btoken\b|"
+    r"\bcredential\b|\bprivate[\s_-]?key\b|\baccess[\s_-]?token\b|"
+    r"sk-[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{12,})",
+    re.IGNORECASE,
+)
+
+
+def looks_sensitive_content(text: Any) -> bool:
+    """True when ``text`` looks like it carries a secret/credential (ADR 0027).
+
+    This is a conservative gate for the clipboard write path; it errs on the
+    side of refusal and never echoes the matched text.
+    """
+
+    if not isinstance(text, str) or not text:
+        return False
+    return bool(_SENSITIVE_CONTENT_PATTERN.search(text))
 
 ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 MODEL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$")
@@ -141,11 +163,16 @@ class ActionType(StrEnum):
     SCROLL = "scroll"
     WAIT = "wait"
     CLICK_AT = "click_at"
+    # 剪贴板白名单动作（ADR 0027）：以动作建模受控读写，而非外部脚本。
+    CLIPBOARD_READ = "clipboard_read"
+    CLIPBOARD_WRITE = "clipboard_write"
 
 
 ALLOWED_KEYS = frozenset({"ENTER", "ESC", "TAB", "SPACE", "BACKSPACE", "ARROW_UP", "ARROW_DOWN", "ARROW_LEFT", "ARROW_RIGHT"})
 ALLOWED_SCROLL_DIRECTIONS = frozenset({"up", "down", "left", "right"})
-ACTION_FIELDS = frozenset({"type", "app", "element_id", "text", "key", "direction", "amount", "label", "x", "y"})
+ACTION_FIELDS = frozenset(
+    {"type", "app", "element_id", "text", "key", "direction", "amount", "label", "x", "y", "content"}
+)
 _NON_COORDINATE_FIELDS = {"app", "element_id", "text", "key", "direction", "amount"}
 
 
@@ -165,6 +192,9 @@ class Action:
     # only valid for click_at (ADR 0018) and always approval-gated.
     x: float | None = None
     y: float | None = None
+    # 剪贴板写入内容（ADR 0027）：仅存在于内存 Action，**不进入 to_dict**，
+    # 因此不参与 action_hash、不落盘、不进任务 JSON。
+    content: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_dict(cls, raw: Any) -> "Action":
@@ -188,6 +218,7 @@ class Action:
             label=raw.get("label"),
             x=raw.get("x"),
             y=raw.get("y"),
+            content=raw.get("content"),
         )
         action.validate()
         return action
@@ -197,6 +228,8 @@ class Action:
             raise AppError("INVALID_ACTION", f"不支持的动作类型：{self.type or '<empty>'}", status=422)
         if self.label is not None and (not isinstance(self.label, str) or len(self.label) > 120):
             raise AppError("INVALID_ACTION", "label 必须是不超过 120 字符的字符串。", status=422)
+        if self.content is not None and self.type != ActionType.CLIPBOARD_WRITE:
+            raise AppError("INVALID_ACTION", "该动作不允许字段：content", status=422)
 
         if self.type == ActionType.OPEN_APP:
             _require_id(self.app, "app")
@@ -235,6 +268,18 @@ class Action:
                     raise AppError("INVALID_ACTION", "click_at 的 x 与 y 必须在 0–1 之间（相对授权窗口客户区）。", status=422)
             if not isinstance(self.label, str) or not self.label.strip():
                 raise AppError("INVALID_ACTION", "click_at 需要非空 label 说明点击目标。", status=422)
+        elif self.type == ActionType.CLIPBOARD_READ:
+            _reject_present(self, {"app", "element_id", "text", "key", "direction", "amount", "x", "y", "content"})
+        elif self.type == ActionType.CLIPBOARD_WRITE:
+            _reject_present(self, {"app", "element_id", "text", "key", "direction", "amount", "x", "y"})
+            if not isinstance(self.content, str) or not 1 <= len(self.content) <= MAX_CLIPBOARD_LENGTH:
+                raise AppError(
+                    "INVALID_ACTION",
+                    f"content 长度必须在 1–{MAX_CLIPBOARD_LENGTH} 之间。",
+                    status=422,
+                )
+            if looks_sensitive_content(self.content):
+                raise AppError("INVALID_ACTION", "content 命中敏感内容检测，拒绝写入剪贴板。", status=422)
 
     def normalized(self) -> "Action":
         if self.type == ActionType.PRESS_KEY and isinstance(self.key, str):
@@ -271,6 +316,10 @@ class Action:
             return f"{names.get(self.direction or '', self.direction)}滚动 {self.amount} 格"
         if self.type == ActionType.WAIT:
             return f"等待 {self.amount} 秒"
+        if self.type == ActionType.CLIPBOARD_READ:
+            return "读取剪贴板（仅内存流转，不落盘）"
+        if self.type == ActionType.CLIPBOARD_WRITE:
+            return f"写入剪贴板（{len(self.content or '')} 字符，内容不记录）"
         return self.type
 
 
@@ -397,6 +446,9 @@ class DriverCapabilities:
     actions: tuple[str, ...]
     verification: str
     experimental: bool = False
+    # Source-driver annotation for doctor/system reporting (ADR 0026). Appended
+    # with a default so existing constructors stay backward compatible.
+    source_driver: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -409,6 +461,7 @@ class DriverCapabilities:
             "actions": list(self.actions),
             "verification": self.verification,
             "experimental": self.experimental,
+            "source_driver": self.source_driver,
         }
 
 

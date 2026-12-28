@@ -12,7 +12,8 @@ from unittest.mock import Mock, patch
 
 from apps.desktop.shell import backend
 from handrail.domain import AppError
-from tests.helpers import http_request
+from handrail.server import ServerThread
+from tests.helpers import http_request, new_plane
 
 
 class DesktopShellTests(unittest.TestCase):
@@ -125,3 +126,62 @@ class DesktopShellTests(unittest.TestCase):
             backend.push_to_talk(threading.Event())
             self.assertEqual([call.args[0] for call in pressed.call_args_list], [0x11, 0x12, ord("V"), 0x11])
             self.assertEqual([call.args[0] for call in emit.call_args_list], ["talk-start", "talk-end"])
+
+class DesktopShellBoundaryTests(unittest.TestCase):
+    """壳背后服务端的 Host/Origin/CSP 守卫：壳伪造来源一律被拒、不绕过服务端策略。"""
+
+    def setUp(self) -> None:
+        self.plane = new_plane()
+        self.server = ServerThread(self.plane).start()
+        self.port = self.server.port
+
+    def tearDown(self) -> None:
+        self.server.stop()
+
+    def test_security_headers_are_strict(self) -> None:
+        status, headers, _ = http_request(self.port, "GET", "/api/v1/health")
+        self.assertEqual(status, 200)
+        csp = headers["content-security-policy"]
+        for directive in (
+            "default-src 'self'", "script-src 'self'", "object-src 'none'",
+            "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
+        ):
+            self.assertIn(directive, csp)
+        self.assertEqual(headers["x-frame-options"], "DENY")
+        self.assertEqual(headers["x-content-type-options"], "nosniff")
+        self.assertNotIn("access-control-allow-origin", headers)
+
+    def test_forged_origin_is_rejected_on_every_state_changing_method(self) -> None:
+        forged = [
+            "http://evil.example",
+            f"https://127.0.0.1:{self.port}",
+            "http://127.0.0.1:1",
+            "null",
+        ]
+        body = {"goal": "用计算器计算 1+1", "mode": "act", "provider_id": "demo"}
+        for method in ("POST", "PUT", "DELETE"):
+            for origin in forged:
+                with self.subTest(method=method, origin=origin):
+                    status, _, payload = http_request(
+                        self.port, method, "/api/v1/tasks", body=body, headers={"Origin": origin})
+                    self.assertEqual(status, 403)
+                    self.assertEqual(payload["error"]["code"], "ORIGIN_FORBIDDEN")
+
+    def test_forged_host_header_is_rejected(self) -> None:
+        for host in ("evil.example", "127.0.0.1.evil.example", f"127.0.0.1:{self.port + 1}"):
+            with self.subTest(host=host):
+                status, _, payload = http_request(self.port, "GET", "/api/v1/health", headers={"Host": host})
+                self.assertEqual(status, 403)
+                self.assertEqual(payload["error"]["code"], "INVALID_HOST")
+
+    def test_same_origin_write_allowed_but_cross_site_fetch_rejected(self) -> None:
+        body = {"goal": "用计算器计算 1+1", "mode": "act", "provider_id": "demo"}
+        status, _, payload = http_request(
+            self.port, "POST", "/api/v1/tasks", body=body,
+            headers={"Origin": f"http://127.0.0.1:{self.port}", "Sec-Fetch-Site": "same-origin"})
+        self.assertEqual(status, 201, payload)
+        status, _, payload = http_request(
+            self.port, "POST", "/api/v1/tasks", body=body,
+            headers={"Origin": f"http://127.0.0.1:{self.port}", "Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"]["code"], "ORIGIN_FORBIDDEN")

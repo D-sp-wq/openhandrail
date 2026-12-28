@@ -174,8 +174,12 @@ def make_plan_json() -> str:
     )
 
 
-def new_plane(*, approval_ttl_seconds: float = 120.0) -> ControlPlane:
-    return ControlPlane(Repository(":memory:"), approval_ttl_seconds=approval_ttl_seconds)
+def new_plane(*, approval_ttl_seconds: float = 120.0, crosscheck=None) -> ControlPlane:
+    return ControlPlane(
+        Repository(":memory:"),
+        approval_ttl_seconds=approval_ttl_seconds,
+        crosscheck=crosscheck,
+    )
 
 
 def http_request(

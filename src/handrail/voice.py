@@ -23,19 +23,55 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 from .domain import AppError
 
 VOICE_SCHEMA = "openhandrail.voice/v1"
+VOICE_STREAM_SCHEMA = "openhandrail.voice.stream/v1"
+TTS_SCHEMA = "openhandrail.tts/v1"
 _MAX_AUDIO_BYTES = 25 * 1024 * 1024
 SAMPLE_RATE = 16_000
 MAX_PCM_BYTES = 30 * SAMPLE_RATE * 2
+# 打断来源固定为语音与热键两种；其它值一律按语音处理，避免任意字符串进入事件。
+_INTERRUPT_SOURCES = frozenset({"voice", "hotkey"})
+# 永不朗读的敏感类别（密钥/凭据/屏幕正文/剪贴板原文）。
+_SENSITIVE_CATEGORIES = frozenset(
+    {
+        "secret",
+        "secrets",
+        "credential",
+        "credentials",
+        "password",
+        "passwords",
+        "token",
+        "tokens",
+        "api_key",
+        "apikey",
+        "key",
+        "keys",
+        "screen",
+        "screen_text",
+        "screen_body",
+        "clipboard",
+        "clipboard_text",
+        "clipboard_raw",
+        "private",
+    }
+)
+# 即便类别无害，文本中出现密钥/密码/token 形态也一律不朗读。
+_SECRET_TEXT_RE = re.compile(
+    r"(sk-[A-Za-z0-9_\-]{6,}|bearer\s+[A-Za-z0-9._\-]{6,}|"
+    r"api[_-]?key\s*[:=]|password\s*[:=]|token\s*[:=]|密码\s*[:=]|口令\s*[:=])",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -277,6 +313,7 @@ class VoiceInputService:
             "tiers": [item.to_dict() for item in VOICE_TIERS],
             "network": "never",
             "audio_persisted": False,
+            "streaming": True,
             "hint": hint,
         }
 
@@ -312,6 +349,241 @@ class VoiceInputService:
             tier=self.tier,
             audio_bytes=len(audio),
         )
+
+    def stream(
+        self,
+        audio: bytes,
+        *,
+        language: str | None = None,
+        cancelled: Callable[[], bool] | None = None,
+        timeout: float = 20.0,
+    ) -> Iterator[Transcript]:
+        """Yield incremental ``Transcript`` frames; audio stays in memory only.
+
+        The busy lock is held for the lifetime of the returned iterator and is
+        released when it is exhausted, cancelled or errors.  Cancellation maps
+        to ``VOICE_CANCELLED`` and an exceeded deadline to ``VOICE_TIMEOUT``.
+        Only the final ``Transcript`` may enter a draft; intermediates are for
+        live rendering.
+        """
+        self.require_ready()
+        if not audio:
+            raise AppError("VOICE_EMPTY_AUDIO", "没有收到音频，已降级为文字输入。", status=422)
+        if len(audio) > _MAX_AUDIO_BYTES:
+            raise AppError("VOICE_AUDIO_TOO_LARGE", "音频超过 25 MB 上限，未识别。", status=413)
+        if not self._busy.acquire(blocking=False):
+            raise AppError("VOICE_BUSY", "本地识别正在进行，请稍后重试。", status=429)
+        language = language or self.language
+
+        def frames() -> Iterator[Transcript]:
+            try:
+                if not isinstance(self.engine, StreamingSpeechEngine):
+                    text = self.engine.transcribe(audio, language=language)
+                    if not text or not text.strip():
+                        raise AppError("VOICE_NO_SPEECH", "未识别到语音，请重试。", status=422)
+                    yield Transcript(text.strip(), final=True)
+                    return
+                yielded_final = False
+                for update in self.engine.stream(audio, language=language, cancelled=cancelled, timeout=timeout):
+                    if update.final:
+                        yielded_final = True
+                    yield update
+                if not yielded_final:
+                    raise AppError("VOICE_NO_SPEECH", "未识别到语音，请重试。", status=422)
+            except AppError:
+                raise
+            except Exception:
+                raise AppError("VOICE_FAILED", "本地语音识别失败，请重试或改用文字输入。", status=503) from None
+            finally:
+                self._busy.release()
+
+        return frames()
+
+
+# ---------------------------------------------------------------- TTS 播报
+class TtsEngine(Protocol):
+    """Pluggable local speech synthesizer. Implementations must stay offline."""
+
+    name: str
+
+    def available(self) -> bool:  # pragma: no cover - protocol
+        ...
+
+    def speak(self, text: str) -> None:  # pragma: no cover - protocol
+        ...
+
+
+class NullTtsEngine:
+    """No synthesizer installed: never speaks, never guesses."""
+
+    name = "none"
+
+    def available(self) -> bool:
+        return False
+
+    def speak(self, text: str) -> None:  # pragma: no cover - defensive
+        raise RuntimeError("no local tts engine")
+
+
+@dataclass(frozen=True)
+class Announcement:
+    """Outcome of one ``TtsService.announce`` call (never carries the text)."""
+
+    spoken: bool
+    category: str
+    reason: str
+    text_length: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema": TTS_SCHEMA,
+            "spoken": self.spoken,
+            "category": self.category,
+            "reason": self.reason,
+            "text_length": self.text_length,
+        }
+
+
+class TtsService:
+    """Opt-in local announcements with a hard sensitive-content filter.
+
+    Default off.  Even when explicitly enabled it refuses to read secrets,
+    passwords, tokens, screen body text or raw clipboard contents, and it
+    degrades silently to text when no local engine is installed.
+    """
+
+    def __init__(self, *, enabled: bool = False, engine: TtsEngine | None = None) -> None:
+        self.enabled = bool(enabled)
+        self.engine: TtsEngine = engine or NullTtsEngine()
+
+    def available(self) -> bool:
+        return self.enabled and self.engine.available()
+
+    @staticmethod
+    def is_sensitive(text: str, category: str) -> bool:
+        if (category or "").strip().lower() in _SENSITIVE_CATEGORIES:
+            return True
+        return bool(_SECRET_TEXT_RE.search(text or ""))
+
+    def announce(self, text: str, category: str = "status") -> Announcement:
+        category = (category or "status").strip().lower() or "status"
+        body = (text or "").strip()
+        length = len(body)
+        if not self.enabled:
+            return Announcement(False, category, "tts_disabled：本机播报默认关闭，未朗读。", length)
+        if not body:
+            return Announcement(False, category, "tts_empty：没有需要朗读的内容。", length)
+        if self.is_sensitive(body, category):
+            return Announcement(False, category, "tts_suppressed：敏感内容（密钥/密码/token/屏幕正文/剪贴板）不朗读。", length)
+        if not self.engine.available():
+            return Announcement(False, category, "tts_unavailable：未安装本地 TTS 引擎，已静默降级为文字。", length)
+        try:
+            self.engine.speak(body)
+        except Exception:
+            return Announcement(False, category, "tts_failed：本地播报失败，已静默降级为文字。", length)
+        return Announcement(True, category, "已本机播报。", length)
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "schema": TTS_SCHEMA,
+            "enabled": self.enabled,
+            "available": self.available(),
+            "engine": self.engine.name,
+            "network": "never",
+            "sensitive_filter": True,
+            "hint": (
+                "本机播报已启用；仅朗读状态与审批结果，敏感内容一律不朗读。"
+                if self.enabled
+                else "本机播报默认关闭；显式启用后仅朗读非敏感状态。"
+            ),
+        }
+
+
+# ------------------------------------------------------------- 可打断会话
+@dataclass(frozen=True)
+class PauseSignal:
+    """Result of a voice/hotkey interrupt: never creates, approves or executes."""
+
+    by: str
+    paused: bool
+    task_id: str | None
+    status: str
+    reason: str
+    at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "by": self.by,
+            "paused": self.paused,
+            "task_id": self.task_id,
+            "status": self.status,
+            "reason": self.reason,
+            "at": self.at,
+        }
+
+
+class VoiceSessionController:
+    """Interrupt coordinator: pauses/stops the running task before any reply.
+
+    ``interrupt`` has priority over model output — it calls ``pause_active``
+    synchronously so the running ``_TaskSession`` observes the pause before
+    the next model step.  It never starts, approves or submits a task; it only
+    requests a pause and leaves the draft for the user to correct.
+    """
+
+    def __init__(self, *, pause_active: Callable[[str], str | None] | None = None) -> None:
+        self._pause_active = pause_active
+        self._lock = threading.Lock()
+        self._count = 0
+        self._last: PauseSignal | None = None
+
+    @property
+    def interrupt_count(self) -> int:
+        with self._lock:
+            return self._count
+
+    def last_signal(self) -> PauseSignal | None:
+        with self._lock:
+            return self._last
+
+    def interrupt(self, by: str = "voice") -> PauseSignal:
+        source = by if by in _INTERRUPT_SOURCES else "voice"
+        with self._lock:
+            self._count += 1
+        task_id: str | None = None
+        if self._pause_active is not None:
+            try:
+                task_id = self._pause_active(source)
+            except AppError:
+                task_id = None
+        paused = task_id is not None
+        signal = PauseSignal(
+            by=source,
+            paused=paused,
+            task_id=task_id,
+            status="paused" if paused else "idle",
+            reason=(
+                "已立即暂停当前任务，可改口后重新核对提交。"
+                if paused
+                else "当前没有可打断的执行中任务；已允许改口，草稿保持不变。"
+            ),
+            at=datetime.now(timezone.utc).isoformat(),
+        )
+        with self._lock:
+            self._last = signal
+        return signal
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            last = self._last.to_dict() if self._last else None
+            count = self._count
+        return {
+            "schema": VOICE_STREAM_SCHEMA,
+            "interrupt_priority": "above_model_output",
+            "interrupt_count": count,
+            "last": last,
+            "hint": "语音/热键打断优先于模型输出；立即暂停并允许改口，草稿不会自动提交。",
+        }
 
 
 def describe_voice(enabled: bool = False) -> dict[str, Any]:
