@@ -109,7 +109,6 @@ describe("OverlayView", () => {
   it("renders only the compact composer without hero, examples or settings", () => {
     renderOverlay();
     expect(screen.getByText("OpenHandrail 悬浮模式")).toBeInTheDocument();
-    expect(screen.getByText("描述你要完成的事")).toBeInTheDocument();
     expect(screen.getByLabelText("任务目标")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /开始任务/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "关闭悬浮窗" })).toBeInTheDocument();

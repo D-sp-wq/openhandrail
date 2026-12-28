@@ -43,7 +43,6 @@ it("stays local by default and can activate an explicitly bound window", async (
   expect(screen.getByLabelText("模型")).toHaveValue("demo");
   expect(screen.queryByRole("option", { name: /Text/ })).toBeNull();
   expect(screen.getByRole("option", { name: /Unset/ })).toBeDisabled();
-  expect(screen.getByText(/打开editor并点击/)).toBeInTheDocument();
   const goal = "打开editor并点击“确定”";
   fireEvent.change(field, { target: { value: goal } });
   await act(async () => fireEvent.keyDown(field, { key: "Enter" }));

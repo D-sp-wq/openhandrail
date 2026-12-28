@@ -89,7 +89,6 @@ describe("TaskView", () => {
     renderTask(waiting, { onControl, onResolve });
 
     expect(screen.getByTestId("approval-card")).toBeInTheDocument();
-    expect(screen.getByText("人工把关中")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /批准这一次/ }));
     expect(onResolve).toHaveBeenCalledWith("approve_once");
     await user.click(screen.getByRole("button", { name: /^停止$/ }));

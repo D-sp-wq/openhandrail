@@ -7,12 +7,6 @@ import { BrandMark } from "./components/BrandMark";
 import { Button } from "./components/Button";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { HistorySidebar } from "./components/HistorySidebar";
-import {
-  OnboardingCard,
-  dismissOnboarding,
-  onboardingDismissed,
-  shouldShowOnboarding,
-} from "./components/OnboardingCard";
 import { OverlayView } from "./components/OverlayView";
 import { DesktopCapsule } from "./components/DesktopCapsule";
 import { SettingsDialog } from "./components/SettingsDialog";
@@ -49,9 +43,6 @@ export default function App() {
   const [composerError, setComposerError] = useState<string | null>(null);
 
   const [dialog, setDialog] = useState<DialogState | null>(null);
-  const [onboardingClosed, setOnboardingClosed] = useState(() =>
-    onboardingDismissed(window.localStorage),
-  );
   const [clearOpen, setClearOpen] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
@@ -217,7 +208,7 @@ export default function App() {
     if (view === "task" && activeTask) {
       document.title = `${shortId(activeTask.id)} · ${statusDetail(activeTask.status, activeTask.verification)} · OpenHandrail`;
     } else {
-      document.title = "OpenHandrail · 有护栏的桌面智能体";
+      document.title = "OpenHandrail";
     }
   }, [view, activeTask]);
 
@@ -350,7 +341,6 @@ export default function App() {
             <LoaderCircle className="size-4 animate-spin text-rail-600" aria-hidden="true" />
             正在连接本机控制面…
           </div>
-          <p className="mt-2 text-xs text-ink-500">仅访问 127.0.0.1，不会加载外部资源。</p>
         </div>
       </div>
     );
@@ -394,19 +384,12 @@ export default function App() {
     );
   }
 
-  const showOnboarding = shouldShowOnboarding({
-    taskCount: tasks.length,
-    providers,
-    dismissed: onboardingClosed,
-  });
-
   return (
     <div className="paper-grid min-h-dvh lg:flex">
       <HistorySidebar
         tasks={tasks}
         activeTaskId={activeTaskId}
         view={view}
-        system={system}
         onNewTask={goComposer}
         onSelectTask={selectTask}
         onOpenSettings={openSettings}
@@ -424,9 +407,6 @@ export default function App() {
               <BrandMark className="size-8" />
               <span>
                 <span className="block text-sm font-extrabold leading-tight tracking-tight">OpenHandrail</span>
-                <span className="block text-[9px] font-semibold uppercase tracking-[0.18em] text-paper-200/55">
-                  Desktop agent, guarded
-                </span>
               </span>
             </button>
             <div className="flex items-center gap-1.5">
@@ -476,30 +456,8 @@ export default function App() {
 
         <main>
           {view === "composer" ? (
-            <>
-            {showOnboarding ? (
-              <div className="mx-auto w-full max-w-[1240px] px-4 pt-5 sm:px-6 lg:px-10 lg:pt-10">
-                <OnboardingCard
-                  busy={busyAction === "create"}
-                  onTryDemo={() =>
-                    void handleCreate({
-                      goal: "在便签写入“周报要点”并保存草稿，然后给团队发送消息：周报已更新",
-                      mode: "act",
-                      provider_id: "demo",
-                    })
-                  }
-                  onOpenProviderSettings={() => openSettings("providers")}
-                  onOpenSystemSettings={() => openSettings("system")}
-                  onDismiss={() => {
-                    dismissOnboarding(window.localStorage);
-                    setOnboardingClosed(true);
-                  }}
-                />
-              </div>
-            ) : null}
             <TaskComposer
               providers={providers}
-              driverName={system?.driver.display_name ?? "确定性沙盒 (Demo Sandbox)"}
               realInput={system?.driver.real_input ?? false}
               vision={system?.vision}
               driverId={system?.driver.id}
@@ -507,12 +465,10 @@ export default function App() {
               dictation={system?.local_dictation}
               voice={system?.voice}
               busy={busyAction === "create"}
-              showDemoEntry={!showOnboarding}
               error={composerError}
               onCreate={(input) => void handleCreate(input)}
               onOpenSettings={(providerId) => openSettings("providers", providerId)}
             />
-            </>
           ) : activeTask ? (
             <TaskView
               task={activeTask}
@@ -542,29 +498,6 @@ export default function App() {
             </div>
           )}
         </main>
-
-        <footer className="border-t border-ink-950/8 px-4 py-6 text-center text-[11px] leading-5 text-ink-500 sm:px-6">
-          <p>
-            OpenHandrail · 独立开源项目，与 OpenAI 无关联 · Apache-2.0 许可 ·{" "}
-            <a
-              href="https://github.com/D-sp-wq/openhandrail"
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-rail-700 underline-offset-2 hover:underline"
-            >
-              GitHub
-            </a>{" "}
-            ·{" "}
-            <a
-              href="https://github.com/D-sp-wq/openhandrail/blob/main/docs/security-model.md"
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-rail-700 underline-offset-2 hover:underline"
-            >
-              安全边界
-            </a>
-          </p>
-        </footer>
       </div>
 
       <SettingsDialog
@@ -581,7 +514,7 @@ export default function App() {
       {clearOpen ? (
         <ConfirmDialog
           title="清空全部本地任务记录？"
-          description="这会永久删除本地 SQLite 中的全部任务、步骤时间线和审计事件，无法撤销。模型 Provider 配置与密钥不受影响。"
+          description="这会永久删除全部任务记录与审计事件，无法撤销。模型配置与密钥不受影响。"
           confirmLabel="清空全部记录"
           busy={clearBusy}
           error={clearError}

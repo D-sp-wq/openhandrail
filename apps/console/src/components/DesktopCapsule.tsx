@@ -56,9 +56,6 @@ export function DesktopCapsule({
   const choices = providers.filter(p => !real || p.id === "demo" || (visionEnabled && p.supports_image_input));
   const intent = real && !visual ? capsuleIntent(goal) : { goal: goal.trim(), guide: false };
   const apps = system?.allowed_apps ?? [];
-  const bound = system?.capsule_windows?.[0];
-  const example = apps.includes("notepad")
-    ? "在当前记事本输入“会议记录”" : apps.includes("charmap") ? "打开字符映射表" : "打开画图";
   const revision = task?.id === reviseId && task.status === "stopped" && task.can_revise ? task : undefined;
   const active = !!task && isActive(task.status);
   const approval = task?.status === "waiting_approval" ? task.pending_approval : null;
@@ -221,10 +218,7 @@ export function DesktopCapsule({
               <div className="max-h-24 overflow-auto break-words rounded-lg bg-rail-50 px-2 py-1 text-rail-900">
                 {guideOnly && revision ? "定位请先选择「改为新任务」" :
                   `${intent.guide ? "只读定位" : "识别为"} · ${intent.goal}`}
-              </div> :
-              <div>{mode !== "act" ? "示例：高亮“编辑区”或高亮“控件名称”，提交后切回目标。" :
-                bound ? `示例：打开${bound}并输入“会议记录”，或打开${bound}并点击“确定”` :
-                `示例：${example}，也可以问“编辑区在哪里？”`}</div>}
+              </div> : null}
             {visionEnabled && !visual && !choices.some(p => p.id !== "demo" && p.config.configured) &&
               <div>在完整控制台配置支持图像输入的模型，即可选择视觉规划。</div>}
           </div>}

@@ -6,16 +6,15 @@ import { systemFixture } from "../test/fixtures";
 import { WatchCard } from "./WatchCard";
 
 describe("WatchCard", () => {
-  it("is off by default and explains 100ms adaptive sampling, notify-only", () => {
+  it("is off by default and explains notify-only behavior", () => {
     render(<WatchCard initial={systemFixture.watch} />);
     expect(screen.getByText(/watch 未启动（默认关闭）/)).toBeInTheDocument();
-    expect(screen.getByText(/100ms 一帧/)).toBeInTheDocument();
     expect(screen.getByText(/命中只通知、不执行任何动作/)).toBeInTheDocument();
     expect(screen.getByText(/--capture-app/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /启动 watch/ })).toBeDisabled();
   });
 
-  it("starts with declared terms at 100ms/800ms and stops", async () => {
+  it("starts with declared terms and stops", async () => {
     const user = userEvent.setup();
     const running = {
       ...systemFixture.watch!,

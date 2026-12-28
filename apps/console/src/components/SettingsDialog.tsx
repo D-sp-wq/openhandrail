@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Check,
   Eye,
   CircleAlert,
   CircleCheck,
@@ -8,9 +7,7 @@ import {
   Database,
   FlaskConical,
   Globe,
-  KeyRound,
   LockKeyhole,
-  Minus,
   PlugZap,
   Save,
   ShieldAlert,
@@ -55,26 +52,6 @@ const approvalRuleLabels: Record<string, string> = {
   "approval.external_side_effect": "发送消息、提交表单、发布、上传等对外副作用",
   "approval.terminal_submit": "终端类应用中的回车/空格提交",
 };
-
-function Capability({ label, ok }: { label: string; ok: boolean }) {
-  return (
-    <div
-      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
-        ok
-          ? "border-rail-500/20 bg-rail-50 text-rail-700"
-          : "border-ink-950/8 bg-white/60 text-ink-500"
-      }`}
-    >
-      {ok ? (
-        <Check className="size-3.5" aria-hidden="true" />
-      ) : (
-        <Minus className="size-3.5" aria-hidden="true" />
-      )}
-      <span>{label}</span>
-      <span className="ml-auto font-medium">{ok ? "已实现" : "未实现"}</span>
-    </div>
-  );
-}
 
 function SystemCard({
   icon,
@@ -322,15 +299,7 @@ export function SettingsDialog({
         {activeTab === "providers" ? (
           <>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="border-b border-ink-950/8 px-5 py-4 sm:px-7 sm:py-5">
-                <h2 id="settings-title" className="text-xl font-black tracking-tight text-ink-950">
-                  连接你的模型，能力如实标注
-                </h2>
-                <p className="mt-1.5 max-w-3xl text-sm leading-6 text-ink-600">
-                  当前版本只实现文本结构化计划。图像、流式与原生工具调用均未接入；每个适配器都先声明能力，再由运行时统一施加策略。
-                </p>
-              </div>
-
+              <h2 id="settings-title" className="sr-only">模型设置</h2>
               <div className="grid md:grid-cols-[245px_minmax(0,1fr)]">
                 <div
                   className="flex gap-2 overflow-x-auto border-b border-ink-950/8 p-4 md:flex-col md:overflow-visible md:border-b-0 md:border-r md:p-4"
@@ -364,9 +333,6 @@ export function SettingsDialog({
                             {provider.display_name}
                           </span>
                         </span>
-                        <span className="mt-1 block break-words pl-3.5 font-mono text-[10px] leading-4 text-ink-500">
-                          {provider.adapter} · {ready ? "已就绪" : "待配置"}
-                        </span>
                       </button>
                     );
                   })}
@@ -379,35 +345,19 @@ export function SettingsDialog({
                         <h3 className="text-lg font-black tracking-tight text-ink-950">
                           {selected.display_name}
                         </h3>
-                        <p className="mt-1.5 text-sm leading-6 text-ink-600">{selected.description}</p>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         <Badge tone={selected.config.configured ? "green" : "slate"} dot>
                           {selected.config.configured ? "已配置" : "未配置"}
                         </Badge>
-                        <Badge tone={selected.live_validated ? "green" : "amber"}>
-                          {selected.live_validated ? "本地已验证" : "待真实连通验证"}
-                        </Badge>
                       </div>
-                    </div>
-
-                    <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                      <Capability label="结构化计划" ok={selected.supports_structured_plan} />
-                      <Capability label="图像输入" ok={selected.supports_image_input} />
-                      <Capability label="流式输出" ok={selected.supports_streaming} />
-                      <Capability label="本地运行" ok={selected.local_capable} />
                     </div>
 
                     {isDemo ? (
                       <div className="mt-5 rounded-2xl border border-rail-500/20 bg-rail-50 p-4">
                         <div className="flex items-start gap-3">
                           <FlaskConical className="mt-0.5 size-4.5 shrink-0 text-rail-700" aria-hidden="true" />
-                          <div>
-                            <p className="text-sm font-bold text-ink-950">无需任何配置，直接可用</p>
-                            <p className="mt-1 text-sm leading-6 text-ink-600">
-                              演示 Provider 使用固定脚本理解内置示例：计算器、便签、发送消息、删除与支付风控。它不代表真实模型能力，也不会请求外网。
-                            </p>
-                          </div>
+                          <p className="text-sm font-bold text-ink-950">无需任何配置，直接可用</p>
                         </div>
                       </div>
                     ) : (
@@ -502,15 +452,11 @@ export function SettingsDialog({
                                 记住密钥到 {vaultLabel}（当前系统用户）。不勾选时，新输入的密钥仅保留在当前服务进程内存，重启即失效。已有会话密钥时，可勾选并留空输入框将其保存。
                               </span>
                             </label>
-                            <p className="flex items-start gap-2 rounded-xl border border-ink-950/8 bg-white/65 px-3.5 py-3 text-xs leading-5 text-ink-500">
-                              <LockKeyhole className="mt-0.5 size-3.5 shrink-0 text-rail-700" aria-hidden="true" />
-                              只有勾选并保存后，密钥才会交给系统凭据库；不会写入 SQLite、浏览器存储或日志。“清除密钥”会同时删除系统凭据库中的持久条目。
-                            </p>
                           </div>
                         ) : (
                           <p className="flex items-start gap-2 rounded-xl border border-ink-950/8 bg-white/65 px-3.5 py-3 text-xs leading-5 text-ink-500">
                             <LockKeyhole className="mt-0.5 size-3.5 shrink-0 text-rail-700" aria-hidden="true" />
-                            密钥只保存在当前服务进程内存，不写入 SQLite、浏览器存储或日志；重启即失效。{system?.credential_vault.note ?? "当前平台未检测到已验证的系统凭据库适配器。"}
+                            密钥只保存在当前服务进程内存，重启即失效。{system?.credential_vault.note ?? "当前平台未检测到已验证的系统凭据库适配器。"}
                           </p>
                         )}
 
@@ -520,11 +466,6 @@ export function SettingsDialog({
                         </p>
                       </div>
                     )}
-
-                    <div className="mt-4 rounded-xl border border-ink-950/8 bg-white/65 px-3.5 py-3 text-xs leading-5 text-ink-600">
-                      <span className="font-bold text-ink-800">适配说明：</span>
-                      {selected.notes}
-                    </div>
 
                     {message ? (
                       <div
@@ -550,11 +491,7 @@ export function SettingsDialog({
               </div>
             </div>
 
-            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-950/8 bg-paper-100/60 px-5 py-4 sm:px-7">
-              <p className="flex items-start gap-2 text-[11px] leading-5 text-ink-500">
-                <KeyRound className="mt-0.5 size-3.5 shrink-0 text-rail-700" aria-hidden="true" />
-                密钥不进入浏览器存储、SQLite、审计事件或导出文件；服务只监听 127.0.0.1。
-              </p>
+            <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-ink-950/8 bg-paper-100/60 px-5 py-4 sm:px-7">
               <div className="flex flex-wrap items-center gap-2">
                 {selected && !isDemo && selected.config.has_api_key ? (
                   <Button
@@ -586,29 +523,22 @@ export function SettingsDialog({
               <h2 id="settings-title" className="text-xl font-black tracking-tight text-ink-950">
                 边界与运行环境
               </h2>
-              <p className="mt-1.5 max-w-3xl text-sm leading-6 text-ink-600">
-                这里展示的是服务端真实上报的能力与限制，不把规划项写成已支持功能。
-              </p>
 
               {!system ? (
                 <p className="mt-5 text-sm text-ink-500">系统信息尚未加载。</p>
               ) : (
                 <div className="mt-5 grid gap-4 md:grid-cols-2">
                   <SystemCard icon={<Globe className="size-4" aria-hidden="true" />} title="网络与访问边界">
-                    <p>
-                      控制台仅绑定 <code className="rounded bg-ink-950/5 px-1.5 py-0.5 text-xs">127.0.0.1</code>，拒绝非回环 Host 与跨站变更请求。
-                    </p>
-                    <div className="mt-3 flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-1.5">
                       <Badge tone="green" dot>
                         本机回环
                       </Badge>
                       <Badge tone="amber">手机网关{system.remote_pairing === "enabled" ? "已启用" : system.remote_pairing === "offline" ? "离线" : "已关闭"}</Badge>
                       {system.remote_transport && <Badge tone="amber">{system.remote_transport === "relay" ? "公网中继" : "局域网"}</Badge>}
                       {system.stream_enabled && <Badge tone="red">可请求主屏共享</Badge>}
-                      <Badge tone="slate">无 CORS</Badge>
                     </div>
                     {["enabled", "offline"].includes(system.remote_pairing) ? <CompanionPanel /> :
-                      <p className="mt-3">使用 --mobile-* 启动 HTTPS 网关，真实桌面另需 --mobile-desktop 和应用授权。</p>}
+                      <p className="mt-3">手机网关未开启。可在启动服务时开启手机配对。</p>}
                   </SystemCard>
 
                   <SystemCard icon={<Cpu className="size-4" aria-hidden="true" />} title="当前执行驱动">
@@ -618,102 +548,67 @@ export function SettingsDialog({
                       <Badge tone={system.driver.real_input ? "red" : "green"}>
                         真实输入：{system.driver.real_input ? "开启" : "关闭"}
                       </Badge>
-                      <Badge tone="neutral">
-                        校验：{system.driver.verification === "semantic"
-                          ? "语义状态复核"
-                          : system.driver.verification === "value_pattern"
-                            ? "ValuePattern 文本读回（仅 type_text）"
-                            : system.driver.verification}
-                      </Badge>
                       <Badge tone="slate">平台：{system.driver.platform}</Badge>
                     </div>
-                    <p className="mt-3 text-xs leading-5 text-ink-500">
-                      动作白名单：<code className="break-words">{system.driver.actions.join(" · ")}</code>
-                    </p>
                   </SystemCard>
 
-                  <SystemCard icon={<MonitorIcon />} title="原生平台能力">
-                    <p>
+                  <SystemCard icon={<MonitorIcon />} title="快捷键与授权">
+                    <p className="mt-1.5">
                       当前主机：<span className="font-semibold text-ink-900">{system.platform}</span> · Python {system.python}
                     </p>
                     <p className="mt-1.5">
-                      Windows 只读探针：
-                      <span className="font-semibold text-ink-900">
-                        {system.native_probe.windows_supported ? "可用（仅读取窗口元数据）" : "当前平台不可用"}
-                      </span>
-                    </p>
-                    <p className="mt-1.5">
-                      Windows UI Automation 只读观察：
-                      <span className="font-semibold text-ink-900">
-                        {system.uia_observer.supported ? "可用（preview，仅读取前台窗口控件树）" : "当前平台不可用"}
-                      </span>
-                      ；当前驱动{system.uia_observer.enabled ? "已启用" : "未启用（handrail serve --driver windows-uia 显式选择）"}。
-                    </p>
-                    <p className="mt-1.5">
-                      Windows 受控输入（SendInput，preview）：
-                      <span className="font-semibold text-ink-900">
-                        {system.input_control.supported ? "可用（preview，仅当前前台窗口）" : "当前平台不可用"}
-                      </span>
-                      ；当前驱动
-                      {system.input_control.enabled
-                        ? "已启用（真实键鼠输入开启，每步前后复核目标，type_text 的文本读回校验可用）"
-                        : "未启用（handrail serve --driver windows-input 显式选择，默认关闭）"}
-                      。
-                    </p>
-                    <p className="mt-1.5">
-                      全局紧急停止热键（RegisterHotKey）：
+                      全局紧急停止热键：
                       <span className="font-semibold text-ink-900">
                         {system.emergency_stop.enabled
                           ? `已启用（${system.emergency_stop.hotkey_label ?? system.emergency_stop.hotkey}）`
                           : system.emergency_stop.error_code
                             ? `未启用（${system.emergency_stop.error_message ?? system.emergency_stop.error_code}）`
                             : system.emergency_stop.supported
-                              ? `未启用（默认 ${system.emergency_stop.default_hotkey}；handrail serve 启动时注册，--stop-hotkey off 关闭）`
+                              ? `未启用（默认 ${system.emergency_stop.default_hotkey}）`
                               : "当前平台不可用（仅 Windows）"}
                       </span>
                       ；按下后立即停止所有活跃任务（只停不启，不依赖控制台在前台）。
                     </p>
                     <p className="mt-1.5">
-                      全局唤起热键（RegisterHotKey）：
+                      全局唤起热键：
                       <span className="font-semibold text-ink-900">
                         {system.summon_hotkey.enabled
                           ? `已启用（${system.summon_hotkey.hotkey_label ?? system.summon_hotkey.hotkey}）`
                           : system.summon_hotkey.error_code
                             ? `未启用（${system.summon_hotkey.error_message ?? system.summon_hotkey.error_code}）`
                             : system.summon_hotkey.supported
-                              ? `未启用（默认 ${system.summon_hotkey.default_hotkey}；handrail serve 启动时注册，--summon-hotkey off 关闭）`
+                              ? `未启用（默认 ${system.summon_hotkey.default_hotkey}）`
                               : "当前平台不可用（仅 Windows）"}
                       </span>
                       ；按下仅打开本机控制台悬浮模式，不能创建/批准/执行任务。
                     </p>
                     <p className="mt-1.5 text-ink-500">
-                      {system.vision ? "已允许单次截取 " + system.vision.apps.join("、") + "，遮罩 " + system.vision.mask_count + " 处。" : "窗口截图与 OCR 默认关闭，可用 --capture-app 指定进程。"}
+                      {system.vision ? "已允许单次截取 " + system.vision.apps.join("、") + "，遮罩 " + system.vision.mask_count + " 处。" : "窗口截图与 OCR 默认关闭。"}
                       {system.input_control.allowed_apps?.length
                         ? `已授权启动并复核新窗口的应用有 ${system.input_control.allowed_apps.join("、")}。`
                         : "未授权启动应用，仅能操作已绑定的前台窗口。"}
                     </p>
                     <p className="mt-1.5">
-                      视觉输入（ADR 0017）：
+                      视觉输入：
                       <span className="font-semibold text-ink-900">
                         {system.vision_input?.enabled
                           ? `已启用（授权进程：${system.vision_input.capture_apps.join("、") || "无"}）`
-                          : "默认关闭（handrail serve --driver windows-input --capture-app NAME.EXE --vision 显式启用）"}
+                          : "默认关闭"}
                       </span>
                       ；截图仅内存、不落盘，失败/超时降级为无图规划，仅对支持图像输入的模型附带
                       {system.vision_input?.providers_with_image_input.length
                         ? `（${system.vision_input.providers_with_image_input.join(" / ")}）`
                         : ""}
-                      。真实视觉模型尚未实测。
+                      。
                     </p>
                   </SystemCard>
 
                   <SystemCard icon={<Database className="size-4" aria-hidden="true" />} title="凭据与本地数据">
                     <ul className="space-y-1.5 text-xs leading-5">
                       <li>
-                        凭据库：<code>{system.credential_vault.backend}</code>（{system.credential_vault.label}）；跨重启保存：
+                        凭据库：{system.credential_vault.label}；跨重启保存：
                         {system.credential_vault.persistent_keyring_enabled ? "可用（显式“记住密钥”才写入）" : "不可用（仅进程内存）"}
                       </li>
-                      <li>存储后端：SQLite；API Key 写入数据库：{system.storage.keys_persisted_in_db ? "是" : "否"}</li>
                       <li>保存截图 {system.storage.screenshots_persisted ? "是" : "否"} · 主屏连续画面{system.stream_enabled ? "可在本机确认后共享，包含其他应用与通知" : "关闭"}</li>
                       <li>历史导出包含任务文本与审计事件，可查看、导出与清除。</li>
                     </ul>
@@ -724,10 +619,7 @@ export function SettingsDialog({
                       {system.safety.hard_block_rules.map((rule) => (
                         <li key={rule} className="flex items-start gap-2 text-xs leading-5">
                           <span className="mt-2 size-1.5 shrink-0 rounded-full bg-danger-500" aria-hidden="true" />
-                          <span>
-                            <span className="font-semibold text-ink-900">{hardBlockLabels[rule] ?? rule}</span>
-                            <code className="ml-1 text-[10px] text-ink-500">{rule}</code>
-                          </span>
+                          <span className="font-semibold text-ink-900">{hardBlockLabels[rule] ?? rule}</span>
                         </li>
                       ))}
                     </ul>
@@ -738,15 +630,12 @@ export function SettingsDialog({
                       {system.safety.approval_rules.map((rule) => (
                         <li key={rule} className="flex items-start gap-2 text-xs leading-5">
                           <span className="mt-2 size-1.5 shrink-0 rounded-full bg-signal-500" aria-hidden="true" />
-                          <span>
-                            <span className="font-semibold text-ink-900">{approvalRuleLabels[rule] ?? rule}</span>
-                            <code className="ml-1 text-[10px] text-ink-500">{rule}</code>
-                          </span>
+                          <span className="font-semibold text-ink-900">{approvalRuleLabels[rule] ?? rule}</span>
                         </li>
                       ))}
                     </ul>
                     <p className="mt-3 text-xs leading-5 text-ink-500">
-                      审批绑定任务、步骤与动作哈希，默认 {system.limits.approval_ttl_seconds} 秒过期且仅可使用一次。动作变化或任务停止后立即失效。
+                      审批默认 {system.limits.approval_ttl_seconds} 秒过期且仅可使用一次。动作变化或任务停止后立即失效。
                     </p>
                   </SystemCard>
 
@@ -775,7 +664,7 @@ export function SettingsDialog({
                     <PrivacyMaskCard initial={system.privacy_mask} />
                   </SystemCard>
 
-                  <SystemCard icon={<Eye className="size-4" aria-hidden="true" />} title="事件驱动 watch（100ms 自适应截帧）">
+                  <SystemCard icon={<Eye className="size-4" aria-hidden="true" />} title="事件驱动 watch">
                     <WatchCard initial={system.watch} />
                   </SystemCard>
 
@@ -784,7 +673,7 @@ export function SettingsDialog({
                       离线语音：{system.voice
                         ? `${system.voice.state === "ready" ? system.voice.engine + " · " + system.voice.language : "未就绪"} · 分级 ${system.voice.tier}。${system.voice.hint}`
                         : "状态未知。"}
-                      本项目不打包/下载模型权重，音频不联网、不落盘；识别文本仅填入草稿。
+                      音频不联网、不落盘；识别文本仅填入草稿。
                     </p>
                     {system.voice ? (
                       <ul className="mt-2 space-y-1 text-xs leading-5 text-ink-600">
@@ -801,22 +690,10 @@ export function SettingsDialog({
                         : "状态未知。"}
                     </p>
                   </SystemCard>
-
-                  <SystemCard icon={<FlaskConical className="size-4" aria-hidden="true" />} title="已知缺口（基础预览）">
-                    <ul className="list-disc space-y-1.5 pl-4 text-xs leading-5">
-                      <li>截图仅支持获准的 Windows 前台窗口，尚无剪贴板与 macOS AX / Linux AT-SPI 驱动。</li>
-                      <li>手机伴侣支持局域网和自托管公网中继，真实 Windows 任务需要电脑授权。</li>
-                      <li>浏览器听写{system.local_dictation ? "已启用，需浏览器提供中文离线识别" : "已关闭，可通过 --dictation 开启"}。按住说话需用 --voice --voice-model 指定本地 Vosk 模型。没有语音输出。MCP 仅支持只读访问。</li>
-                      <li>尚无签名安装包；模型真实连通性需自备 Key 验证。</li>
-                    </ul>
-                  </SystemCard>
                 </div>
               )}
             </div>
-            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-950/8 bg-paper-100/60 px-5 py-4 sm:px-7">
-              <p className="text-[11px] leading-5 text-ink-500">
-                当前版本号 {system?.version ?? "0.4.0b1"} · 状态：v0.4 Beta Preview
-              </p>
+            <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-ink-950/8 bg-paper-100/60 px-5 py-4 sm:px-7">
               <a
                 href="https://github.com/D-sp-wq/openhandrail/blob/main/docs/security-model.md"
                 target="_blank"

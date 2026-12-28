@@ -33,10 +33,6 @@ describe("SettingsDialog", () => {
     );
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByText("待真实连通验证")).toBeInTheDocument();
-    expect(screen.getByText("图像输入")).toBeInTheDocument();
-    expect(screen.getByText("图像输入").closest("div")).toHaveTextContent("已实现");
-    expect(screen.getAllByText("未实现").length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.getByText(/当前凭据后端仅支持服务进程内存/)).toBeInTheDocument();
 
@@ -98,7 +94,6 @@ describe("SettingsDialog", () => {
 
     const checkbox = screen.getByRole("checkbox", { name: /记住密钥到 Windows 凭据管理器/ });
     expect(checkbox).not.toBeChecked();
-    expect(screen.getByText(/只有勾选并保存后，密钥才会交给系统凭据库/)).toBeInTheDocument();
     await user.type(modelInput, "gpt-test");
     await user.type(screen.getByLabelText(/API Key/), "sk-ui-secret-5678");
     await user.click(checkbox);
@@ -131,42 +126,15 @@ describe("SettingsDialog", () => {
     expect(screen.getByText("边界与运行环境")).toBeInTheDocument();
     expect(screen.getByText("硬性禁止（审批也不可绕过）")).toBeInTheDocument();
     expect(screen.getByText("支付、交易与资金转移")).toBeInTheDocument();
-    expect(screen.getByText("已知缺口（基础预览）")).toBeInTheDocument();
-    expect(screen.getByText(/手机伴侣支持局域网和自托管公网中继/)).toBeInTheDocument();
+    expect(screen.queryByText(/已知缺口/)).not.toBeInTheDocument();
     expect(screen.getByText(/主屏连续画面关闭/)).toBeInTheDocument();
     expect(screen.getByText(/跨重启保存：不可用（仅进程内存）/)).toBeInTheDocument();
-    expect(screen.getByText("可用（preview，仅读取前台窗口控件树）")).toBeInTheDocument();
-    expect(screen.getByText(/当前驱动未启用（handrail serve --driver windows-uia 显式选择）/)).toBeInTheDocument();
-    expect(screen.getByText("可用（preview，仅当前前台窗口）")).toBeInTheDocument();
-    expect(
-      screen.getByText(/当前驱动未启用（handrail serve --driver windows-input 显式选择，默认关闭）/),
-    ).toBeInTheDocument();
   });
 
-  it("marks the read-only UIA observer as enabled when it is the active driver", () => {
-    const uiaSystem = {
-      ...systemFixture,
-      uia_observer: { ...systemFixture.uia_observer, enabled: true },
-    };
-    render(
-      <SettingsDialog
-        open
-        tab="system"
-        providers={providersFixture}
-        system={uiaSystem}
-        onClose={vi.fn()}
-        onTabChange={vi.fn()}
-        onProvidersChanged={vi.fn(async () => undefined)}
-      />,
-    );
-    expect(screen.getByText(/当前驱动已启用/)).toBeInTheDocument();
-  });
-
-  it("marks the controlled input preview as enabled only when windows-input is the active driver", () => {
+  it("shows the authorized apps for new-window input", () => {
     const inputSystem = {
       ...systemFixture,
       input_control: { ...systemFixture.input_control, enabled: true, real_desktop_input: true, allowed_apps: ["notepad"] },
-      uia_observer: { ...systemFixture.uia_observer, enabled: true },
     };
     render(
       <SettingsDialog
@@ -179,28 +147,7 @@ describe("SettingsDialog", () => {
         onProvidersChanged={vi.fn(async () => undefined)}
       />,
     );
-    expect(screen.getByText(/已启用（真实键鼠输入开启，每步前后复核目标/)).toBeInTheDocument();
     expect(screen.getByText(/已授权启动并复核新窗口的应用有 notepad/)).toBeInTheDocument();
-  });
-
-  it("labels the value-pattern readback verification of the input driver", () => {
-    const inputSystem = {
-      ...systemFixture,
-      driver: { ...systemFixture.driver, id: "windows-input", verification: "value_pattern" },
-      input_control: { ...systemFixture.input_control, enabled: true, real_desktop_input: true },
-    };
-    render(
-      <SettingsDialog
-        open
-        tab="system"
-        providers={providersFixture}
-        system={inputSystem}
-        onClose={vi.fn()}
-        onTabChange={vi.fn()}
-        onProvidersChanged={vi.fn(async () => undefined)}
-      />,
-    );
-    expect(screen.getByText("校验：ValuePattern 文本读回（仅 type_text）")).toBeInTheDocument();
   });
 
   it("shows the global emergency-stop hotkey as reported by the server", () => {

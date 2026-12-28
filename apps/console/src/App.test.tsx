@@ -112,9 +112,9 @@ describe("App integration", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<App />);
-    expect(await screen.findByText("描述你要完成的事", {}, { timeout: 2000 })).toBeInTheDocument();
+    expect(await screen.findByLabelText("任务目标", {}, { timeout: 2000 })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /便签 · 保存草稿/ }));
+    await user.type(screen.getByLabelText("任务目标"), "在便签里写下：确认周四发布并保存草稿");
     await user.click(screen.getByRole("button", { name: /开始任务/ }));
 
     expect(

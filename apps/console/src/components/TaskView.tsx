@@ -1,6 +1,5 @@
 import {
   ChevronDown,
-  ChevronRight,
   Circle,
   CircleAlert,
   CircleCheck,
@@ -8,7 +7,6 @@ import {
   Clock3,
   Download,
   Eye,
-  FileJson,
   History,
   Info,
   ListChecks,
@@ -31,11 +29,9 @@ import {
   formatTime,
   isActive,
   isTerminal,
-  modeDetail,
   modeLabel,
   riskLabel,
   riskTone,
-  shortId,
   stepStateLabel,
   stepStateTone,
   verificationLabel,
@@ -118,35 +114,35 @@ function resultBanner(task: Task): ResultBanner | null {
       return {
         tone: "green",
         title: "已执行，并通过环境状态验证",
-        detail: task.result_summary || "全部动作均已执行并由执行环境复核。",
+        detail: task.result_summary || "",
         code: null,
       };
     case "dry_run":
       return {
         tone: "blue",
         title: "演练完成，没有执行任何动作",
-        detail: task.result_summary || "仅生成计划预览，桌面状态未被修改。",
+        detail: task.result_summary || "",
         code: null,
       };
     case "guide_only":
       return {
         tone: "violet",
         title: "指导步骤已生成，没有执行任何动作",
-        detail: task.result_summary || "请按计划步骤由你本人操作。",
+        detail: task.result_summary || "",
         code: null,
       };
     case "unverified":
       return {
         tone: "amber",
         title: "任务已结束，但结果未通过状态验证",
-        detail: task.result_summary || "未验证的动作不会被报告为已验证完成。",
+        detail: task.result_summary || "",
         code: null,
       };
     default:
       return {
         tone: "slate",
         title: "任务已结束",
-        detail: task.result_summary || "未提供额外结果说明。",
+        detail: task.result_summary || "",
         code: null,
       };
   }
@@ -214,26 +210,10 @@ export function TaskView({
     <div className="mx-auto w-full max-w-[1200px] px-4 pb-16 pt-5 sm:px-6 lg:px-10 lg:pt-8">
       <div className="animate-rise space-y-5">
         <header className="rounded-[1.75rem] border border-ink-950/10 bg-paper-50/95 p-5 shadow-card sm:p-7">
-          <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-500">
-            <span>任务工作台</span>
-            <ChevronRight className="size-3.5" aria-hidden="true" />
-            <code className="text-ink-700">{shortId(task.id)}</code>
-          </div>
-
-          <div className="mt-4 grid gap-6 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start">
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="dark">{modeLabel(task.mode)}模式</Badge>
-                {task.status === "waiting_approval" ? (
-                  <Badge tone="amber" dot className="animate-pulse-soft">
-                    人工把关中
-                  </Badge>
-                ) : null}
-                {task.status === "queued" || task.status === "planning" || task.status === "running" ? (
-                  <Badge tone="green" dot>
-                    任务进行中
-                  </Badge>
-                ) : null}
                 <Badge tone={verificationTone(task.verification)}>
                   {verificationLabel(task.verification)}
                 </Badge>
@@ -248,7 +228,6 @@ export function TaskView({
                 </span>
                 <span>更新 {formatTime(task.updated_at, true)}</span>
                 <span className="font-mono">{task.provider_label}</span>
-                <span className="font-mono">v{task.version}</span>
               </p>
             </div>
 
@@ -354,7 +333,9 @@ export function TaskView({
                   </code>
                 ) : null}
               </div>
-              <p className="mt-1 text-sm leading-6 text-ink-700">{banner.detail}</p>
+              {banner.detail ? (
+                <p className="mt-1 text-sm leading-6 text-ink-700">{banner.detail}</p>
+              ) : null}
             </div>
           </section>
         ) : null}
@@ -364,10 +345,7 @@ export function TaskView({
             <section className="rounded-[1.75rem] border border-ink-950/10 bg-paper-50/95 p-5 shadow-card sm:p-7">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <div className="text-[11px] font-bold uppercase tracking-[0.2em] text-rail-700">
-                    Execution plan
-                  </div>
-                  <h2 className="mt-1 text-xl font-bold tracking-tight text-ink-950">执行计划与状态</h2>
+                  <h2 className="text-xl font-bold tracking-tight text-ink-950">执行计划</h2>
                 </div>
                 <Badge tone={task.total_steps > 0 ? "neutral" : "slate"}>
                   {task.total_steps > 0
@@ -420,10 +398,7 @@ export function TaskView({
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-start justify-between gap-2.5">
                               <div className="min-w-0">
-                                <div className="font-mono text-[10px] font-semibold tracking-[0.12em] text-ink-500">
-                                  STEP {String(step.index + 1).padStart(2, "0")}
-                                </div>
-                                <h3 className="mt-0.5 text-sm font-bold leading-6 text-ink-950 sm:text-[15px]">
+                                <h3 className="text-sm font-bold leading-6 text-ink-950 sm:text-[15px]">
                                   {step.title}
                                 </h3>
                               </div>
@@ -562,16 +537,10 @@ export function TaskView({
                       : "—"}
                   </span>
                 </ContextRow>
-                <ContextRow label="任务版本">
-                  <span className="font-mono">v{task.version}</span>
-                </ContextRow>
                 <ContextRow label="任务 ID">
                   <code className="break-all text-[11px] font-medium">{task.id}</code>
                 </ContextRow>
               </dl>
-              <p className="mt-3 rounded-xl border border-ink-950/8 bg-white/60 px-3 py-2.5 text-xs leading-5 text-ink-600">
-                {modeDetail(task.mode)}
-              </p>
               <a
                 href={api.exportUrl(task.id)}
                 download
@@ -583,28 +552,6 @@ export function TaskView({
               <p className="mt-2 text-[11px] leading-5 text-ink-500">
                 导出包含任务文本与审计事件，不包含 API Key。
               </p>
-            </section>
-
-            <section className="overflow-hidden rounded-[1.5rem] bg-ink-950 p-5 text-paper-50 shadow-card">
-              <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-rail-200">
-                <FileJson className="size-3.5" aria-hidden="true" />
-                Local boundary
-              </div>
-              <h2 className="mt-2 text-lg font-bold tracking-tight">只在本机工作</h2>
-              <ul className="mt-3 space-y-2.5 text-xs leading-5 text-paper-200/80">
-                <li className="flex gap-2">
-                  <span className="mt-2 size-1 shrink-0 rounded-full bg-rail-200" aria-hidden="true" />
-                  服务只绑定 127.0.0.1，远程配对与中继尚未启用。
-                </li>
-                <li className="flex gap-2">
-                  <span className="mt-2 size-1 shrink-0 rounded-full bg-rail-200" aria-hidden="true" />
-                  默认沙盒驱动不截图、不注入键鼠、不读取真实文件。
-                </li>
-                <li className="flex gap-2">
-                  <span className="mt-2 size-1 shrink-0 rounded-full bg-rail-200" aria-hidden="true" />
-                  Stop 立即可用；等待中的审批会随任务停止而失效。
-                </li>
-              </ul>
             </section>
           </aside>
         </div>
