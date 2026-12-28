@@ -20,9 +20,4 @@
 | [0014](0014-long-task-checkpoints-workflow-replay.md) | 长任务分段检查点（单段 ≤8 步、总预算 32 步、最多恢复 3 次、重启保留全验证检查点恢复资格、待审批不复活）与工作流录制回放（仅 verified 任务可编译、文本参数化、回放走同一策略/审批管线非免审批）；借鉴 OpenAdapt/Skyvern/UFO 原理自行实现，未复制代码（Skyvern AGPL 仅借原理） | Accepted |
 | [0015](0015-privacy-mask-voice-dom.md) | 按应用隐私遮罩落地（控制台/CLI/配置文件、建议清单确认才生效、决策进审计、观察与截图全路径覆盖）、离线语音分级接口（默认关闭、无引擎降级、不打包权重、悬浮语音按钮）与浏览器 DOM 只读观察（默认关闭、密码字段剔除、无点击/输入）；借鉴 Valen open-skydive/browser-use 原理自行实现，未复制代码 | Accepted |
 | [0016](0016-event-driven-watch.md) | 事件驱动感知 watch（活动期 100ms 自适应截帧、空闲退避 800ms、哈希去重+差分阈值、变化后才 OCR、命中只通知不执行、遮罩全程生效帧不落盘、wait_for_change 原语预留）；借鉴 Valen open-skydive/ThinkFlowLab openSkydive 原理自行实现，未复制代码；非实时视频监控 | Accepted |
-| [0017](0017-vision-observation-input.md) | 视觉观察输入 Preview（默认关闭；`windows-uia`/`windows-input` + `--capture-app` + `--vision` + Provider `supports_image_input` 四重门槛；内存 JPEG 帧长边 ≤1280 / ≤400 KiB / 每任务 ≤8 帧，失败降级为无图；遮罩先于采集；帧不落盘不进 SQLite/事件/导出，仅记哈希元数据；请求体带图上限 2 MiB；不新增坐标动作） | Accepted |
-| [0018](0018-coordinate-click-and-preview.md) | 坐标动作 `click_at` 与点击前预览 Preview：仅接受归一化 0–1 坐标 + 必填 label，只在附带授权窗口截图帧时可用；始终逐次审批（`approval.coordinate_click`，硬拦截照常）；步骤只存帧哈希与窗口身份，批准后执行前重新抓帧比对（`FRAME_CHANGED` 零输入）；审批卡截图 + 蓝点预览（`GET /tasks/{id}/approval-preview`，仅内存、`no-store`）；`coordinate_point` 客户区物理像素映射与光标回读；点击不验证业务效果（`unverified`） | Accepted |
-| [0019](0019-offline-voice.md) | 离线语音输入与草稿确认，显式指定本地 Vosk 模型，控制台和悬浮页按住说话，回环 PCM 仅在内存识别 | Accepted |
-| [0020](0020-native-desktop-shell.md) | Electron 桌面壳、置顶胶囊、托盘和独立沙盒服务，Windows NSIS 预览构建 | Preview |
-| [0021](0021-capsule-input-guide-revision.md) | Windows 单次桌面授权、只读高亮与打断改口 | Preview |
-| [0022](0022-capsule-visual-planning.md) | Windows 胶囊绑定已有窗口、视觉规划逐次确认、单步预览与执行前复核 | Preview |
+| [0017](0017-conversational-flow-and-ecosystem.md) | 对话式任务流（控制台/悬浮窗对话时间线：状态播报、审批卡内嵌、结果回执带验证状态、多轮追问引用上一任务新建任务；展示层升级不改审批/安全语义，真语音对话不在本轮）与生态分级开放（技能包声明式 manifest 只读发现先行、执行走回放管线；MCP 写工具/策略包/驱动插件需单独 ADR） | Accepted |

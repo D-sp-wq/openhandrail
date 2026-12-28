@@ -43,6 +43,7 @@ import {
 } from "../format";
 import { ApprovalCard } from "./ApprovalCard";
 import { Badge } from "./Badge";
+import { ConversationTimeline } from "./ConversationTimeline";
 import { Button } from "./Button";
 
 interface TaskViewProps {
@@ -53,6 +54,8 @@ interface TaskViewProps {
   actionError: string | null;
   onControl: (command: "pause" | "resume" | "stop" | "recover") => void;
   onResolve: (decision: "approve_once" | "reject") => void;
+  onFollowUp?: (goal: string) => void;
+  followUpBusy?: boolean;
 }
 
 interface ResultBanner {
@@ -198,6 +201,8 @@ export function TaskView({
   actionError,
   onControl,
   onResolve,
+  onFollowUp,
+  followUpBusy,
 }: TaskViewProps) {
   const banner = resultBanner(task);
   const active = isActive(task.status);
@@ -318,16 +323,23 @@ export function TaskView({
           </>}
         </section>}
 
-        {approval ? (
-          <ApprovalCard
-            key={task.id + approval.action_hash + task.version}
-            approval={approval}
-            busy={approvalBusy}
-            error={actionError}
-            onResolve={onResolve}
-            taskId={task.id}
-          />
-        ) : null}
+        <ConversationTimeline
+          task={task}
+          events={events}
+          onFollowUp={onFollowUp}
+          followUpBusy={followUpBusy}
+          approvalSlot={
+            approval ? (
+              <ApprovalCard
+                key={task.id + approval.action_hash + task.version}
+                approval={approval}
+                busy={approvalBusy}
+                error={actionError}
+                onResolve={onResolve}
+              />
+            ) : null
+          }
+        />
 
         {banner ? (
           <section

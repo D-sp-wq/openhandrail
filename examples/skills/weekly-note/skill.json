@@ -1,0 +1,1 @@
+{"author":"OpenHandrail contributors","description":"把周报要点写入便签草稿，并（经逐次审批后）给团队发送更新消息。执行引用名为「周报便签」的工作流模板；先用已验证任务编译同名模板，或把 workflow_template 改成你的模板 id。","id":"weekly-note","name":"周报便签","permissions":["reversible_write","external_side_effect","workflow_replay"],"schema":"openhandrail.skill-pack/v1","triggers":["写周报","周报便签","weekly note"],"version":"0.1.0","workflow_template":"周报便签"}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleAlert, LoaderCircle, Plus, Settings2 } from "lucide-react";
 import { api, ApiError } from "./api";
-import type { ProviderInfo, SystemInfo, Task, TaskEvent, TaskSummary } from "./types";
+import type { ExecutionMode, ProviderInfo, SystemInfo, Task, TaskEvent, TaskSummary } from "./types";
 import { errorMessage, isTerminal, shortId, statusDetail } from "./format";
 import { BrandMark } from "./components/BrandMark";
 import { Button } from "./components/Button";
@@ -14,7 +14,6 @@ import {
   shouldShowOnboarding,
 } from "./components/OnboardingCard";
 import { OverlayView } from "./components/OverlayView";
-import { DesktopCapsule } from "./components/DesktopCapsule";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { TaskComposer } from "./components/TaskComposer";
 import { TaskView } from "./components/TaskView";
@@ -99,44 +98,6 @@ export default function App() {
     void boot();
   }, [boot]);
 
-  // The desktop console can create a task while the capsule is hidden.
-  useEffect(() => {
-    if (!window.handrailWindow || !overlay) return;
-    let cancelled = false;
-    let pending = false;
-    const sync = async () => {
-      if (pending || busyAction || (activeTaskId && (!activeTask || !isTerminal(activeTask.status)))) return;
-      pending = true;
-      try {
-        const latest = await api.listTasks();
-        const current = latest.find(task => !isTerminal(task.status));
-        if (!cancelled && current) {
-          setView("task");
-          setActiveTaskId(current.id);
-        }
-      } catch {
-        // The next tick retries without clearing the user's draft.
-      } finally {
-        pending = false;
-      }
-    };
-    const timer = window.setInterval(sync, 1800);
-    // Returning from the settings window by clicking the capsule does not
-    // trigger the tray/hotkey event. Refresh the consent destination too.
-    const refresh = () => {
-      void sync();
-      void refreshProviders().catch(() => {});
-    };
-    const remove = window.handrailWindow.onSummon(refresh);
-    window.addEventListener("focus", refresh);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-      remove();
-    };
-  }, [overlay, activeTaskId, activeTask?.status, busyAction, refreshProviders]);
-
   // Load a selected task and its full event history once.
   useEffect(() => {
     if (view !== "task" || !activeTaskId) return;
@@ -170,7 +131,7 @@ export default function App() {
   // Cursor-based polling while a task can still make progress on the server.
   useEffect(() => {
     if (view !== "task" || !activeTaskId || !activeTask) return;
-    if (isTerminal(activeTask.status) && !activeTask.can_recover && !activeTask.input_stopping) return;
+    if (isTerminal(activeTask.status) && !activeTask.can_recover) return;
 
     let cancelled = false;
     let timer: number | undefined;
@@ -187,7 +148,7 @@ export default function App() {
           setEvents((previous) => [...previous, ...eventPage.events]);
           eventCursorRef.current = Math.max(eventCursorRef.current, eventPage.next_cursor);
         }
-        if (isTerminal(task.status) && !task.can_recover && !task.input_stopping) {
+        if (isTerminal(task.status) && !task.can_recover) {
           void refreshTasks();
           return;
         }
@@ -201,7 +162,7 @@ export default function App() {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [view, activeTaskId, activeTask?.status, activeTask?.can_recover, activeTask?.input_stopping, refreshTasks]);
+  }, [view, activeTaskId, activeTask?.status, activeTask?.can_recover, refreshTasks]);
 
   useEffect(() => {
     if (view === "task" && activeTask) {
@@ -229,27 +190,28 @@ export default function App() {
     window.scrollTo(0, 0);
   };
 
-  const handleCreate = async (input: Parameters<typeof api.createTask>[0], source?: Task, reviewed?: boolean) => {
+  const handleCreate = async (input: { goal: string; mode: ExecutionMode; provider_id: string }) => {
     setBusyAction("create");
     setComposerError(null);
     try {
-      // A stopped wait may finish writing its cancellation record after Stop returns.
-      const stopped = source?.plan.some(step => step.state === "running") ? await api.getTask(source.id) : source;
-      const task = stopped ? await api.reviseTask(stopped, input.goal, reviewed, input.vision_revision) : await api.createTask(input);
+      const task = await api.createTask(input);
       setView("task");
       setActiveTaskId(task.id);
       eventCursorRef.current = 0;
       setEvents([]);
       await refreshTasks();
       window.scrollTo(0, 0);
-      return true;
     } catch (error) {
       setComposerError(errorMessage(error));
-      if (source) await reloadActiveTask(source.id);
-      return false;
     } finally {
       setBusyAction(null);
     }
+  };
+
+  // 多轮追问：引用上一任务上下文新建任务，沿用其模式与 Provider（ADR 0017）。
+  const handleFollowUp = async (goal: string) => {
+    if (!activeTask) return;
+    await handleCreate({ goal, mode: activeTask.mode, provider_id: activeTask.provider_id });
   };
 
   const reloadActiveTask = async (taskId: string) => {
@@ -366,18 +328,19 @@ export default function App() {
   }
 
   if (overlay) {
-    const Surface = window.handrailWindow ? DesktopCapsule : OverlayView;
     return (
-      <Surface
+      <OverlayView
         providers={providers}
         system={system}
         task={view === "task" ? activeTask : null}
         busyAction={busyAction}
         composerError={composerError}
         actionError={actionError}
-        onCreate={handleCreate}
+        onCreate={(input) => void handleCreate(input)}
         onControl={(command) => void handleControl(command)}
         onResolve={(decision) => void handleResolve(decision)}
+        events={events}
+        onFollowUp={(goal) => void handleFollowUp(goal)}
       />
     );
   }
@@ -493,7 +456,6 @@ export default function App() {
               driverId={system?.driver.id}
               allowedApps={system?.allowed_apps}
               dictation={system?.local_dictation}
-              voice={system?.voice}
               busy={busyAction === "create"}
               showDemoEntry={!showOnboarding}
               error={composerError}
@@ -510,6 +472,8 @@ export default function App() {
               actionError={actionError}
               onControl={(command) => void handleControl(command)}
               onResolve={(decision) => void handleResolve(decision)}
+              onFollowUp={(goal) => void handleFollowUp(goal)}
+              followUpBusy={busyAction === "create"}
             />
           ) : (
             <div className="mx-auto flex min-h-[55dvh] w-full max-w-[900px] flex-col items-center justify-center px-6 text-center">

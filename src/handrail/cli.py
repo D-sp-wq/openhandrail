@@ -18,12 +18,7 @@ from .drivers.windows_input_driver import WindowsInputDriver, input_supported
 from .drivers.windows_input import SYSTEM_APPS
 from .drivers.windows_apps import registrations
 from .drivers.desktop_stream import DesktopStream
-from .drivers.windows_vision import (
-    MAX_VISION_FRAME_BYTES,
-    MAX_VISION_FRAMES_PER_TASK,
-    VISION_FRAME_MAX_EDGE,
-    WindowVision,
-)
+from .drivers.windows_vision import WindowVision
 from .drivers.windows_uia_driver import WindowsUiaObserverDriver, uia_supported
 from .hotkey import (
     DEFAULT_HOTKEY,
@@ -52,9 +47,10 @@ from .privacy_mask import (
     save_mask_config_file,
     with_suggestions,
 )
+from .skill_packs import default_skill_dirs, discover_skill_packs, load_manifest
 from .voice import VoiceInputService
 from .watch import VisionWatchSource, WatchEngine, WatchService, WatchSpec, format_watch
-from .providers import CATALOG, MAX_REQUEST_BYTES, build_provider, make_config
+from .providers import CATALOG, build_provider, make_config
 from .validation import DEFAULT_KEY_ENV, format_validation, run_validation
 from .runtime import ControlPlane
 from .server import make_server, serve_forever
@@ -105,21 +101,6 @@ def build_driver(name: str, allowed_apps: tuple[str, ...] = (), registered=None)
     raise ValueError(f"未知驱动：{name}")
 
 
-def _voice_options(parser: argparse.ArgumentParser, *, status: bool = False) -> None:
-    parser.add_argument("--enable" if status else "--voice", action="store_true", dest="voice",
-                        help="启用本地 Vosk 识别（默认关闭，不下载模型）")
-    parser.add_argument("--voice-model", type=Path, metavar="DIR", help="已解压的本地 Vosk 模型目录")
-    parser.add_argument("--voice-language", choices=("zh-CN", "en-US"), default="zh-CN",
-                        help="所选模型的语言标签，默认 zh-CN")
-    parser.add_argument("--tier" if status else "--voice-tier", choices=("lite", "standard", "high"),
-                        dest="voice_tier", default="lite", help="本地模型分级标签，不改变模型")
-
-
-def _voice_service(args: argparse.Namespace) -> VoiceInputService:
-    return VoiceInputService(enabled=args.voice, tier=args.voice_tier, model=args.voice_model,
-                             language=args.voice_language)
-
-
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="handrail",
@@ -134,7 +115,10 @@ def _build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--data-dir", type=Path, default=None)
     serve.add_argument("--web-dir", type=Path, default=None)
     serve.add_argument("--dictation", action="store_true", help="启用浏览器本地听写入口，需浏览器支持和单独授权")
-    _voice_options(serve)
+    serve.add_argument("--voice", action="store_true",
+                       help="启用离线语音输入抽象层（默认关闭；无本地引擎时明确降级，不联网）")
+    serve.add_argument("--voice-tier", choices=("lite", "standard", "high"), default="lite",
+                       help="离线语音分级（轻量/标准/高精度；不打包模型权重）")
     serve.add_argument("--browser-dom", action="store_true",
                        help="启用浏览器 DOM 只读观察状态（默认关闭；无点击/输入能力）")
     serve.add_argument("--mask-app", action="append", default=[], metavar="PATTERN=MODE",
@@ -149,13 +133,6 @@ def _build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--mask-region", action="append", default=[], metavar="X,Y,W,H",
                        help="截图及 OCR 前遮蔽客户区像素矩形，可重复指定。")
     serve.add_argument("--ocr-context", action="store_true", help="将允许窗口的本地 OCR 文字加入所选模型上下文")
-    serve.add_argument(
-        "--vision", action="store_true",
-        help=(
-            "启用视觉输入（ADR 0017）：把授权窗口的内存截图（不落盘）发给声明支持图像输入的模型；"
-            "默认关闭，需同时指定 --capture-app 与 windows-uia / windows-input 驱动"
-        ),
-    )
     mobile = serve.add_argument_group("可选手机伴侣")
     mobile.add_argument("--mobile-relay", metavar="HOST:PORT", help="主动连接自托管公网中继的 TLS 控制端口")
     mobile.add_argument("--relay-ca", type=Path, help="可选中继专用 CA 证书")
@@ -268,10 +245,11 @@ def _build_parser() -> argparse.ArgumentParser:
     mask_cmd.add_argument("--config", type=Path, default=None, help="改为读写该 JSON 配置文件")
 
     voice_cmd = sub.add_parser(
-        "voice", help="离线语音分级与本地模型状态"
+        "voice", help="离线语音分级与状态（接口先行：默认关闭、无引擎降级、不打包权重）"
     )
     voice_cmd.add_argument("action", choices=("status", "tiers"), nargs="?", default="status")
-    _voice_options(voice_cmd, status=True)
+    voice_cmd.add_argument("--enable", action="store_true", help="按已启用状态展示（仍需本地引擎）")
+    voice_cmd.add_argument("--tier", choices=("lite", "standard", "high"), default="lite")
 
     checkpoints_cmd = sub.add_parser(
         "checkpoints", help="列出任务检查点与恢复资格（只读，不执行/不批准）"
@@ -320,11 +298,21 @@ def _build_parser() -> argparse.ArgumentParser:
                            help="读取控制台遮罩配置并把 watch 事件写入审计（可选）")
     watch_cmd.add_argument("--json", action="store_true", dest="as_json", help="输出 JSON 结果")
 
+    skills_cmd = sub.add_parser(
+        "skills",
+        help="技能包（生态扩展，只读）：list 发现列举 / validate 校验 manifest；执行仍走工作流回放与审批",
+    )
+    skills_cmd.add_argument("action", choices=("list", "validate"), nargs="?", default="list")
+    skills_cmd.add_argument("target", nargs="?", default=None,
+                            help="validate 时为 skill.json 路径")
+    skills_cmd.add_argument("--dir", type=Path, action="append", default=[],
+                            help="list 时的扫描目录，可重复（默认数据目录 skills/ 与 ./skills）")
+    skills_cmd.add_argument("--data-dir", type=Path, default=None)
+
     doctor = sub.add_parser("doctor", help="输出本地能力与环境自检，不联网、不截屏")
     doctor.add_argument("--json", action="store_true", dest="as_json")
     doctor.add_argument("--data-dir", type=Path, default=None)
     doctor.add_argument("--web-dir", type=Path, default=None)
-    _voice_options(doctor)
     return parser
 
 
@@ -355,9 +343,6 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     if not 30 <= args.approval_ttl <= 600:
         print("错误：审批有效期必须在 30–600 秒之间。", file=sys.stderr)
         return 2
-    if args.vision and not args.capture_app:
-        print("错误：--vision 需要同时用 --capture-app NAME.EXE 显式授权可截图的进程。", file=sys.stderr)
-        return 2
     try:
         stop_hotkey = parse_hotkey_setting(args.stop_hotkey)
         summon_hotkey = parse_hotkey_setting(args.summon_hotkey)
@@ -369,12 +354,10 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         driver = build_driver(args.driver, tuple(args.allow_app), registrations(args.app, args.window))
         stream = DesktopStream(args.screen_mask) if args.mobile_stream else None
         vision = None
-        if args.capture_app or args.ocr_context or args.mask_region or args.vision:
+        if args.capture_app or args.ocr_context or args.mask_region:
             if args.driver not in ("windows-input", "windows-uia"):
                 raise ValueError("截图只适用于 Windows UIA 或受控输入驱动。")
-            vision = WindowVision(
-                args.capture_app, args.mask_region, context=args.ocr_context, vision=args.vision
-            )
+            vision = WindowVision(args.capture_app, args.mask_region, context=args.ocr_context)
     except ValueError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2
@@ -387,7 +370,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     )
     plane.vision = vision
     plane.stream = stream
-    plane.voice = _voice_service(args)
+    plane.voice = VoiceInputService(enabled=args.voice, tier=args.voice_tier)
     plane.browser_dom = BrowserDomObserver(enabled=args.browser_dom)
     try:
         startup_mask = _resolve_mask_config(
@@ -458,12 +441,6 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         f"控制台仅本机回环访问；驱动：{caps.display_name}（真实输入：{'开启' if caps.real_input else '关闭'}）。按 Ctrl+C 停止。",
         flush=True,
     )
-    if vision is not None and vision.vision:
-        print(
-            f"视觉输入：已启用（授权进程：{', '.join(vision.apps)}；仅对声明支持图像输入的模型附带；"
-            "截图仅内存、不落盘、失败降级为无图规划）",
-            flush=True,
-        )
     if hotkey_controller is not None:
         hotkey_status = hotkey_controller.status()
         if hotkey_status["enabled"]:
@@ -504,9 +481,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
     return 0
 
 
-def _doctor_payload(
-    data_dir: Path, web_dir: Path, *, voice: VoiceInputService | None = None,
-) -> dict[str, object]:
+def _doctor_payload(data_dir: Path, web_dir: Path) -> dict[str, object]:
     vault = default_credential_vault()
     hotkey_label = parse_hotkey(DEFAULT_HOTKEY).display
     if hotkey_supported():
@@ -599,30 +574,20 @@ def _doctor_payload(
         "emergency_stop": emergency_stop,
         "summon_hotkey": summon_hotkey_info,
         "perception_fusion": FusedObserver(enabled=False).describe(),
-        "vision_input": {
-            "supported": bool(uia_supported()),
-            "default_enabled": False,
-            "requires": ["--vision", "--capture-app NAME.EXE", "--driver windows-input|windows-uia"],
-            "providers_with_image_input": sorted(
-                provider_id for provider_id, caps in CATALOG.items() if caps.supports_image_input
-            ),
-            "limits": {
-                "max_frame_edge": VISION_FRAME_MAX_EDGE,
-                "max_frame_bytes": MAX_VISION_FRAME_BYTES,
-                "max_frames_per_task": MAX_VISION_FRAMES_PER_TASK,
-                "max_request_bytes": MAX_REQUEST_BYTES,
-            },
-            "frames_persisted": False,
-            "note": (
-                "视觉输入 Preview（ADR 0017），默认关闭：handrail serve --driver windows-input "
-                "--capture-app NAME.EXE --vision 显式启用；把授权窗口的内存截图（不落盘、不进 SQLite/事件/导出）"
-                "发给支持图像输入的模型；隐私遮罩先于采集；失败/超时降级为无图规划；真实视觉模型尚未实测。"
-            ),
-        },
         "privacy_mask": MaskConfig().describe(),
-        "voice": (voice or VoiceInputService()).status(),
+        "voice": VoiceInputService(enabled=False).status(),
         "browser_dom": BrowserDomObserver(enabled=False).describe(),
         "watch": WatchService().status(),
+        "skill_packs": {
+            "schema": "openhandrail.skill-pack/v1",
+            "read_only_discovery": True,
+            "command": "handrail skills list",
+            "note": (
+                "技能包为本地声明式 manifest（名称/触发词/工作流模板引用/权限声明），"
+                "发现与列举只读；执行走工作流回放管线与逐次审批，不能绕过策略。"
+                "见 docs/ecosystem.md。"
+            ),
+        },
         "provider_validation": {
             "command": "handrail validate-provider",
             "note": (
@@ -647,7 +612,7 @@ def _doctor_payload(
 def _cmd_doctor(args: argparse.Namespace) -> int:
     data_dir = (args.data_dir or default_data_dir()).expanduser().resolve()
     web_dir = (args.web_dir or default_web_dir()).expanduser().resolve()
-    payload = _doctor_payload(data_dir, web_dir, voice=_voice_service(args))
+    payload = _doctor_payload(data_dir, web_dir)
     if args.as_json:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
@@ -698,17 +663,16 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
     else:
         print("唤起热键：当前平台不支持（仅 Windows；可手动打开 /?overlay=1）")
     print("感知融合只读观察：默认关闭（handrail observe --enable-perception-fusion 显式启用；密码剔除、截图不落盘）")
-    print("视觉输入：默认关闭（handrail serve --driver windows-input --capture-app NAME.EXE --vision 显式启用；截图仅内存不落盘，视觉模型尚未实测，见 ADR 0017）")
     mask = payload["privacy_mask"]
     print(
         f"按应用隐私遮罩：已配置 {mask['rule_count']} 条规则"
         "（建议清单默认不生效；handrail mask suggest 查看、apply-suggestions 确认应用）"
     )
-    voice = payload["voice"]
-    print(f"离线语音：{voice['state']} · {voice['engine']} · {voice['language']}。{voice['hint']}")
+    print("离线语音：默认关闭（接口先行、无引擎降级文字输入；handrail voice status 查看分级）")
     print("浏览器 DOM 只读观察：默认关闭（handrail observe --enable-browser-dom --dom-snapshot FILE；无点击/输入能力）")
     print("Provider 验证矩阵：handrail validate-provider（沙盒探针、脱敏报告；真实模型尚未实测）")
     print("事件驱动 watch：默认关闭（handrail watch --capture-app NAME.EXE --success TEXT 显式启动；命中只通知不执行、帧不落盘，非实时视频监控）")
+    print("技能包生态：只读发现（handrail skills list；声明式 manifest，执行走工作流回放与逐次审批，不能绕过策略）")
     return 0
 
 
@@ -990,7 +954,8 @@ def _cmd_mask(args: argparse.Namespace) -> int:
 
 
 def _cmd_voice(args: argparse.Namespace) -> int:
-    status = _voice_service(args).status() if args.action == "status" else VoiceInputService().status()
+    service = VoiceInputService(enabled=args.enable, tier=args.tier)
+    status = service.status()
     if args.action == "tiers":
         print(json.dumps({"tiers": status["tiers"],
                           "note": "体积为参考量级（未实测）；本项目不打包/下载模型权重，许可证逐项核模型卡。"},
@@ -1079,6 +1044,28 @@ def _cmd_workflows(args: argparse.Namespace) -> int:
         plane.repo.close()
 
 
+def _cmd_skills(args: argparse.Namespace) -> int:
+    try:
+        if args.action == "validate":
+            if not args.target:
+                print("错误：validate 需要 skill.json 路径。", file=sys.stderr)
+                return 2
+            pack = load_manifest(Path(args.target).expanduser())
+            print(json.dumps({"valid": True, "pack": pack}, ensure_ascii=False, indent=2))
+            return 0
+        if args.dir:
+            roots = [path.expanduser() for path in args.dir]
+        else:
+            data_dir = (args.data_dir or default_data_dir()).expanduser()
+            roots = default_skill_dirs(data_dir)
+        result = discover_skill_packs(roots)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if not result["errors"] else 1
+    except AppError as exc:
+        print(f"错误：{exc.message}", file=sys.stderr)
+        return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -1106,6 +1093,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_voice(args)
     if args.command == "watch":
         return _cmd_watch(args)
+    if args.command == "skills":
+        return _cmd_skills(args)
     parser.print_help()
     return 0
 

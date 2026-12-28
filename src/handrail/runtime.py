@@ -19,6 +19,7 @@ from typing import Any
 
 from . import __version__
 from . import checkpoints
+from . import skill_packs
 from . import workflow_templates
 from .workflows import parse_workflow, plan_windows
 from .domain import (
@@ -36,14 +37,10 @@ from .domain import (
     Plan,
     PlanStep,
     PolicyAction,
-    RiskLevel,
     StepState,
     TaskStatus,
     VerificationStatus,
-    VisionFrame,
     action_hash,
-    canonical_json,
-    sha256_hex,
     isoformat,
     new_id,
     parse_iso,
@@ -52,18 +49,11 @@ from .domain import (
 from .drivers.base import DesktopDriver
 from .drivers.sandbox import SandboxDriver
 from .drivers.windows_probe import probe_supported
-from .drivers.windows_vision import (
-    MAX_VISION_FRAME_BYTES,
-    MAX_VISION_FRAMES_PER_TASK,
-    VISION_FRAME_MAX_EDGE,
-    build_vision_frame,
-)
 from .drivers.windows_input_driver import ACTION_RESULT_CONTRACT, LAUNCH_CODES, input_supported
 from .drivers.windows_uia_driver import uia_supported
 from .hotkey import DEFAULT_HOTKEY, DEFAULT_SUMMON_HOTKEY, hotkey_supported
 from .providers import (
     CATALOG,
-    MAX_REQUEST_BYTES,
     DemoProvider,
     ModelProvider,
     ProviderConfig,
@@ -135,9 +125,6 @@ class ControlPlane:
         self.repo = repository
         self.driver: DesktopDriver = driver or SandboxDriver()
         self.vision = None
-        # 等待审批的坐标点击所绑定的内存截图帧（ADR 0018）；仅用于点击前预览，
-        # 不落盘、不进任务 JSON，审批解决/任务停止或结束时清除。
-        self._approval_frames: dict[str, VisionFrame] = {}
         self.stream = None
         self.policy = SafetyPolicy()
         self.vault = vault or SessionVault()
@@ -147,7 +134,6 @@ class ControlPlane:
         self._sessions: dict[str, _TaskSession] = {}
         self._private_sandboxes: dict[str, SandboxDriver] = {}
         self._last_shared_task: str | None = None
-        self._revision_source: str | None = None
         self._recovery_id: str | None = None
         self._provider_revision = {provider_id: 0 for provider_id in CATALOG}
         self._threads: set[threading.Thread] = set()
@@ -173,11 +159,9 @@ class ControlPlane:
             audit=self.repo.append_audit,
             mask_config_provider=lambda: self.mask_config,
             source_factory=lambda mask: VisionWatchSource(self.vision, mask),
-            source_available=lambda: self.vision is not None and not getattr(self.driver, "capsule_input", False),
+            source_available=lambda: self.vision is not None,
         )
         self._load_persisted_mask()
-        if getattr(self.driver, "capsule_input", False):
-            self.driver.masked = lambda app: self.mask_config.decision_detail(app)["decision"] != "allow"
         self._load_persisted_providers()
         self._recover_interrupted_tasks()
 
@@ -250,8 +234,6 @@ class ControlPlane:
         return self.watch.status()
 
     def start_watch(self, spec: WatchSpec) -> dict[str, Any]:
-        if getattr(self.driver, "capsule_input", False):
-            raise AppError("CAPSULE_CAPTURE_DENIED", "桌面视觉授权不包含持续监看。", status=403)
         return self.watch.start(spec)
 
     def stop_watch(self, *, by: str = "user") -> dict[str, Any]:
@@ -421,8 +403,6 @@ class ControlPlane:
                 )
 
     def shutdown(self, timeout: float = 3.0) -> None:
-        if getattr(self.driver, "capsule_input", False):
-            self.driver.clear_highlight()
         self.watch.stop(by="shutdown")
         if self._summon_hotkey is not None:
             try:
@@ -453,7 +433,6 @@ class ControlPlane:
         return {
             **caps.to_dict(),
             "config": {
-                "revision": self._provider_revision[provider_id],
                 "model": state["model"],
                 "base_url": state["base_url"],
                 "has_api_key": bool(state["api_key"]),
@@ -621,10 +600,7 @@ class ControlPlane:
 
     # ---------------------------------------------------------------- system
     def system_info(self) -> dict[str, Any]:
-        capsule = getattr(self.driver, "capsule_input", False)
         return {
-            "capsule_vision": bool(capsule and getattr(self.vision, "vision", False)),
-            "capsule_windows": sorted(self.driver.registered) if capsule else [],
             "name": "OpenHandrail",
             "version": __version__,
             "runtime": "python",
@@ -661,7 +637,6 @@ class ControlPlane:
                 else {},
             },
             "privacy_mask": self.mask_config.describe(),
-            "vision_input": self.vision_input_info(),
             "voice": self.voice.status(),
             "browser_dom": self.browser_dom.describe(),
             "watch": self.watch.status(),
@@ -681,114 +656,6 @@ class ControlPlane:
             "boundary": "local-loopback-only",
             "remote_pairing": "disabled",
         }
-
-    def vision_input_info(self) -> dict[str, Any]:
-        """Read-only status of the opt-in vision observation input (ADR 0017)."""
-
-        vision = self.vision
-        enabled = bool(vision is not None and getattr(vision, "vision", False) is True)
-        apps = list(getattr(vision, "apps", ()) or ()) if vision is not None else []
-        return {
-            "supported": bool(uia_supported()),
-            "enabled": enabled,
-            "capture_apps": apps if enabled else [],
-            "providers_with_image_input": sorted(
-                provider_id for provider_id, caps in CATALOG.items() if caps.supports_image_input
-            ),
-            "frames_persisted": False,
-            "limits": {
-                "max_frame_edge": VISION_FRAME_MAX_EDGE,
-                "max_frame_bytes": MAX_VISION_FRAME_BYTES,
-                "max_frames_per_task": MAX_VISION_FRAMES_PER_TASK,
-                "max_request_bytes": MAX_REQUEST_BYTES,
-            },
-            "note": (
-                "胶囊视觉规划 Preview（ADR 0022），默认关闭。启用后，每次确认才会向所选模型发送"
-                "当前授权窗口的画面与控件信息。截图只在内存中，采集失败则停止。"
-            ) if getattr(self.driver, "capsule_input", False) else (
-                "视觉输入 Preview（ADR 0017），默认关闭：仅在 windows-uia / windows-input 驱动下，"
-                "同时显式指定 --vision 与 --capture-app 才采集；截图只在内存，不落盘、不进 SQLite/事件/导出；"
-                "隐私遮罩先于采集；只对声明 supports_image_input 的 Provider 附带图像；"
-                "失败/超时降级为无图规划；真实视觉模型尚未实测。"
-            ),
-        }
-
-    def approval_preview(self, task_id: str) -> dict[str, Any]:
-        """Ephemeral preview of a coordinate click or a visual capsule action."""
-
-        with self._lock:
-            self._sweep_expired_locked()
-            task = self.repo.get_task(task_id)
-            if task is None:
-                raise AppError("TASK_NOT_FOUND", "任务不存在。", status=404)
-            pending = task.get("pending_approval") or {}
-            action = pending.get("action") if isinstance(pending.get("action"), dict) else {}
-            step_seq = pending.get("step_seq")
-            plan = task.get("plan") or []
-            step = plan[step_seq] if isinstance(step_seq, int) and 0 <= step_seq < len(plan) else {}
-            binding = step.get("target_frame") if isinstance(step, dict) else None
-            frame = self._approval_frames.get(task_id)
-            visual = task.get("capsule_vision")
-            if (task["status"] != TaskStatus.WAITING_APPROVAL.value
-                    or (not visual and action.get("type") != ActionType.CLICK_AT)
-                    or (visual and frame and self.driver.masked(frame.app))):
-                self._approval_frames.pop(task_id, None)
-                raise AppError("APPROVAL_PREVIEW_UNAVAILABLE", "当前没有可用的审批预览画面。", status=409)
-            if (
-                not isinstance(binding, dict)
-                or frame is None
-                or frame.sha256 != binding.get("sha256")
-            ):
-                raise AppError("APPROVAL_PREVIEW_UNAVAILABLE", "当前没有可用的审批预览画面。", status=409)
-            return {
-                "task_id": task_id,
-                "step_seq": step_seq,
-                "action_hash": pending.get("action_hash"),
-                "x": action.get("x"),
-                "y": action.get("y"),
-                "target_rect": binding.get("target_rect"),
-                "label": action.get("label"),
-                "mime": frame.mime,
-                "width": frame.width,
-                "height": frame.height,
-                "jpeg": frame.data_b64,
-                "frames_persisted": False,
-                "note": "仅展示本次规划的内存截图，批准仅对当前画面生效。",
-            }
-
-    @staticmethod
-    def _frame_window_binding(observation: Observation) -> dict[str, Any] | None:
-        state = observation.state if isinstance(observation.state, dict) else {}
-        window = state.get("window")
-        if not isinstance(window, dict):
-            return None
-        try:
-            hwnd = int(window.get("hwnd") or 0)
-            pid = int(window.get("pid") or 0)
-        except (TypeError, ValueError):
-            return None
-        if hwnd <= 0 or pid <= 0:
-            return None
-        binding: dict[str, Any] = {
-            "hwnd": hwnd,
-            "pid": pid,
-            "process": str(window.get("process") or ""),
-            "title": str(window.get("title") or ""),
-        }
-        if window.get("runtime_id"):
-            binding["runtime_id"] = str(window["runtime_id"])
-        return binding
-
-    def _vision_frames_used(self, task_id: str) -> int:
-        """Count frames already attached across this task's planning segments."""
-
-        return sum(
-            1
-            for event in self.repo.list_events(task_id)
-            if event["type"] == "observation.captured"
-            and isinstance((event.get("payload") or {}).get("vision_frame"), dict)
-            and event["payload"]["vision_frame"].get("attached") is True
-        )
 
     def _credential_vault_info(self) -> dict[str, Any]:
         persistent = bool(self.vault.persistent)
@@ -824,10 +691,6 @@ class ControlPlane:
             task = self.repo.get_task(task_id)
             if task is None:
                 raise AppError("TASK_NOT_FOUND", "任务不存在。", status=404)
-            if task.get("can_revise") and self._revision_source != task_id:
-                task["can_revise"] = False
-            if task.get("input_stopping") and task_id not in self._sessions:
-                task.pop("input_stopping")
             return task
 
     def get_events(self, task_id: str, after_seq: int = 0) -> dict[str, Any]:
@@ -853,8 +716,7 @@ class ControlPlane:
 
     def create_task(self, *, goal: str, mode: str = "act", provider_id: str = "demo",
                     private_sandbox: bool = False, remote_desktop: bool = False,
-                    vision_revision: int | None = None,
-                    _workflow: dict[str, Any] | None = None, _revision: dict | None = None) -> dict[str, Any]:
+                    _workflow: dict[str, Any] | None = None) -> dict[str, Any]:
         if private_sandbox and provider_id != "demo":
             raise AppError("INVALID_DRIVER", "独立沙盒仅供演示任务使用。", status=422)
         if not isinstance(goal, str):
@@ -874,23 +736,8 @@ class ControlPlane:
             raise AppError("INVALID_MODE", "mode 必须是 act、dry_run 或 guide。", status=422) from exc
         if not isinstance(provider_id, str) or provider_id not in CATALOG:
             raise AppError("INVALID_PROVIDER", "未知的模型 Provider。", status=422)
-        capsule = getattr(self.driver, "capsule_input", False)
-        visual = capsule and provider_id != "demo"
-        if capsule:
-            if remote_desktop or private_sandbox or _workflow:
-                raise AppError("CAPSULE_LOCAL_ONLY", "真实胶囊不接受远程任务或工作流回放。", status=403)
-            if not visual:
-                self.driver.validate_goal(cleaned_goal, execution_mode)
 
         with self._lock:
-            if visual:
-                if (not getattr(self.vision, "vision", False) or not CATALOG[provider_id].supports_image_input
-                        or type(vision_revision) is not int):
-                    raise AppError("VISION_CONSENT_REQUIRED", "请先授权视觉并确认本次模型和截图传输。", status=403)
-                if vision_revision != self._provider_revision[provider_id]:
-                    raise AppError("PROVIDER_CHANGED", "视觉模型配置已改变，请重新核对发送目标。", status=409)
-                if self._sessions or self.repo.unfinished_tasks():
-                    raise AppError("VISION_BUSY", "当前还有任务，不能排队延迟截取前台窗口。", status=409)
             self._provider_locked(provider_id)  # validates config before creating any task
             if len(self.repo.unfinished_tasks()) >= MAX_ACTIVE_TASKS:
                 raise AppError(
@@ -930,12 +777,7 @@ class ControlPlane:
                 "error_message": None,
                 "result_summary": "",
             }
-            if visual:
-                task["capsule_vision"] = True
-            if _revision:
-                task["revision"] = _revision
             self.repo.save_task(task)
-            self._revision_source = None
             self.repo.append_event(
                 task["id"],
                 "task.created",
@@ -951,45 +793,6 @@ class ControlPlane:
                 self._private_sandboxes[task["id"]] = SandboxDriver()
             self._start_worker_locked(task["id"], resume=False)
             return task
-
-    def revise_task(self, task_id: str, *, goal: str, expected_version: int, reviewed_input: bool = False,
-                    vision_revision: int | None = None) -> dict[str, Any]:
-        """Start a new plan only after the original was stopped. Never copy approvals."""
-        with self._lock:
-            source = self._require_task_locked(task_id)
-            if type(expected_version) is not int or type(reviewed_input) is not bool:
-                raise AppError("INVALID_REVISION", "改口必须提供已停止任务的版本。", status=422)
-            self._check_version(source, expected_version)
-            if (self._revision_source != task_id or source["status"] != "stopped" or not source.get("can_revise")
-                    or source["driver_id"] != self.driver.capabilities().id
-                    or source["provider_revision"] != self._provider_revision[source["provider_id"]]
-                    or self.repo.unfinished_tasks()):
-                raise AppError("REVISION_STALE", "改口上下文已变化，请核对现场后新建任务。", status=409)
-            if task_id in self._sessions:
-                raise AppError("REVISION_BUSY", "正在停止原任务，请稍后再提交改口。", status=409)
-            if source.get("revision_review_required"):
-                if not reviewed_input:
-                    raise AppError("REVISION_REVIEW_REQUIRED", "请先核对记事本中已写入的内容。", status=409)
-                self.driver.validate_interrupted_input(goal, source["plan"][source["current_step"]])
-            done = source["plan"][:source["current_step"]]
-            cp = source.get("checkpoint") or {}
-            if done and (self._last_shared_task != task_id or not cp.get("verified")
-                         or cp.get("prefix_digest") != checkpoints.prefix_digest(source)
-                         or any(s["state"] != "done" or s["verification"] != "verified" for s in done)):
-                raise AppError("REVISION_UNVERIFIED", "已执行动作尚未全部验证，请核对现场。", status=409)
-            prior = list((source.get("revision") or {}).get("verified_steps", []))
-            prior.extend({key: step[key] for key in ("action", "source_app", "decision", "rule_id", "verification")}
-                         for step in done)
-            if len(prior) >= MAX_TASK_STEPS:
-                raise AppError("STEP_BUDGET_EXCEEDED", "任务已达到总步数上限。", status=409)
-            revised = self.create_task(goal=goal, mode=source["mode"], provider_id=source["provider_id"],
-                                       vision_revision=vision_revision,
-                                       _revision={"source_task_id": task_id, "verified_steps": prior})
-            self.repo.append_event(task_id, "task.revised", {"next_task_id": revised["id"],
-                                                             "reviewed_input": bool(source.get("revision_review_required"))})
-            self.repo.append_event(revised["id"], "task.revision_started",
-                                   {"source_task_id": task_id, "verified_steps": len(prior)})
-            return revised
 
     def pause_task(self, task_id: str, expected_version: int | None = None) -> dict[str, Any]:
         with self._lock:
@@ -1099,6 +902,19 @@ class ControlPlane:
     def list_workflows(self) -> list[dict[str, Any]]:
         return self.repo.list_workflow_templates()
 
+    def list_skill_packs(self) -> dict[str, Any]:
+        """Read-only skill-pack discovery (ecosystem tier 1, ADR 0017).
+
+        Listing never creates, approves or executes anything; running a
+        pack's referenced template still goes through replay_workflow.
+        """
+        from pathlib import Path
+
+        data_dir = None
+        if self.repo.path != ":memory:":
+            data_dir = Path(self.repo.path).parent
+        return skill_packs.discover_skill_packs(skill_packs.default_skill_dirs(data_dir))
+
     def delete_workflow(self, template_id: str) -> dict[str, Any]:
         if not self.repo.delete_workflow_template(template_id):
             raise AppError("WORKFLOW_NOT_FOUND", "工作流模板不存在。", status=404)
@@ -1158,8 +974,6 @@ class ControlPlane:
         if self.stream:
             self.stream.stop()
         self.watch.stop(by=by)
-        if getattr(self.driver, "capsule_input", False):
-            self.driver.clear_highlight()
         with self._lock:
             tasks = self.repo.unfinished_tasks()
             for task in tasks:
@@ -1235,26 +1049,8 @@ class ControlPlane:
         return status
 
     def _stop_task_locked(self, task: dict[str, Any], *, by: str, summary: str) -> None:
-        # Reserve the source while a capsule input is stopping. Only a confirmed
-        # interruption may become revisable, and only after manual review.
-        stopping_input = getattr(self.driver, "capsule_input", False) and not task.get("capsule_vision") and any(
-            step["state"] == "running" and step["action"]["type"] == "type_text"
-            and step["source_app"].lower() == "notepad.exe" and "notepad" in self.driver.allowed_apps
-            for step in task["plan"])
-        if stopping_input:
-            task["input_stopping"] = True
-        task["can_revise"] = (
-            task["mode"] == "act" and not task.get("workflow") and not task.get("remote_desktop")
-            and task["id"] not in self._private_sandboxes
-            and not any(step["state"] == "failed" or
-                        (step["state"] == "running" and step["action"]["type"] != "wait")
-                        for step in task["plan"])
-            and (not task["current_step"] or bool((task.get("checkpoint") or {}).get("verified")))
-        )
-        self._revision_source = task["id"] if task["can_revise"] or stopping_input else None
         task["status"] = TaskStatus.STOPPED.value
         task["pending_approval"] = None
-        self._approval_frames.pop(task["id"], None)
         task["verification"] = VerificationStatus.UNVERIFIED.value
         task["result_summary"] = summary
         task["updated_at"] = isoformat()
@@ -1304,7 +1100,7 @@ class ControlPlane:
                 action = Action.from_dict(step["action"])
             except AppError as exc:
                 raise AppError("ACTION_HASH_MISMATCH", "待审批动作已无法通过校验。", status=409) from exc
-            recomputed_hash = self._approval_hash(task, step_seq, action)
+            recomputed_hash = action_hash(task_id, step_seq, action)
             if pending.get("action_hash") != action_hash_value or recomputed_hash != action_hash_value:
                 raise AppError("ACTION_HASH_MISMATCH", "审批绑定的动作哈希不匹配，已拒绝执行。", status=409)
 
@@ -1328,7 +1124,6 @@ class ControlPlane:
                 step["result_summary"] = "用户拒绝执行该动作。"
                 step["approval"] = None
                 task["pending_approval"] = None
-                self._approval_frames.pop(task_id, None)
                 self.repo.append_event(
                     task_id,
                     "approval.resolved",
@@ -1351,7 +1146,6 @@ class ControlPlane:
             }
             task["pending_approval"] = None
             task["status"] = TaskStatus.RUNNING.value
-            self._approval_frames.pop(task_id, None)
             self._persist_locked(task)
             self.repo.append_event(
                 task_id,
@@ -1362,13 +1156,6 @@ class ControlPlane:
             return task
 
     # -------------------------------------------------------------- internals
-    @staticmethod
-    def _approval_hash(task, index, action):
-        digest = action_hash(task["id"], index, action)
-        if task.get("capsule_vision"):
-            return sha256_hex(canonical_json({"action_hash": digest, "frame": task["plan"][index].get("target_frame")}))
-        return digest
-
     def _require_task_locked(self, task_id: str) -> dict[str, Any]:
         task = self.repo.get_task(task_id)
         if task is None:
@@ -1463,7 +1250,6 @@ class ControlPlane:
         task["status"] = TaskStatus.FAILED.value
         task["verification"] = VerificationStatus.UNVERIFIED.value
         task["pending_approval"] = None
-        self._approval_frames.pop(task["id"], None)
         task["error_code"] = code
         task["error_message"] = message
         task["result_summary"] = message
@@ -1596,9 +1382,8 @@ class ControlPlane:
                     self._invalidate_recovery_locked("driver_in_use")
                 if not isinstance(self.driver, SandboxDriver) or mode == ExecutionMode.ACT:
                     self._last_shared_task = task_id
-        visual = task.get("capsule_vision", False)
         if observation is None:
-            observation = session.driver.observe_visual(goal) if visual else session.driver.observe(goal)
+            observation = session.driver.observe(goal)
             if offset and checkpoints.frame_digest(observation) != task["checkpoint"]["frame_digest"]:
                 raise AppError("CHECKPOINT_CHANGED", "窗口、控件或应用状态与检查点不一致，未恢复执行。")
         session.driver.bind_plan(observation)
@@ -1606,72 +1391,20 @@ class ControlPlane:
         # above is untouched and approval/policy semantics do not change.
         observation, mask_detail = apply_mask_to_observation(observation, self.mask_config)
         self.audit_mask_decision(mask_detail, surface="observation", task_id=task_id)
-        # Only this ephemeral planning copy carries OCR text and (ADR 0017) an
-        # in-memory screenshot frame. Never put them in checkpoints, audit
-        # payloads, SQLite, exports or the normal task response; only bounded
-        # frame metadata (hash/bytes/size) goes to the event below.
+        # Only this ephemeral planning copy carries OCR text. Never put it in
+        # checkpoints, audit payloads or the normal mobile task response.
         vision = self.vision
-        ocr_allowed = bool(
-            vision and vision.context and task["provider_id"] != "demo"
-            and mask_detail["decision"] == "allow"
-            and observation.app.lower() in vision.apps and session.driver is self.driver
-        )
-        vision_on = bool(vision is not None and getattr(vision, "vision", False) is True)
-        frame_meta: dict[str, Any] | None = None
-        frame_allowed = False
-        if vision_on:
-            if task["provider_id"] == "demo" or task.get("workflow") or task.get("remote_desktop"):
-                frame_meta = {"attached": False, "reason": "NOT_APPLICABLE"}
-            elif getattr(provider.caps, "supports_image_input", False) is not True:
-                frame_meta = {"attached": False, "reason": "PROVIDER_UNSUPPORTED"}
-            elif mask_detail["decision"] != "allow":
-                # 隐私遮罩先于采集：deny / mask_all 一律不截图（fail-closed）。
-                frame_meta = {"attached": False, "reason": "MASKED"}
-            elif observation.app.lower() not in vision.apps:
-                frame_meta = {"attached": False, "reason": "APP_NOT_AUTHORIZED"}
-            elif session.driver is not self.driver:
-                frame_meta = {"attached": False, "reason": "SHARED_DRIVER_REQUIRED"}
-            elif self._vision_frames_used(task_id) >= MAX_VISION_FRAMES_PER_TASK:
-                frame_meta = {"attached": False, "reason": "FRAME_BUDGET_EXHAUSTED"}
-            else:
-                frame_allowed = True
-        frames: tuple[VisionFrame, ...] = ()
-        ocr_scan_text = ""
-        if ocr_allowed or frame_allowed:
+        if (vision and vision.context and task["provider_id"] != "demo"
+                and mask_detail["decision"] == "allow"
+                and observation.app.lower() in vision.apps and session.driver is self.driver):
             self._checkpoint(task_id, session)
-            try:
-                result = vision.capture(
-                    ocr=ocr_allowed or (frame_allowed and not visual),
-                    preview=frame_allowed,
-                    expected=observation.state["window"],
-                )
-            except AppError as exc:
-                if ocr_allowed or visual:
-                    raise
-                # 视觉截图失败/超时/窗口变化一律降级为无图规划，不失败任务（ADR 0017）。
-                result = None
-                frame_meta = {"attached": False, "reason": exc.code}
-            if result is not None:
-                ocr_text = result.get("text") if isinstance(result.get("text"), str) else ""
-                if ocr_allowed:
-                    if result["status"] == "unavailable":
-                        raise AppError("OCR_UNAVAILABLE", "Windows 本地 OCR 不可用，请检查语言包。", status=503)
-                    observation = replace(
-                        observation,
-                        state={**observation.state, "ocr_text": ocr_text},
-                        untrusted_content=observation.untrusted_content + "\n" + ocr_text,
-                    )
-                elif frame_allowed and ocr_text:
-                    # 仅用于提示注入审计标记，不进入规划上下文（未开启 --ocr-context）。
-                    ocr_scan_text = "\n" + ocr_text
-                if frame_allowed:
-                    frame, reason = build_vision_frame(result, app=observation.app)
-                    if frame is None:
-                        frame_meta = {"attached": False, "reason": reason}
-                    else:
-                        frames = (frame,)
-                        frame_meta = {"attached": True, **frame.metadata()}
-        injection_flags = scan_untrusted_text(observation.untrusted_content + ocr_scan_text)
+            result = vision.capture(preview=False, expected=observation.state["window"])
+            if result["status"] == "unavailable":
+                raise AppError("OCR_UNAVAILABLE", "Windows 本地 OCR 不可用，请检查语言包。", status=503)
+            observation = replace(observation,
+                                  state={**observation.state, "ocr_text": result["text"]},
+                                  untrusted_content=observation.untrusted_content + "\n" + result["text"])
+        injection_flags = scan_untrusted_text(observation.untrusted_content)
         with self._lock:
             if session.stop_event.is_set():
                 raise _Stopped
@@ -1689,40 +1422,13 @@ class ControlPlane:
                     "ocr_characters": len((observation.state or {}).get("ocr_text", "")),
                     "injection_flags": injection_flags,
                     "mask_decision": mask_detail["decision"],
-                    "vision_frame": frame_meta,
                 },
             )
 
         self._checkpoint(task_id, session)
         try:
-            prior = (task.get("revision") or {}).get("verified_steps", [])
-            context = checkpoints.with_progress(observation, completed, prior)
-            if frames:
-                # 仅本次规划调用可见；不进入检查点、事件、导出或任务响应。
-                context = replace(context, frames=frames)
-            target_rect = None
-            if visual:
-                if not frames or not self._frame_window_binding(observation):
-                    raise AppError("VISION_FRAME_UNAVAILABLE", "无法获得授权窗口画面，未向模型发送请求。", status=409)
-                alias = session.driver.authorize_window(observation.state["window"])
-                # Keep local window handles, process IDs and other authorized
-                # applications out of the remote planner's request.
-                actions = ["click_element", "click_at"]
-                if alias == "notepad" or alias in session.driver.registered:
-                    actions.append("type_text")
-                state = {"capsule_mode": mode.value, "supported_actions": actions,
-                         "element_count": len(context.elements)}
-                context = replace(context, state=state)
-                plan = provider.plan(goal, context)
-                self._checkpoint(task_id, session)
-                if not plan.steps:
-                    raise AppError("NO_VISUAL_TARGET", "模型未找到可操作的目标。请切到目标窗口或换个说法。", status=409)
-                plan = session.driver.validate_visual_plan(plan, observation, mode)
-                if mode == ExecutionMode.ACT:
-                    target_rect = session.driver.preview_rect(observation, plan.steps[0].action)
-            elif getattr(session.driver, "capsule_input", False):
-                plan = session.driver.plan(goal, context, mode)
-            elif task.get("workflow"):
+            context = checkpoints.with_progress(observation, completed)
+            if task.get("workflow"):
                 plan = self._workflow_segment(task, offset)
             elif task.get("remote_desktop"):
                 plan = plan_windows(goal, context)
@@ -1733,14 +1439,12 @@ class ControlPlane:
                                       "PROVIDER_UNREACHABLE"}:
                 with self._lock:
                     task = self._require_task_locked(task_id)
-                    if session.stop_event.is_set() or task["status"] == "stopped":
-                        raise _Stopped
                     self._offer_recovery(task, session)
                     self._fail_task_locked(task, exc.code, exc.message)
                 return False
             raise
         self._checkpoint(task_id, session)
-        checkpoints.validate_segment(plan, prior + completed, observation.app)
+        checkpoints.validate_segment(plan, completed, observation.app)
 
         with self._lock:
             task = self.repo.get_task(task_id)
@@ -1750,47 +1454,29 @@ class ControlPlane:
             decisions: list[PolicyDecision] = []
             if task["provider_revision"] != self._provider_revision[task["provider_id"]]:
                 raise AppError("PROVIDER_CHANGED", "规划期间模型配置已更改。")
-            window_binding = self._frame_window_binding(observation) if frames else None
-            if frames and mode == ExecutionMode.ACT:
-                self._approval_frames[task_id] = frames[0]
-            else:
-                self._approval_frames.pop(task_id, None)
             for index, item in enumerate(plan.steps, start=offset):
                 action = item.action.normalized()
-                if action.type == ActionType.CLICK_AT and not (frames and window_binding is not None):
-                    # 坐标点击必须绑定随本次规划附带的授权窗口截图帧（ADR 0018）。
-                    decision = PolicyDecision(
-                        PolicyAction.PROHIBIT,
-                        RiskLevel.REVERSIBLE_WRITE,
-                        "policy.coordinate_requires_frame",
-                        ("坐标点击只在随规划附带授权窗口截图帧时可用；当前没有可用帧，已拒绝。",),
-                    )
-                else:
-                    decision = self._evaluate(task, session, action, mode)
+                decision = self._evaluate(task, session, action, mode)
                 decisions.append(decision)
-                step_entry: dict[str, Any] = {
-                    "index": index,
-                    "source_app": observation.app,
-                    "title": item.title,
-                    "action": action.to_dict(),
-                    "action_summary": action.describe(),
-                    "risk": decision.risk.value,
-                    "decision": decision.decision.value,
-                    "rule_id": decision.rule_id,
-                    "reasons": list(decision.reasons),
-                    "state": StepState.PENDING.value,
-                    "verification": VerificationStatus.UNVERIFIED.value,
-                    "result_summary": "",
-                    "error_code": None,
-                    "executed_at": None,
-                    "approval": None,
-                }
-                if (visual or action.type == ActionType.CLICK_AT) and frames and window_binding is not None:
-                    # 只存帧哈希与窗口身份（元数据），不存像素；执行前重新抓帧比对。
-                    step_entry["target_frame"] = {"sha256": frames[0].sha256, "window": window_binding}
-                    if target_rect:
-                        step_entry["target_frame"]["target_rect"] = target_rect
-                plan_steps.append(step_entry)
+                plan_steps.append(
+                    {
+                        "index": index,
+                        "source_app": observation.app,
+                        "title": item.title,
+                        "action": action.to_dict(),
+                        "action_summary": action.describe(),
+                        "risk": decision.risk.value,
+                        "decision": decision.decision.value,
+                        "rule_id": decision.rule_id,
+                        "reasons": list(decision.reasons),
+                        "state": StepState.PENDING.value,
+                        "verification": VerificationStatus.UNVERIFIED.value,
+                        "result_summary": "",
+                        "error_code": None,
+                        "executed_at": None,
+                        "approval": None,
+                    }
+                )
             task["summary"] = plan.summary
             task["plan_summary"] = plan.summary
             task["plan"] = completed + plan_steps
@@ -1839,9 +1525,6 @@ class ControlPlane:
                 )
 
             if mode != ExecutionMode.ACT:
-                if (not blocked and mask_detail["decision"] == "allow"
-                        and getattr(session.driver, "capsule_input", False)):
-                    session.driver.highlight(plan_steps[0]["action"] if plan_steps else {}, observation, "" if visual else goal)
                 for step, decision in zip(plan_steps, decisions):
                     step["state"] = (
                         StepState.PLANNED.value
@@ -1853,10 +1536,7 @@ class ControlPlane:
                         if mode == ExecutionMode.DRY_RUN
                         else "指导模式：请用户自行按此步骤操作。"
                     )
-                    if (not decision.prohibited and getattr(session.driver, "capsule_input", False)
-                            and (visual or step["action"]["type"] == "click_element")):
-                        step["result_summary"] = "只读定位，未点击或输入。切换窗口或 5 秒后取消高亮。"
-                    elif decision.prohibited:
+                    if decision.prohibited:
                         step["result_summary"] += " 该动作在“执行”模式下会被硬性拦截。"
                     elif decision.requires_approval:
                         step["result_summary"] += " 该动作在“执行”模式下需要逐次审批。"
@@ -1872,7 +1552,7 @@ class ControlPlane:
                 )
                 task["status"] = TaskStatus.COMPLETED.value
                 task["verification"] = verification
-                task["result_summary"] = plan.summary if not plan_steps and getattr(session.driver, "capsule_input", False) else (
+                task["result_summary"] = (
                     ("演练完成：已生成 " if mode == ExecutionMode.DRY_RUN else "指导已生成：共 ")
                     + f"{len(plan_steps)} 个步骤，未执行任何桌面动作。"
                     + blocked_note
@@ -1907,18 +1587,6 @@ class ControlPlane:
         decision = self.policy.evaluate(action, mode, target=session.driver.target_context(action))
         if decision.prohibited:
             return decision
-        if getattr(session.driver, "capsule_input", False):
-            if task.get("capsule_vision"):
-                if action.type not in (ActionType.CLICK_ELEMENT, ActionType.TYPE_TEXT, ActionType.CLICK_AT):
-                    raise AppError("INVALID_VISUAL_PLAN", "视觉任务不允许该操作。", status=403)
-                return PolicyDecision(PolicyAction.REQUIRE_APPROVAL, decision.risk, "approval.capsule_vision",
-                                      ("模型建议仅针对本次画面。请核实目标、内容与后果。", *decision.reasons))
-            if action.type not in (ActionType.OPEN_APP, ActionType.TYPE_TEXT, ActionType.CLICK_ELEMENT) and mode == ExecutionMode.ACT:
-                raise AppError("CAPSULE_LOCAL_ONLY", "真实胶囊不支持此动作。", status=403)
-            launch = action.type == ActionType.OPEN_APP
-            return PolicyDecision(PolicyAction.REQUIRE_APPROVAL, decision.risk,
-                                  "approval.capsule_launch" if launch else "approval.capsule_input",
-                                  ("即将操作真实 Windows 桌面，请核对应用和内容。", *decision.reasons))
         if not task.get("remote_desktop"):
             aliases = getattr(session.driver, "registered", {})
             if any(s["action"].get("app") in aliases for s in task["plan"]) or action.app in aliases:
@@ -1976,7 +1644,7 @@ class ControlPlane:
                     return
                 mode = ExecutionMode(task["mode"])
                 decision = self._evaluate(task, session, action, mode)
-                expected_hash = self._approval_hash(task, index, action)
+                expected_hash = action_hash(task_id, index, action)
                 step["risk"] = decision.risk.value
                 step["decision"] = decision.decision.value
                 step["rule_id"] = decision.rule_id
@@ -2052,18 +1720,9 @@ class ControlPlane:
                     },
                 )
 
-            pre_error: ActionResult | None = None
-            if action.type == ActionType.CLICK_AT or task.get("capsule_vision"):
-                # 批准后、执行前重新抓取授权窗口画面：哈希不一致则审批失效、零输入（ADR 0018）。
-                pre_error = self._verify_approval_frame(step)
-                if not pre_error and parse_iso(approval["expires_at"]) <= utc_now():
-                    pre_error = ActionResult(False, False, "复核画面时审批已过期。", "APPROVAL_EXPIRED")
-            if pre_error is not None:
-                result = pre_error
-            else:
-                if session.driver is self.driver:
-                    self._last_shared_task = task_id
-                result = session.driver.execute(action, session.stop_event)
+            if session.driver is self.driver:
+                self._last_shared_task = task_id
+            result = session.driver.execute(action, session.stop_event)
 
             # This is outside _lock: UIA can take seconds. A successful dispatch
             # and a failed postcondition are different facts in the audit trail.
@@ -2129,12 +1788,6 @@ class ControlPlane:
                 if task["status"] == TaskStatus.STOPPED.value:
                     # Stop won the race. Preserve the stop status; only record
                     # what already happened so the audit trail stays accurate.
-                    if (task.pop("input_stopping", False) and not result.executed and error_code == "STOPPED"
-                            and self._revision_source == task_id
-                            and (not index or (task.get("checkpoint") or {}).get("verified"))):
-                        task["can_revise"] = True
-                        task["revision_review_required"] = True
-                        task["result_summary"] = result.summary
                     self._persist_locked(task)
                     return
                 if not result.executed:
@@ -2177,43 +1830,6 @@ class ControlPlane:
                 raise _Stopped
             if replan and not self._plan(task_id, session, provider, frame):
                 return
-
-    def _verify_approval_frame(self, step: dict[str, Any]) -> ActionResult | None:
-        """Re-capture the authorized window and require the approved frame unchanged.
-
-        Returns ``None`` when the fresh in-memory frame matches the bound hash
-        (execution may proceed); otherwise returns an unexecuted ActionResult
-        with a stable error code so zero input is sent.
-        """
-
-        binding = step.get("target_frame")
-        vision = self.vision
-        if (
-            not isinstance(binding, dict)
-            or not isinstance(binding.get("sha256"), str)
-            or vision is None
-            or getattr(vision, "vision", False) is not True
-        ):
-            return ActionResult(
-                False, False, "缺少可复核的授权画面，已拒绝执行。", "VISION_REQUIRED"
-            )
-        try:
-            if getattr(self.driver, "capsule_input", False):
-                self.driver.authorize_window(binding.get("window") or {})
-            result = vision.capture(ocr=False, preview=True, expected=binding.get("window"))
-        except AppError as exc:
-            return ActionResult(False, False, f"无法重新截取目标窗口以复核画面：{exc.message}", exc.code)
-        frame, reason = build_vision_frame(result, app=str((binding.get("window") or {}).get("process") or ""))
-        if frame is None:
-            return ActionResult(False, False, f"重新截取的画面不可用（{reason}），已拒绝执行。", "VISION_FRAME_UNAVAILABLE")
-        if frame.sha256 != binding.get("sha256"):
-            return ActionResult(
-                False,
-                False,
-                "当前窗口画面与批准时的截图不一致，操作已取消；请重新发起任务并在预览中核对目标。",
-                "FRAME_CHANGED",
-            )
-        return None
 
     def _request_approval_locked(
         self,
@@ -2263,7 +1879,6 @@ class ControlPlane:
         )
 
     def _complete_success_locked(self, task: dict[str, Any]) -> None:
-        self._approval_frames.pop(task.get("id", ""), None)
         steps = task.get("plan", [])
         done_steps = [step for step in steps if step["state"] == StepState.DONE.value]
         # "semantic" drivers verify every action (an unverified step fails the

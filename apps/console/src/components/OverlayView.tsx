@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
-import { CircleAlert, Square, X } from "lucide-react";
-import type { ExecutionMode, ProviderInfo, SystemInfo, Task } from "../types";
+import { CircleAlert, Mic, Square, X } from "lucide-react";
+import type { ExecutionMode, ProviderInfo, SystemInfo, Task, TaskEvent } from "../types";
 import { isActive, statusDetail, statusTone } from "../format";
 import { ApprovalCard } from "./ApprovalCard";
 import { Badge } from "./Badge";
 import { BrandMark } from "./BrandMark";
 import { Button } from "./Button";
+import { ConversationTimeline } from "./ConversationTimeline";
 import { TaskComposer } from "./TaskComposer";
 
-export interface OverlayViewProps {
+interface OverlayViewProps {
   providers: ProviderInfo[];
   system: SystemInfo | null;
   task: Task | null;
@@ -18,6 +19,8 @@ export interface OverlayViewProps {
   onCreate: (input: { goal: string; mode: ExecutionMode; provider_id: string }) => void;
   onControl: (command: "pause" | "resume" | "stop" | "recover") => void;
   onResolve: (decision: "approve_once" | "reject") => void;
+  events?: TaskEvent[];
+  onFollowUp?: (goal: string) => void;
 }
 
 /**
@@ -35,6 +38,8 @@ export function OverlayView({
   onCreate,
   onControl,
   onResolve,
+  events = [],
+  onFollowUp,
 }: OverlayViewProps) {
   const [closeHint, setCloseHint] = useState(false);
 
@@ -88,6 +93,26 @@ export function OverlayView({
           </p>
         ) : null}
 
+        <div className="mb-3 flex flex-wrap items-center gap-2.5 rounded-xl border border-ink-950/10 bg-white/80 px-3.5 py-2.5">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={system?.voice?.state !== "ready"}
+            title={system?.voice?.hint ?? "离线语音默认关闭"}
+            aria-label="离线语音输入"
+          >
+            <Mic className="size-4" aria-hidden="true" />
+            离线语音
+          </Button>
+          <span role="status" className="text-xs leading-5 text-ink-600">
+            {system?.voice
+              ? system.voice.state === "ready"
+                ? "本地引擎可用，识别文本仅填入草稿，请核对后提交。"
+                : system.voice.hint
+              : "离线语音默认关闭；启用需显式开关与本地引擎，不联网、不上传音频。"}
+          </span>
+        </div>
+
         <TaskComposer
           key={task?.id ?? "new-task"}
           compact
@@ -98,7 +123,6 @@ export function OverlayView({
           driverId={system?.driver.id}
           allowedApps={system?.allowed_apps}
           dictation={system?.local_dictation}
-          voice={system?.voice}
           busy={busyAction === "create"}
           error={composerError}
           onCreate={onCreate}
@@ -116,10 +140,7 @@ export function OverlayView({
                     </Badge>
                     <span className="text-xs text-ink-500">当前任务</span>
                   </div>
-                  <p className="mt-2 break-words text-sm font-bold leading-6 text-ink-950">{task.goal}</p>
-                  {task.result_summary ? (
-                    <p className="mt-1.5 text-sm leading-6 text-ink-700">{task.result_summary}</p>
-                  ) : null}
+                  {/* 目标与结果由下方对话时间线呈现，此处只保留状态与停止。 */}
                 </div>
                 {isActive(task.status) ? (
                   <Button
@@ -145,16 +166,24 @@ export function OverlayView({
               ) : null}
             </div>
 
-            {approval ? (
-              <ApprovalCard
-                key={task.id + approval.action_hash + task.version}
-                approval={approval}
-                busy={approvalBusy}
-                error={actionError}
-                onResolve={onResolve}
-                taskId={task.id}
-              />
-            ) : null}
+            <ConversationTimeline
+              compact
+              task={task}
+              events={events}
+              onFollowUp={onFollowUp}
+              followUpBusy={busyAction === "create"}
+              approvalSlot={
+                approval ? (
+                  <ApprovalCard
+                    key={task.id + approval.action_hash + task.version}
+                    approval={approval}
+                    busy={approvalBusy}
+                    error={actionError}
+                    onResolve={onResolve}
+                  />
+                ) : null
+              }
+            />
           </section>
         ) : null}
       </main>

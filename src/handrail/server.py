@@ -3,7 +3,7 @@
 Security boundary for v0.1:
 * Bind to loopback only; reject non-loopback Host headers (DNS rebinding).
 * Reject cross-origin state-changing requests (CSRF) and set a strict CSP.
-* JSON mutation bodies capped at 64 KiB. Only ADR 0019 accepts bounded PCM.
+* JSON-only mutation bodies with a 64 KiB cap; no CORS headers.
 * Stable, sanitized error envelopes with no stack traces or credentials.
 """
 
@@ -14,7 +14,6 @@ import logging
 import mimetypes
 import re
 import secrets
-import select
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,7 +23,6 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .domain import AppError, new_id
 from .runtime import ControlPlane
-from .voice import MAX_PCM_BYTES
 from .watch import WatchSpec
 
 logger = logging.getLogger("handrail.server")
@@ -113,10 +111,8 @@ class HandrailHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", cache_control)
-            if close and "Connection" not in (extra_headers or {}):
-                self.send_header("Connection", "close")
             for key, value in _SECURITY_HEADERS.items():
-                if key == "Permissions-Policy" and (self.server.dictation or self.server.plane.voice.ready):
+                if key == "Permissions-Policy" and self.server.dictation:
                     value = value.replace("microphone=()", "microphone=(self)")
                 self.send_header(key, value)
             if extra_headers:
@@ -167,8 +163,6 @@ class HandrailHandler(BaseHTTPRequestHandler):
                 self._validate_origin()
             self._dispatch(request_id)
         except ApiError as exc:
-            # A rejected request may still have unread PCM in the input buffer.
-            # Never parse it as the next request line or log its contents.
             self._send_json(
                 exc.status,
                 {
@@ -176,7 +170,6 @@ class HandrailHandler(BaseHTTPRequestHandler):
                     "request_id": request_id,
                 },
                 extra_headers=exc.headers or None,
-                close=True,
             )
         except AppError as exc:
             self._send_json(
@@ -185,7 +178,6 @@ class HandrailHandler(BaseHTTPRequestHandler):
                     "error": {"code": exc.code, "message": exc.message, "details": exc.details},
                     "request_id": request_id,
                 },
-                close=True,
             )
         except Exception:  # pragma: no cover - defensive containment
             logger.exception("Unhandled request error request_id=%s", request_id)
@@ -240,18 +232,18 @@ class HandrailHandler(BaseHTTPRequestHandler):
         ):
             raise ApiError(403, "ORIGIN_FORBIDDEN", "已拒绝跨站请求。")
 
-    def _body_length(self) -> int:
-        if "Transfer-Encoding" in self.headers:
+    def _read_json(self) -> dict[str, Any]:
+        if self.headers.get("Transfer-Encoding"):
             raise ApiError(400, "INVALID_BODY", "不支持分块传输编码。")
         raw_length = self.headers.get("Content-Length")
         if raw_length is None:
             raise ApiError(400, "INVALID_BODY", "缺少 Content-Length。")
-        if len(self.headers.get_all("Content-Length")) != 1 or not re.fullmatch(r"[0-9]{1,12}", raw_length):
+        try:
+            length = int(raw_length)
+        except ValueError as exc:
+            raise ApiError(400, "INVALID_BODY", "Content-Length 无效。") from exc
+        if length < 0:
             raise ApiError(400, "INVALID_BODY", "Content-Length 无效。")
-        return int(raw_length)
-
-    def _read_json(self) -> dict[str, Any]:
-        length = self._body_length()
         if length > MAX_BODY_BYTES:
             raise ApiError(413, "BODY_TOO_LARGE", "请求体不得超过 64 KiB。", headers={"Connection": "close"})
         if length == 0:
@@ -326,7 +318,7 @@ class HandrailHandler(BaseHTTPRequestHandler):
             bridge = self.server.companion
             info = plane.system_info()
             info["local_dictation"] = self.server.dictation
-            info["vision"] = plane.vision.describe() if plane.vision and not info["capsule_vision"] else None
+            info["vision"] = plane.vision.describe() if plane.vision else None
             info["allowed_apps"] = list(getattr(plane.driver, "allowed_apps", ()))
             if bridge:
                 info["remote_transport"] = "relay" if bridge.relay else "lan"
@@ -338,8 +330,6 @@ class HandrailHandler(BaseHTTPRequestHandler):
 
         if resource == "capture" and len(segments) == 3 and plane.vision:
             self._require_method("POST")
-            if getattr(plane.driver, "capsule_input", False):
-                raise ApiError(403, "CAPSULE_CAPTURE_DENIED", "桌面截图仅限已授权的视觉规划。")
             data = self._read_json()
             if data.get("confirm") is not True or type(data.get("ocr")) is not bool:
                 raise ApiError(422, "CONFIRMATION_REQUIRED", "需要确认本次截图及文字识别方式。")
@@ -366,17 +356,6 @@ class HandrailHandler(BaseHTTPRequestHandler):
             )
             self._send_json(200, {"privacy_mask": updated})
             return
-
-        if resource == "voice":
-            if len(segments) == 3:
-                self._require_method("GET")
-                self._send_json(200, {"voice": plane.voice.status()})
-                return
-            if segments[3:] == ["transcribe"]:
-                self._require_method("POST")
-                self._transcribe()
-                return
-            raise ApiError(404, "NOT_FOUND", "接口不存在。")
 
         if resource == "watch":
             if len(segments) == 3 and self.command == "GET":
@@ -444,38 +423,13 @@ class HandrailHandler(BaseHTTPRequestHandler):
             self._workflows(segments)
             return
 
+        if resource == "skills" and len(segments) == 3:
+            # 技能包只读发现（ADR 0017）：无写接口，执行走工作流回放。
+            self._require_method("GET")
+            self._send_json(200, plane.list_skill_packs())
+            return
+
         raise ApiError(404, "NOT_FOUND", "接口不存在。")
-
-    def _transcribe(self) -> None:
-        voice = self.server.plane.voice
-        voice.require_ready()
-        length = self._body_length()
-        if length > MAX_PCM_BYTES:
-            raise ApiError(413, "VOICE_AUDIO_TOO_LARGE", "录音最多 30 秒。")
-        if not length or length % 2:
-            raise ApiError(422, "VOICE_INVALID_PCM", "需要非空的 16 kHz 单声道 PCM16LE 音频。")
-        if self.headers.get("Content-Type", "").lower() != "application/octet-stream":
-            raise ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "录音需使用 application/octet-stream。")
-        previous = self.connection.gettimeout()
-        try:
-            self.connection.settimeout(5)
-            audio = self.rfile.read(length)
-        except TimeoutError:
-            raise ApiError(408, "VOICE_READ_TIMEOUT", "读取录音超时。") from None
-        finally:
-            self.connection.settimeout(previous)
-        if len(audio) != length:
-            raise ApiError(400, "INVALID_BODY", "录音长度不完整。")
-
-        def disconnected() -> bool:
-            try:
-                readable, _, _ = select.select([self.connection], [], [], 0)
-                return bool(readable) and not self.connection.recv(1, socket.MSG_PEEK)
-            except OSError:
-                return True
-
-        result = voice.transcribe(audio, cancelled=disconnected)
-        self._send_json(200, result.to_dict())
 
     def _providers(self, segments: list[str]) -> None:
         plane = self.server.plane
@@ -565,8 +519,7 @@ class HandrailHandler(BaseHTTPRequestHandler):
                 provider_id = body.get("provider_id", "demo")
                 if not isinstance(goal, str) or not isinstance(mode, str) or not isinstance(provider_id, str):
                     raise ApiError(422, "INVALID_REQUEST", "goal、mode、provider_id 必须是字符串。")
-                task = plane.create_task(goal=goal, mode=mode, provider_id=provider_id,
-                                         vision_revision=body.get("vision_revision"))
+                task = plane.create_task(goal=goal, mode=mode, provider_id=provider_id)
                 self._send_json(201, {"task": task})
                 return
             if self.command == "DELETE":
@@ -600,24 +553,6 @@ class HandrailHandler(BaseHTTPRequestHandler):
                 payload,
                 extra_headers={"Content-Disposition": f'attachment; filename="openhandrail-{task_id}.json"'},
             )
-            return
-        if len(segments) == 5 and segments[4] == "approval-preview":
-            self._require_method("GET")
-            self._send_json(
-                200,
-                plane.approval_preview(task_id),
-                extra_headers={"Cache-Control": "no-store"},
-            )
-            return
-        if len(segments) == 5 and segments[4] == "revise":
-            self._require_method("POST")
-            body = self._read_json()
-            if set(body) - {"reviewed_input", "vision_revision"} != {"goal", "expected_version"}:
-                raise ApiError(422, "INVALID_REVISION", "改口需要新目标和已停止任务的版本。")
-            task = plane.revise_task(task_id, goal=body["goal"], expected_version=body["expected_version"],
-                                     reviewed_input=body.get("reviewed_input", False),
-                                     vision_revision=body.get("vision_revision"))
-            self._send_json(201, {"task": task})
             return
         if len(segments) == 5 and segments[4] == "control":
             self._require_method("POST")
