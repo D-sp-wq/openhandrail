@@ -2,8 +2,23 @@
 
 const { contextBridge, ipcRenderer } = require("electron");
 
-// Expose fixed UI operations only. No raw ipcRenderer, file or task access.
-contextBridge.exposeInMainWorld("handrailWindow", {
+// Only the trusted dashboard has workspace access. The remote browser
+// window runs in its own session without any preload.
+if (process.argv.includes("--handrail-dashboard")) {
+  async function request(channel, ...args) {
+    const reply = await ipcRenderer.invoke(channel, ...args);
+    if (reply.error) throw new Error(reply.error);
+    return reply.result;
+  }
+  contextBridge.exposeInMainWorld("handrailBrowser", {
+    open: url => request("workspace:open", url),
+    inspect: () => request("workspace:inspect"),
+    act: action => request("workspace:act", action),
+  });
+  contextBridge.exposeInMainWorld("handrailOffice", {
+    save: (kind, data) => request("workspace:save", kind, data),
+  });
+} else contextBridge.exposeInMainWorld("handrailWindow", {
   hide: () => ipcRenderer.send("capsule:hide"),
   yieldFocus: () => ipcRenderer.send("capsule:yield"),
   console: () => ipcRenderer.send("capsule:console"),

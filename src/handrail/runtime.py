@@ -632,6 +632,20 @@ class ControlPlane:
         )
         return build_provider(config)
 
+    def text_request(self, provider_id: str, revision: int, system: str, user: str, max_tokens: int) -> str:
+        """Bind one text request to the destination the user reviewed. Never persist source data."""
+        with self._lock:
+            if not isinstance(provider_id, str) or provider_id == "demo" or provider_id not in CATALOG:
+                raise AppError("INVALID_PROVIDER", "请选择已配置的真实模型。", status=422)
+            if type(revision) is not int or revision != self._provider_revision[provider_id]:
+                raise AppError("PROVIDER_CHANGED", "模型配置已更改，请刷新并重新确认。", status=409)
+            provider = self._provider_locked(provider_id)
+        reply = provider.generate(system, user, max_tokens)
+        with self._lock:
+            if revision != self._provider_revision[provider_id]:
+                raise AppError("PROVIDER_CHANGED", "模型配置已更改，已丢弃原回答。", status=409)
+        return reply
+
     # ---------------------------------------------------------------- system
     def system_info(self) -> dict[str, Any]:
         capsule = getattr(self.driver, "capsule_input", False)

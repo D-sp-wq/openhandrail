@@ -125,6 +125,26 @@ npm --prefix apps/desktop/shell start -- "--desktop-window=first=$first" "--desk
 
 启用语音后，执行或等待审批期间按下「按住打断改口」即请求停止并取消审批倒计时。即使没有录到音，停止请求依然生效。松开后仅填入新草稿。单独说「停」「停止」「停一下」或「stop」保留旧草稿。没有后台持续监听。
 
+## 网页与文档
+
+从胶囊打开完整控制台，在「新建任务」中选择「网页与文档」。导入、编辑和导出无需配置模型。资料只保留在当前界面，离开工作区前请另存。
+
+1. 粘贴文字，导入 4 MiB 以内的 DOCX 或 XLSX，或在桌面版输入可信的公开网址并选「打开独立网页」。读取网页会替换当前资料，可还原上一份。网页使用临时会话，不共享已登录的浏览器。只允许同源 GET 和 HEAD，依赖跨站资源或登录的页面可能不完整。
+2. 核对标题、正文和表格。Word 读取静态段落和表格，Excel 主要读取首张可见工作表。文件中的宏、公式和外部关系可能导致拒绝导入。正文最多 12,000 字，表格最多 250 行、32 列、每格 2,000 字，合计 32,000 字。界面提示截断时请先检查缺失的内容。
+3. 需要模型帮助时，选已配置的文本模型，输入「按项目整理本周进展，按负责人列出未完成事项，缺失日期留空」。点击「核对发送内容」，检查模型、地址和资料，再选「仅本次允许发送」。原始文件留在本机，发送内容包括标题、正文和所有表格行。标题可能含文件名。停止等待会丢弃后续结果，已发送的内容无法撤回。
+4. 可选「允许建议网页操作」并核对控件和操作摘要。模型每次可提出一项点击、填写或滚动建议。选「前往网页核对」并确认系统提示后执行。页面变化需重新读取。核对结果后可以再请求一次建议，累计 8 步后仅整理文档。页面可读取填写的内容，请勿输入敏感信息。也可展开「网页操作」手动选择控件。
+5. 核对模型生成的数字、姓名和日期，编辑后选「导出 Word」或「导出 Excel」。桌面版只另存新文件，浏览器版请求下载。Excel 表格按文字写入，标题和正文放入说明页。不会保留原文档排版、公式或图片。
+
+### 本地模型示例
+
+自行准备 llama-server 和支持 JSON 输出的 GGUF 文本模型。下面用本机测试过的文件名示范，在仓库根目录运行。模型文件和可执行程序均未提交到仓库。
+
+```powershell
+& .\build\real-model\bin\llama-server.exe -m .\build\real-model\qwen2.5-1.5b-instruct-q5_k_m.gguf --host 127.0.0.1 --port 19437 --alias handrail-qwen -c 8192 -np 1 --no-webui
+```
+
+在「模型设置」中选择 OpenAI 兼容接口，填写地址 `http://127.0.0.1:19437/v1` 和模型名 `handrail-qwen`。仅限文本处理，视觉规划另需能读图的模型。小模型的上下文容量和指令遵循能力有限，请先用少量资料试用。
+
 ## 可选的按住说话
 
 先按[离线语音说明](privacy-voice-dom.md)在运行服务的 Python 环境安装 Vosk 并准备本地模型。设置模型路径启用按钮。Windows 上额外设置 PTT 开关可用 Ctrl+Alt+V 全局唤起并按住说话。第一次允许麦克风后重新按住，松开后核对草稿再自行提交。快捷键未注册时仍能用按钮。
@@ -136,7 +156,20 @@ $env:OPENHANDRAIL_DESKTOP_PTT = "1"
 npm --prefix apps/desktop/shell start
 ```
 
-默认安装包不含 Vosk 绑定或模型。若自行构建含绑定的版本，先在构建环境安装 Vosk，设置 `OPENHANDRAIL_BUILD_VOSK=1`，并核对分发许可。模型仍需外部提供。
+默认构建不含 Vosk 绑定。若自行构建含绑定的版本，先在构建环境安装 Vosk，设置 `OPENHANDRAIL_BUILD_VOSK=1`，并核对分发许可。模型仍需外部提供。
+
+## 分句语音对话
+
+使用含 Vosk 绑定的构建和已解压的 [Vosk 中文模型](https://alphacephei.com/vosk/models)。请先从托盘退出旧实例，再设置路径启动。以下示例使用本地测试目录。
+
+```powershell
+$env:OPENHANDRAIL_DESKTOP_VOICE_MODEL = (Resolve-Path "build/real-model/vosk-model-small-cn-0.22").Path
+& .\dist\desktop\win-unpacked\OpenHandrail.exe
+```
+
+胶囊选「语音对话」，默认仅本机识别。可问「进度如何」，说「停止任务」或「改成」加新目标。改口后请检查草稿，语音不能提交任务或代替审批。首次授权麦克风后可能需要重新开启对话。
+
+选择已配置的模型并明确同意后，本轮问题和最近三轮对话文字会发往所选模型。录音只在本机分句转写。等待模型时可直接说话打断。设备有相应本地声音时可选「本机播报」，播放中暂停收音，可点「打断回答」。按 Esc、失去焦点或隐藏胶囊会退出，连续静音 60 秒关闭麦克风。
 
 ## 构建和验证
 
@@ -147,7 +180,8 @@ npm --prefix apps/desktop/shell run smoke
 npm --prefix apps/desktop/shell run package -- --win --x64
 $env:HANDRAIL_TEST_BINARY = (Resolve-Path "dist/desktop/win-unpacked/OpenHandrail.exe").Path
 npm --prefix apps/desktop/shell run smoke
-python scripts/checksums.py generate --output dist/desktop/SHA256SUMS "dist/desktop/OpenHandrail-Continuous-0.4.0-beta.1-x64.exe"
+node apps/desktop/shell/test/workspace-smoke.cjs
+python scripts/checksums.py generate --output dist/desktop/SHA256SUMS "dist/desktop/OpenHandrail-Workspace-0.4.0-beta.1-x64.exe"
 python scripts/checksums.py verify dist/desktop/SHA256SUMS
 ```
 
@@ -159,4 +193,12 @@ Windows 的 `smoke` 还会用 Python 检查原生高亮区域、穿透标志、�
 
 上述 Windows 实测还会打开同一测试进程的两个独立窗口，分三次批准，分别核对写入「甲」、切换窗口、写入「乙」的结果。测试窗口隐藏编辑光标以稳定画面，正式应用保留原样。运行 `python -m pytest -q tests/test_vision_loop.py tests/test_continuous_cross_apps.py` 可复测模拟窗口的跨应用审批和异常处理。真实模型驱动多个实际应用的连续任务仍待验证。
 
-Windows x64 已验证源码和打包后的 EXE。打包后的服务使用本机模拟模型和自建 Win32 窗口测过两轮操作。第一轮点击「确定」，验证「已展开」按钮出现后，第二轮单独批准向编辑框输入 `test` 并回读。NSIS 未签名，干净系统安装卸载、物理热键、真实语音、系统通知送达尚未实测。macOS DMG 和 Linux AppImage、deb 仅有构建配置。暂不提供自动更新。桌面渲染器禁止打开外部链接或下载，桌面版任务可在控制台查看，暂不支持文件导出。
+Windows x64 已验证源码和打包后的 EXE。打包后的服务使用本机模拟模型和自建 Win32 窗口测过两轮操作。第一轮点击「确定」，验证「已展开」按钮出现后，第二轮单独批准向编辑框输入 `test` 并回读。NSIS 未签名，干净系统安装卸载、物理热键、真实麦克风、系统通知送达尚未实测。macOS DMG 和 Linux AppImage、deb 仅有构建配置。暂不提供自动更新。桌面控制台的网页和 Office 文件均通过专用接口操作。
+
+另外已在打包后的应用内验证测试网页读取、编辑、另存 Excel 和回读。以下可选测试需要上文的模型路径、打包程序路径与一段内容为「请帮我打开记事本」的 WAV 音频。语音测试直接使用文件流，未打开物理麦克风。文本模型测试临时启动本机服务并在结束后关闭。
+
+```powershell
+node apps/desktop/shell/test/voice-smoke.cjs build/real-model/voice-test.wav 打开记事本
+$env:PYTHONPATH = "$PWD/src"
+python scripts/test_local_workbench.py build/real-model/bin/llama-server.exe build/real-model/qwen2.5-1.5b-instruct-q5_k_m.gguf
+```

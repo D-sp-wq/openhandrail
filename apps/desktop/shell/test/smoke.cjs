@@ -33,6 +33,12 @@ async function smoke() {
     assert.match(invalid.headers.get("content-security-policy"), /connect-src 'self'/);
     assert.match(invalid.headers.get("permissions-policy"), /microphone=\(\)/);
     const native = await desktop.browserWindow(page);
+    // The first ready-to-show handler clears any previous border. Wait for it
+    // before drawing the test highlight, even when the DOM is already ready.
+    await native.evaluate(win => win.isVisible() || new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Capsule did not appear")), 8000);
+      win.once("show", () => { clearTimeout(timer); resolve(true); });
+    }));
     assert.ok(await native.evaluate(win => win.isAlwaysOnTop()));
     if (process.platform === "win32") {
       const result = await desktop.evaluate(async ({ app, BrowserWindow, screen }) => {
@@ -43,6 +49,7 @@ async function smoke() {
         marker.highlight(screen.dipToScreenRect(null, { x: 50, y: 60, width: 180, height: 60 }));
         await new Promise(resolve => setTimeout(resolve, 300));
         const borders = BrowserWindow.getAllWindows().filter(win => win !== original);
+        if (!borders.length) throw new Error("Highlight did not appear");
         const rects = borders.map(win => ({ ...win.getBounds(), visible: win.isVisible(), focusable: win.isFocusable(),
           hwnd: win.getNativeWindowHandle().readUInt32LE() }));
         const region = fromApp("node:child_process").execFileSync("python", ["-c", `

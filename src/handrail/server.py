@@ -3,7 +3,7 @@
 Security boundary for v0.1:
 * Bind to loopback only; reject non-loopback Host headers (DNS rebinding).
 * Reject cross-origin state-changing requests (CSRF) and set a strict CSP.
-* JSON mutation bodies capped at 64 KiB. Only ADR 0019 accepts bounded PCM.
+* JSON mutations default to 64 KiB. Office and workbench have separate bounds.
 * Stable, sanitized error envelopes with no stack traces or credentials.
 """
 
@@ -26,6 +26,7 @@ from .domain import AppError, new_id
 from .runtime import ControlPlane
 from .voice import MAX_PCM_BYTES
 from .watch import WatchSpec
+from . import workbench
 
 logger = logging.getLogger("handrail.server")
 
@@ -250,10 +251,10 @@ class HandrailHandler(BaseHTTPRequestHandler):
             raise ApiError(400, "INVALID_BODY", "Content-Length 无效。")
         return int(raw_length)
 
-    def _read_json(self) -> dict[str, Any]:
+    def _read_json(self, limit: int = MAX_BODY_BYTES) -> dict[str, Any]:
         length = self._body_length()
-        if length > MAX_BODY_BYTES:
-            raise ApiError(413, "BODY_TOO_LARGE", "请求体不得超过 64 KiB。", headers={"Connection": "close"})
+        if length > limit:
+            raise ApiError(413, "BODY_TOO_LARGE", f"请求体不得超过 {limit // 1024} KiB。", headers={"Connection": "close"})
         if length == 0:
             raise ApiError(400, "INVALID_JSON", "请求体必须是非空 JSON 对象。")
         content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
@@ -367,7 +368,23 @@ class HandrailHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"privacy_mask": updated})
             return
 
+        if segments[2:] == ["office", "read"]:
+            self._require_method("POST")
+            self._send_json(200, workbench.read_file(self._read_json(6 * 1024 * 1024)))
+            return
+        if segments[2:] == ["office", "write"]:
+            self._require_method("POST")
+            self._send_json(200, workbench.write_file(self._read_json(384 * 1024)))
+            return
+        if segments[2:] == ["workbench", "plan"]:
+            self._require_method("POST")
+            self._send_json(200, workbench.plan(plane, self._read_json(384 * 1024)))
+            return
         if resource == "voice":
+            if segments[3:] == ["dialogue"]:
+                self._require_method("POST")
+                self._send_json(200, workbench.dialogue(plane, self._read_json()))
+                return
             if len(segments) == 3:
                 self._require_method("GET")
                 self._send_json(200, {"voice": plane.voice.status()})

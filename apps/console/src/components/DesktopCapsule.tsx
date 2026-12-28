@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, GripHorizontal, PanelsTopLeft, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, GripHorizontal, PanelsTopLeft, Square, X } from "lucide-react";
 import { isActive, modeLabel, statusDetail, statusTone } from "../format";
 import { capsuleIntent } from "../capsuleIntent";
 import { CapsuleProgress } from "./CapsuleProgress";
@@ -11,6 +11,7 @@ import { BrandMark } from "./BrandMark";
 import { Button } from "./Button";
 import type { OverlayViewProps } from "./OverlayView";
 import { VoiceButton } from "./VoiceButton";
+import { VoiceDialogue } from "./VoiceDialogue";
 
 declare global {
   interface Window {
@@ -39,6 +40,8 @@ export function DesktopCapsule({
   const [mode, setMode] = useState<ExecutionMode>("act");
   const [provider, setProvider] = useState("demo");
   const [speaking, setSpeaking] = useState(false);
+  const [dialogueTask, setDialogueTask] = useState<string | null>(null);
+  const dialogue = dialogueTask === (task?.id ?? "") && system?.voice?.state === "ready";
   const [reviseId, setReviseId] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [countdown, setCountdown] = useState(0);
@@ -65,7 +68,7 @@ export function DesktopCapsule({
   const ready = !!selected?.config.configured && (!visual || (visionEnabled && selected.supports_image_input &&
     !!selected.config.model && !!selected.config.base_url && Number.isInteger(selected.config.revision)));
   const guideOnly = intent.guide && mode === "act";
-  const canStart = !!goal.trim() && !active && !busyAction && !speaking && ready &&
+  const canStart = !!goal.trim() && !active && !busyAction && !speaking && !dialogue && ready &&
     !(revision && guideOnly) && (!continuous || !!scope?.length) &&
     !task?.input_stopping && (!revision?.revision_review_required || reviewed);
   const locked = !!countdown || transfer !== null;
@@ -110,6 +113,7 @@ export function DesktopCapsule({
   }
 
   function hide() {
+    setDialogueTask(null);
     cancelTransfer();
     setCancelApproval(n => n + 1);
     shell.hide();
@@ -143,6 +147,7 @@ export function DesktopCapsule({
   }
 
   function submit() {
+    if (dialogue) return;
     if (askHistory && !busyAction && !speaking && !locked) {
       setRecap(n => n + 1);
       setGoal("");
@@ -204,7 +209,7 @@ export function DesktopCapsule({
           <GripHorizontal aria-hidden className="mx-auto size-5 text-rail-200/60" />
           <span className="text-xs text-rail-200">{summon?.enabled ? summon.hotkey_label : "托盘唤起"}</span>
           <button disabled={locked} className="focus-ring rounded-lg p-2 hover:bg-white/15" aria-label="打开完整控制台"
-            title="打开完整控制台" onClick={shell.console}><PanelsTopLeft className="size-4" /></button>
+            title="打开完整控制台" onClick={() => { setDialogueTask(null); shell.console(); }}><PanelsTopLeft className="size-4" /></button>
           <button className="focus-ring rounded-lg p-2 hover:bg-white/15" aria-label="隐藏到托盘"
             title="隐藏到托盘，取消倒计时，任务继续" onClick={hide}><X className="size-4" /></button>
         </header>
@@ -265,7 +270,7 @@ export function DesktopCapsule({
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
-                  if (event.repeat) return;
+                  if (event.repeat || dialogue) return;
                   if (!askHistory && active && task.mode === "act" && goal.trim() && !busyAction && !speaking) revise();
                   else submit();
                 }
@@ -299,7 +304,7 @@ export function DesktopCapsule({
                 {p.id === "demo" ? real ? "本地指令" : "演示模型" : real ? `视觉 · ${p.display_name}` : p.display_name}{p.config.configured ? "" : " · 未配置"}
               </option>)}
             </select>
-            <span className="ml-auto text-ink-500">{locked ? "Esc 取消" : askHistory ? "Enter 查看记录" :
+            <span className="ml-auto text-ink-500">{dialogue ? "Esc 退出对话" : locked ? "Esc 取消" : askHistory ? "Enter 查看记录" :
               active ? task.mode === "act" && goal.trim() ? "Enter 打断改口" : "Esc 停止" :
               visual ? "Enter 核对发送范围" : "Enter 提交"}</span>
           </div>
@@ -322,7 +327,7 @@ export function DesktopCapsule({
                 </div>
               </fieldset>}
             </div>}
-          {system?.voice?.enabled && <VoiceButton key={task?.id} voice={system.voice}
+          {system?.voice?.enabled && !dialogue && <VoiceButton key={task?.id} voice={system.voice}
             busy={locked || (!!busyAction && !(speaking && busyAction === "stop"))}
             onActive={setSpeaking}
             onInterrupt={active && task.mode === "act" ? stop : undefined}
@@ -333,6 +338,21 @@ export function DesktopCapsule({
               setGoal(input.value + text);
               return true;
             }} />}
+          {system?.voice?.state === "ready" && (dialogue ?
+            <VoiceDialogue language={system.voice.language} providers={providers} task={task}
+              onClose={() => setDialogueTask(null)} onStop={stop}
+              onDraft={(text, correction) => {
+                const input = field.current;
+                if (!input || input.value.length + text.length > input.maxLength) return false;
+                if (correction) prepareRevision();
+                setGoal(input.value + text);
+                return true;
+              }} /> :
+            <button className="focus-ring mt-1 inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold text-rail-700 hover:bg-rail-50 disabled:opacity-50"
+              disabled={locked || speaking || !!busyAction || task?.input_stopping}
+              onClick={() => { setCancelApproval(n => n + 1); setDialogueTask(task?.id ?? ""); }}>
+              <AudioLines aria-hidden className="size-4" />语音对话
+            </button>)}
           {task && (
             <div role="status" className={approval ? "text-sm" : "mt-3 border-t border-ink-950/10 pt-3 text-sm leading-5"}>
               <div className="flex items-center gap-2">
@@ -345,7 +365,7 @@ export function DesktopCapsule({
                   </button>}
                 {approval && <button onClick={stop} disabled={busyAction === "stop"}
                   className="focus-ring ml-auto shrink-0 rounded-full bg-danger-600 px-3 py-1.5 text-xs font-bold text-white">
-                  停止 · Esc
+                  {dialogue ? "停止任务" : "停止 · Esc"}
                 </button>}
               </div>
               {!!task.vision_apps?.length && <div className="mt-1.5 break-words text-xs leading-5 text-rail-900">
@@ -368,7 +388,7 @@ export function DesktopCapsule({
         </div>
         {approval && task && <ApprovalCard compact key={approval.action_hash} taskId={task.id} approval={approval}
           cancelCountdown={cancelApproval}
-          busy={speaking || busyAction === "approve" || busyAction === "reject" || busyAction === "stop"}
+          busy={dialogue || speaking || busyAction === "approve" || busyAction === "reject" || busyAction === "stop"}
           error={actionError} onResolve={onResolve} />}
       </section>
     </main>

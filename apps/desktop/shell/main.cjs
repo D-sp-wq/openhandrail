@@ -6,6 +6,7 @@ const { createInterface } = require("node:readline");
 const path = require("node:path");
 const { parseReady, sameService, capsuleBounds, desktopAccess, serviceEnvironment } = require("./policy.cjs");
 const { highlight, clearBorder, makeRoom } = require("./highlight.cjs");
+const { mountWorkspace } = require("./browser-workspace.cjs");
 
 const icon = path.join(__dirname, "assets/icon.png");
 let backend, service, capsule, dashboard, tray, startupTimer;
@@ -59,7 +60,7 @@ function restrictSession(local) {
       microphoneAllowed = dialog.showMessageBoxSync(BrowserWindow.fromWebContents(contents), {
         type: "question", buttons: ["拒绝", "允许本次运行"], defaultId: 0, cancelId: 0,
         message: "允许 OpenHandrail 使用麦克风？",
-        detail: "仅在按住说话时录音，松开后由本机模型转写。授权后请重新按住。",
+        detail: "按住说话或主动开启实时对话时使用麦克风，声音在本机转写。另行确认后可将转写文字发送给所选模型。首次授权后请重新开始。",
       }) === 1;
     }
     done(microphoneAllowed);
@@ -77,8 +78,8 @@ function makeWindow(compact) {
     webPreferences: {
       partition: "handrail", sandbox: true, contextIsolation: true, nodeIntegration: false,
       webSecurity: true, webviewTag: false, devTools: !app.isPackaged,
-      ...(compact ? { preload: path.join(__dirname, "preload.cjs"),
-        additionalArguments: service.ptt ? ["--handrail-talk-enabled"] : [] } : {}),
+      preload: path.join(__dirname, "preload.cjs"),
+      additionalArguments: compact ? (service.ptt ? ["--handrail-talk-enabled"] : []) : ["--handrail-dashboard"],
     },
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -108,6 +109,7 @@ async function returnCapsule() {
 
 function installUI() {
   restrictSession(session.fromPartition("handrail"));
+  mountWorkspace({ BrowserWindow, session, dialog, ipcMain }, service.origin, () => dashboard);
   const trayIcon = nativeImage.createFromPath(icon).resize({ width: 20, height: 20 });
   tray = new Tray(trayIcon);
   tray.setToolTip("OpenHandrail");

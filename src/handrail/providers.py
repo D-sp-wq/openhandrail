@@ -256,6 +256,13 @@ class ModelProvider(ABC):
     def __init__(self, config: ProviderConfig) -> None:
         self.config = config
 
+    def generate(self, system: str, user: str, max_tokens: int) -> str:
+        """Reuse the same bounded, non-redirecting transport for text-only tools."""
+        return self._complete(system, user, max_tokens)
+
+    def _complete(self, system: str, user: str, max_tokens: int, *, frames: tuple[VisionFrame, ...] = ()) -> str:
+        raise ProviderError("PROVIDER_UNSUPPORTED", "该模型不支持文本生成。", status=422)
+
     def _plan_frames(self, observation: Observation) -> tuple[VisionFrame, ...]:
         """Only providers that declare image input ever receive frames."""
 

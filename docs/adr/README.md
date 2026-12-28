@@ -27,3 +27,4 @@
 | [0021](0021-capsule-input-guide-revision.md) | Windows 单次桌面授权、只读高亮与打断改口 | Preview |
 | [0022](0022-capsule-visual-planning.md) | Windows 胶囊绑定已有窗口、视觉规划逐次确认、单步预览与执行前复核 | Preview |
 | [0024](0024-continuous-vision.md) | Windows 连续视觉规划、按任务选择授权范围、逐步审批与本地结果验证 | Preview |
+| [0025](0025-browser-office-dialogue.md) | 独立浏览窗口、静态 Office 工作区、文本模型与分句语音对话 | Preview |

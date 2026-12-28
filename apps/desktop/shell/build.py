@@ -1,5 +1,6 @@
 """Freeze the desktop service with its same-origin console on the build host."""
 
+import importlib.metadata
 import importlib.util
 import os
 import shutil
@@ -36,6 +37,17 @@ def build():
     python_license = Path(sys.base_prefix) / "LICENSE.txt"
     if python_license.exists():
         shutil.copyfile(python_license, notices / "python.txt")
+    if os.environ.get("OPENHANDRAIL_BUILD_VOSK") == "1":
+        # The Windows Vosk wheel declares Apache-2.0 but omits its license file.
+        shutil.copyfile(ROOT / "LICENSE", notices / "vosk-Apache-2.0.txt")
+        for name in ("vosk", "cffi", "pycparser", "requests", "urllib3", "certifi",
+                     "idna", "charset-normalizer", "srt", "tqdm", "websockets", "colorama"):
+            dist = importlib.metadata.distribution(name)
+            for entry in dist.files or ():
+                if entry.name.upper().startswith(("LICENSE", "COPYING", "NOTICE")):
+                    shutil.copyfile(dist.locate_file(entry), notices / f"{name}-{entry.name}")
+            if name == "vosk":
+                (notices / "vosk.txt").write_text(dist.read_text("METADATA"), encoding="utf-8")
 
 
 if __name__ == "__main__":

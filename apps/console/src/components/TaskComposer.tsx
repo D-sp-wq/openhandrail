@@ -15,6 +15,7 @@ import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Dictation } from "./Dictation";
 import { VoiceButton } from "./VoiceButton";
+import { Workbench } from "./Workbench";
 
 interface TaskComposerProps {
   initialDraft?: { goal: string; providerId: string; mode: ExecutionMode };
@@ -88,6 +89,7 @@ export function TaskComposer({
   const alternative = alternativeProvider(providers);
   const goalField = useRef<HTMLTextAreaElement>(null);
   const [listening, setListening] = useState(false);
+  const [workspace, setWorkspace] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [mode, setMode] = useState<ExecutionMode>(initialDraft?.mode ?? "act");
   const [providerId, setProviderId] = useState(() => compact ? "demo" : initialDraft?.providerId ?? preferredProvider(providers));
@@ -117,7 +119,18 @@ export function TaskComposer({
 
   return (
     <div className={compact ? "w-full" : "mx-auto w-full max-w-[860px] px-4 pb-16 pt-8 sm:px-6 lg:px-10 lg:pt-14"}>
-      <div className={compact ? "animate-rise" : "animate-rise"}>
+      {!compact && <nav aria-label="任务类型" className="mb-5 flex flex-wrap gap-1 rounded-2xl border border-ink-950/10 bg-white/60 p-1.5 sm:w-fit">
+        {["桌面任务", "网页与文档"].map((name, index) =>
+          <button type="button" key={name} disabled={busy || listening || speaking}
+            aria-pressed={workspace === !!index} onClick={() => setWorkspace(!!index)}
+            className="focus-ring grow rounded-xl px-5 py-2 text-sm font-semibold text-ink-700 hover:bg-rail-50 aria-pressed:bg-rail-900 aria-pressed:text-white">
+            {name}
+          </button>)}
+      </nav>}
+      {!compact && <div hidden={!workspace}>
+        <Workbench active={workspace} providers={providers} onSettings={onOpenSettings} />
+      </div>}
+      <div className="animate-rise" hidden={workspace}>
         <form
           onSubmit={handleSubmit}
           className={compact ? "rounded-[1.5rem] border border-ink-950/10 bg-paper-50/95 p-4 shadow-lift backdrop-blur-sm sm:p-5" : "rounded-[1.75rem] border border-ink-950/10 bg-paper-50/95 p-5 shadow-lift backdrop-blur-sm sm:p-7"}
