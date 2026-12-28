@@ -43,6 +43,16 @@ const MODE_OPTIONS: ModeOption[] = [
   { value: "guide", icon: ListChecks },
 ];
 
+const preferenceKey = "openhandrail.lastProvider";
+
+function preferredProvider(providers: ProviderInfo[]) {
+  try {
+    const saved = localStorage.getItem(preferenceKey);
+    if (providers.some(p => p.id === saved && p.config.configured)) return saved!;
+  } catch { /* Storage is optional. */ }
+  return providers.find(p => p.id === "demo")?.id ?? providers[0]?.id ?? "";
+}
+
 export function TaskComposer({
   vision, driverId = "sandbox", allowedApps = [],
   providers,
@@ -60,11 +70,11 @@ export function TaskComposer({
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [mode, setMode] = useState<ExecutionMode>("act");
-  const [providerId, setProviderId] = useState("demo");
+  const [providerId, setProviderId] = useState(() => compact ? "demo" : preferredProvider(providers));
 
   useEffect(() => {
     if (providers.length > 0 && !providers.some((provider) => provider.id === providerId)) {
-      setProviderId(providers.some((provider) => provider.id === "demo") ? "demo" : providers[0].id);
+      setProviderId(preferredProvider(providers));
     }
   }, [providers, providerId]);
 
@@ -79,6 +89,9 @@ export function TaskComposer({
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canSubmit) return;
+    if (!compact) {
+      try { localStorage.setItem(preferenceKey, providerId); } catch { /* Storage is optional. */ }
+    }
     onCreate({ goal: trimmedGoal, mode, provider_id: providerId });
   };
 
@@ -148,11 +161,11 @@ export function TaskComposer({
               onText={text => setGoal(previous => (previous + text).slice(0, 2000))} />}
           </div>
 
-          {realInput && allowedApps.some(a => !["charmap","notepad","mspaint"].includes(a)) &&
+          {realInput && allowedApps.length > 0 &&
             <div className="mt-4 space-y-2 text-xs leading-5">
               <strong>已注册的应用和窗口</strong>
               <div className="flex flex-wrap gap-2">
-                {allowedApps.filter(a => !["charmap","notepad","mspaint"].includes(a)).map(a =>
+                {allowedApps.map(a =>
                   <Button key={a} variant="secondary" size="sm" onClick={() =>
                     setGoal(g => g + (g ? "，然后" : "") + "打开" + a)}>加入步骤 · {a}</Button>)}
               </div>
@@ -217,7 +230,7 @@ export function TaskComposer({
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink-500">
               {selectedProvider?.id === "demo" ? (
                 <Badge tone="green" dot>
-                  已就绪
+                  演示模式 · 仅支持内置任务
                 </Badge>
               ) : selectedProvider && selectedProvider.config.configured ? (
                 <>
@@ -256,6 +269,11 @@ export function TaskComposer({
             >
               <CircleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
               <span>{error}</span>
+              {!compact && providerId === "demo" && providers.some(p => p.id !== "demo") && (
+                <Button variant="secondary" onClick={() => onOpenSettings(providers.find(p => p.id !== "demo")!.id)}>
+                  配置其他模型
+                </Button>
+              )}
             </div>
           ) : null}
 

@@ -470,15 +470,24 @@ export default function App() {
               onOpenSettings={(providerId) => openSettings("providers", providerId)}
             />
           ) : activeTask ? (
-            <TaskView
-              task={activeTask}
-              events={events}
-              driverName={system?.driver.display_name ?? "确定性沙盒 (Demo Sandbox)"}
-              busyAction={busyAction}
-              actionError={actionError}
-              onControl={(command) => void handleControl(command)}
-              onResolve={(decision) => void handleResolve(decision)}
-            />
+            <>
+              {activeTask.error_code === "DEMO_UNSUPPORTED_GOAL" && providers.some(p => p.id !== "demo") && (
+                <div className="mx-auto max-w-[900px] px-6 pt-5">
+                  <Button variant="secondary" onClick={() => openSettings("providers", providers.find(p => p.id !== "demo")!.id)}>
+                    演示模型不支持此任务，配置其他模型
+                  </Button>
+                </div>
+              )}
+              <TaskView
+                task={activeTask}
+                events={events}
+                driverName={system?.driver.display_name ?? "确定性沙盒 (Demo Sandbox)"}
+                busyAction={busyAction}
+                actionError={actionError}
+                onControl={(command) => void handleControl(command)}
+                onResolve={(decision) => void handleResolve(decision)}
+              />
+            </>
           ) : (
             <div className="mx-auto flex min-h-[55dvh] w-full max-w-[900px] flex-col items-center justify-center px-6 text-center">
               {actionError ? (

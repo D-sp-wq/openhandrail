@@ -28,6 +28,7 @@ describe("ApprovalCard", () => {
       const resolve = vi.fn();
       render(<ApprovalCard approval={approval({ rule_id: "approval.mobile_desktop" })}
         busy={false} error={null} onResolve={resolve} />);
+      expect(screen.getByText("a".repeat(64)).closest("details")).not.toHaveAttribute("open");
       fireEvent.click(screen.getByText("3 秒后批准这一次"));
       fireEvent.click(screen.getByText("取消倒计时"));
       act(() => { vi.advanceTimersByTime(3100); });

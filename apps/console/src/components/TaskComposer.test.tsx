@@ -72,6 +72,7 @@ describe("TaskComposer", () => {
         onOpenSettings={vi.fn()}
       />,
     );
+    expect(screen.getByRole("button", { name: "配置其他模型" })).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("演示 Provider 不支持这个目标。");
     expect(screen.getByLabelText("任务目标")).toBeInTheDocument();
   });
@@ -124,4 +125,24 @@ describe("TaskComposer", () => {
     );
     expect(screen.queryByRole("button", { name: /免 Key 一键体验/ })).not.toBeInTheDocument();
   });
+});
+
+it("restores a submitted provider only while configured", async () => {
+  const user = userEvent.setup();
+  const props = { realInput: false, busy: false, error: null, onCreate: vi.fn(), onOpenSettings: vi.fn() };
+  const enabled = providersFixture.map(p => ({ ...p, config: { ...p.config, configured: true } }));
+  try {
+    const first = render(<TaskComposer {...props} providers={enabled} />);
+    await user.selectOptions(screen.getByRole("combobox"), "openai");
+    await user.type(screen.getByLabelText("任务目标"), "打开记事本");
+    await user.click(screen.getByRole("button", { name: /开始任务/ }));
+    first.unmount();
+    const next = render(<TaskComposer {...props} providers={enabled} />);
+    expect(screen.getByRole("combobox")).toHaveValue("openai");
+    next.unmount();
+    render(<TaskComposer {...props} providers={providersFixture} />);
+    expect(screen.getByRole("combobox")).toHaveValue("demo");
+  } finally {
+    localStorage.removeItem("openhandrail.lastProvider");
+  }
 });

@@ -215,6 +215,10 @@ export function ApprovalCard({ approval, busy, error, onResolve, taskId, compact
           </ul>
         </div>
 
+        <details className="text-xs text-ink-600">
+          <summary className="cursor-pointer">技术详情</summary>
+          动作摘要（一次性）<code className="block break-all">{approval.action_hash}</code>
+        </details>
         <p className="text-xs leading-5 text-ink-500">
           批准只对当前步骤的精确动作生效，且仅可使用一次；动作变化、审批过期或任务停止后立即失效。
         </p>

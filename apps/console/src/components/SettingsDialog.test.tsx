@@ -33,6 +33,8 @@ describe("SettingsDialog", () => {
     );
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText(/图像输入：/)).toBeInTheDocument();
+    expect(screen.getByText(/适配器待实测/)).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.getByText(/当前凭据后端仅支持服务进程内存/)).toBeInTheDocument();
 

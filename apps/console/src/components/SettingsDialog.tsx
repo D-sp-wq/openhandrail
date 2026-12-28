@@ -353,6 +353,12 @@ export function SettingsDialog({
                       </div>
                     </div>
 
+                    {!isDemo && (
+                      <div className="mt-2 flex flex-wrap gap-3 text-xs text-ink-600">
+                        <span>{selected.live_validated ? "适配器已实测" : "适配器待实测"}</span>
+                        <span>图像输入：{selected.supports_image_input ? "支持" : "不支持"}</span>
+                      </div>
+                    )}
                     {isDemo ? (
                       <div className="mt-5 rounded-2xl border border-rail-500/20 bg-rail-50 p-4">
                         <div className="flex items-start gap-3">
