@@ -141,9 +141,16 @@ export function SettingsDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  if (!open) return null;
 
   const selected = providers.find((provider) => provider.id === selectedId) ?? null;
+  const [connection, setConnection] = useState("尚未测试");
+  const probe = useRef(0);
+  useEffect(() => {
+    probe.current++;
+    setConnection("尚未测试");
+  }, [open, selectedId, model, baseUrl, apiKey, selected?.config.revision]);
+
+  if (!open) return null;
   const isDemo = selected?.id === "demo";
   const keyringAvailable = Boolean(system?.credential_vault.remember_key_supported);
   const vaultLabel = system?.credential_vault.label ?? "系统凭据库";
@@ -196,6 +203,7 @@ export function SettingsDialog({
   };
 
   const handleTest = async () => {
+    const attempt = ++probe.current;
     if (!selected) return;
     if (!isDemo && !model.trim()) {
       setMessage({ tone: "error", text: "请先填写模型 ID 再测试连接。" });
@@ -209,8 +217,12 @@ export function SettingsDialog({
       if (baseUrl.trim()) input.base_url = baseUrl.trim();
       if (apiKey.trim()) input.api_key = apiKey.trim();
       const result = await api.testProvider(selected.id, input);
-      setMessage({ tone: "success", text: result.message });
+      if (attempt !== probe.current) return;
+      setConnection(result.ok ? "连接成功" : "连接失败");
+      setMessage({ tone: result.ok ? "success" : "error", text: result.message });
     } catch (error) {
+      if (attempt !== probe.current) return;
+      setConnection("连接失败");
       setMessage({ tone: "error", text: errorMessage(error) });
     } finally {
       setBusy(null);
@@ -355,7 +367,8 @@ export function SettingsDialog({
 
                     {!isDemo && (
                       <div className="mt-2 flex flex-wrap gap-3 text-xs text-ink-600">
-                        <span>{selected.live_validated ? "适配器已实测" : "适配器待实测"}</span>
+                        <span>连接：{busy === "test" ? "测试中…" : connection}</span>
+                        <details><summary>技术详情</summary>{selected.live_validated ? "适配器已实测" : "适配器待实测"}</details>
                         <span>图像输入：{selected.supports_image_input ? "支持" : "不支持"}</span>
                       </div>
                     )}
@@ -376,7 +389,7 @@ export function SettingsDialog({
                             <input
                               id="settings-model"
                               value={model}
-                              onChange={(event) => setModel(event.target.value)}
+                              onChange={(event) => { setMessage(null); setModel(event.target.value); }}
                               maxLength={160}
                               spellCheck={false}
                               autoComplete="off"
@@ -395,7 +408,7 @@ export function SettingsDialog({
                             <input
                               id="settings-base-url"
                               value={baseUrl}
-                              onChange={(event) => setBaseUrl(event.target.value)}
+                              onChange={(event) => { setMessage(null); setBaseUrl(event.target.value); }}
                               maxLength={500}
                               spellCheck={false}
                               autoComplete="off"
@@ -426,7 +439,7 @@ export function SettingsDialog({
                             id="settings-api-key"
                             type="password"
                             value={apiKey}
-                            onChange={(event) => setApiKey(event.target.value)}
+                            onChange={(event) => { setMessage(null); setApiKey(event.target.value); }}
                             maxLength={4096}
                             spellCheck={false}
                             autoComplete="new-password"

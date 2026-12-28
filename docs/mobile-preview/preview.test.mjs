@@ -72,3 +72,20 @@ test("pause cancels timer and resume requires fresh approval", () => {
   tick();
   assert.match(ui.content.innerHTML, /已完成/);
 });
+
+test("device controls stay frozen offline; pairing starts a clean session", () => {
+  const { env, tick, ui } = preview();
+  env.approve();
+  env.offline();
+  env.tab(2);
+  const frozen = ui.content.innerHTML;
+  tick();
+  assert.equal(ui.content.innerHTML, frozen);
+  env.offline();
+  env.togglePairing();
+  env.togglePairing();
+  assert.doesNotMatch(ui.content.innerHTML, /已完成|九点开会/);
+  env.tab(1);
+  assert.match(ui.content.innerHTML, /暂无任务/);
+  assert.match(ui.paper.textContent, /九点开会/);
+});

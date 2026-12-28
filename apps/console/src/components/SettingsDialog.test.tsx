@@ -223,3 +223,25 @@ describe("SettingsDialog", () => {
     expect(screen.getByText(/按下仅打开本机控制台悬浮模式/)).toBeInTheDocument();
   });
 });
+
+it("separates connection results from adapter coverage and invalidates edited settings", async () => {
+  const user = userEvent.setup();
+  const probe = vi.spyOn(api, "testProvider")
+    .mockResolvedValueOnce({ ok: true, provider_id: "openai", message: "OK" })
+    .mockResolvedValueOnce({ ok: false, provider_id: "openai", message: "拒绝连接" });
+  try {
+    render(<SettingsDialog open tab="providers" initialProviderId="openai"
+      providers={providersFixture} system={systemFixture} onClose={vi.fn()}
+      onTabChange={vi.fn()} onProvidersChanged={vi.fn(async () => undefined)} />);
+    const input = screen.getByLabelText(/模型 ID/);
+    await user.type(input, "model");
+    await user.click(screen.getByRole("button", { name: /测试连接/ }));
+    expect(screen.getByText("连接：连接成功")).toBeInTheDocument();
+    await user.type(input, "2");
+    expect(screen.getByText("连接：尚未测试")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /测试连接/ }));
+    expect(screen.getByText("连接：连接失败")).toBeInTheDocument();
+  } finally {
+    probe.mockRestore();
+  }
+});

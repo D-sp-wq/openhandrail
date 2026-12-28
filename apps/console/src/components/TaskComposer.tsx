@@ -17,6 +17,7 @@ import { Dictation } from "./Dictation";
 import { VoiceButton } from "./VoiceButton";
 
 interface TaskComposerProps {
+  initialDraft?: { goal: string; providerId: string };
   vision?: SystemInfo["vision"];
   driverId?: string;
   allowedApps?: string[];
@@ -45,16 +46,31 @@ const MODE_OPTIONS: ModeOption[] = [
 
 const preferenceKey = "openhandrail.lastProvider";
 
+export function alternativeProvider(providers: ProviderInfo[]) {
+  const real = providers.filter(p => p.id !== "demo");
+  return real.find(p => p.config.configured) ?? real[0];
+}
+
+function endpoint(provider: ProviderInfo) {
+  try { return new URL(provider.config.base_url || provider.default_base_url).origin; }
+  catch { return ""; }
+}
+
+function preference(provider: ProviderInfo) {
+  return JSON.stringify([provider.id, provider.config.model, endpoint(provider), provider.config.revision]);
+}
+
 function preferredProvider(providers: ProviderInfo[]) {
   try {
     const saved = localStorage.getItem(preferenceKey);
-    if (providers.some(p => p.id === saved && p.config.configured)) return saved!;
+    const match = providers.find(p => p.config.configured && preference(p) === saved);
+    if (match) return match.id;
   } catch { /* Storage is optional. */ }
   return providers.find(p => p.id === "demo")?.id ?? providers[0]?.id ?? "";
 }
 
 export function TaskComposer({
-  vision, driverId = "sandbox", allowedApps = [],
+  initialDraft, vision, driverId = "sandbox", allowedApps = [],
   providers,
   realInput,
   dictation,
@@ -65,12 +81,13 @@ export function TaskComposer({
   onCreate,
   onOpenSettings,
 }: TaskComposerProps) {
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = useState(initialDraft?.goal ?? "");
+  const alternative = alternativeProvider(providers);
   const goalField = useRef<HTMLTextAreaElement>(null);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [mode, setMode] = useState<ExecutionMode>("act");
-  const [providerId, setProviderId] = useState(() => compact ? "demo" : preferredProvider(providers));
+  const [providerId, setProviderId] = useState(() => compact ? "demo" : initialDraft?.providerId ?? preferredProvider(providers));
 
   useEffect(() => {
     if (providers.length > 0 && !providers.some((provider) => provider.id === providerId)) {
@@ -89,8 +106,8 @@ export function TaskComposer({
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canSubmit) return;
-    if (!compact) {
-      try { localStorage.setItem(preferenceKey, providerId); } catch { /* Storage is optional. */ }
+    if (!compact && selectedProvider) {
+      try { localStorage.setItem(preferenceKey, preference(selectedProvider)); } catch { /* Storage is optional. */ }
     }
     onCreate({ goal: trimmedGoal, mode, provider_id: providerId });
   };
@@ -238,13 +255,7 @@ export function TaskComposer({
                     已配置
                   </Badge>
                   <span className="font-mono text-ink-700">{selectedProvider.config.model}</span>
-                  <span>
-                    {selectedProvider.requires_api_key
-                      ? selectedProvider.config.has_api_key
-                        ? "密钥保存在当前服务会话"
-                        : "缺少密钥"
-                      : "无需密钥或可选密钥"}
-                  </span>
+                  <span>{endpoint(selectedProvider)}</span>
                 </>
               ) : (
                 <>
@@ -269,9 +280,9 @@ export function TaskComposer({
             >
               <CircleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
               <span>{error}</span>
-              {!compact && providerId === "demo" && providers.some(p => p.id !== "demo") && (
-                <Button variant="secondary" onClick={() => onOpenSettings(providers.find(p => p.id !== "demo")!.id)}>
-                  配置其他模型
+              {!compact && providerId === "demo" && alternative && (
+                <Button variant="secondary" onClick={() => alternative.config.configured ? setProviderId(alternative.id) : onOpenSettings(alternative.id)}>
+                  {alternative.config.configured ? "切换至 " + alternative.display_name : "配置其他模型"}
                 </Button>
               )}
             </div>

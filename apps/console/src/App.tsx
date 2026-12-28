@@ -10,7 +10,7 @@ import { HistorySidebar } from "./components/HistorySidebar";
 import { OverlayView } from "./components/OverlayView";
 import { DesktopCapsule } from "./components/DesktopCapsule";
 import { SettingsDialog } from "./components/SettingsDialog";
-import { TaskComposer } from "./components/TaskComposer";
+import { TaskComposer, alternativeProvider } from "./components/TaskComposer";
 import { TaskView } from "./components/TaskView";
 
 /** 紧凑悬浮模式开关：唤起热键打开 `/?overlay=1`（见 ADR 0011）。 */
@@ -212,7 +212,10 @@ export default function App() {
     }
   }, [view, activeTask]);
 
+  const alternative = alternativeProvider(providers);
+  const [retryDraft, setRetryDraft] = useState<{goal: string; providerId: string}>();
   const goComposer = () => {
+    setRetryDraft(undefined);
     setView("composer");
     setActiveTaskId(null);
     setActiveTask(null);
@@ -457,6 +460,7 @@ export default function App() {
         <main>
           {view === "composer" ? (
             <TaskComposer
+              initialDraft={retryDraft}
               providers={providers}
               realInput={system?.driver.real_input ?? false}
               vision={system?.vision}
@@ -471,10 +475,14 @@ export default function App() {
             />
           ) : activeTask ? (
             <>
-              {activeTask.error_code === "DEMO_UNSUPPORTED_GOAL" && providers.some(p => p.id !== "demo") && (
+              {activeTask.error_code === "DEMO_UNSUPPORTED_GOAL" && alternative && (
                 <div className="mx-auto max-w-[900px] px-6 pt-5">
-                  <Button variant="secondary" onClick={() => openSettings("providers", providers.find(p => p.id !== "demo")!.id)}>
-                    演示模型不支持此任务，配置其他模型
+                  <Button variant="secondary" onClick={() => {
+                    goComposer();
+                    setRetryDraft({goal: activeTask.goal, providerId: alternative.id});
+                    if (!alternative.config.configured) openSettings("providers", alternative.id);
+                  }}>
+                    {alternative.config.configured ? "切换至 " + alternative.display_name + " 并编辑" : "配置其他模型"}
                   </Button>
                 </div>
               )}

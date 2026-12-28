@@ -140,9 +140,30 @@ it("restores a submitted provider only while configured", async () => {
     const next = render(<TaskComposer {...props} providers={enabled} />);
     expect(screen.getByRole("combobox")).toHaveValue("openai");
     next.unmount();
+    for (const change of [{ revision: 42 }, { model: "new-name" }, { base_url: "https://new.example.org" }]) {
+      const changed = enabled.map(p => ({ ...p, config: { ...p.config, ...change } }));
+      const view = render(<TaskComposer {...props} providers={changed} />);
+      expect(screen.getByRole("combobox")).toHaveValue("demo");
+      view.unmount();
+    }
     render(<TaskComposer {...props} providers={providersFixture} />);
     expect(screen.getByRole("combobox")).toHaveValue("demo");
   } finally {
     localStorage.removeItem("openhandrail.lastProvider");
   }
+});
+
+it("offers a configured alternative without submitting or losing the goal", async () => {
+  const user = userEvent.setup();
+  const onCreate = vi.fn();
+  const other = { ...providersFixture[1], id: "other", display_name: "备用模型",
+    config: { ...providersFixture[1].config, configured: true, has_api_key: true, key_source: "keyring" as const } };
+  render(<TaskComposer providers={[...providersFixture, other]} realInput={false} busy={false}
+    error="演示模型不支持" onCreate={onCreate} onOpenSettings={vi.fn()} />);
+  await user.type(screen.getByLabelText("任务目标"), "保留草稿");
+  await user.click(screen.getByRole("button", { name: "切换至 备用模型" }));
+  expect(screen.getByRole("combobox")).toHaveValue("other");
+  expect(screen.getByLabelText("任务目标")).toHaveValue("保留草稿");
+  expect(screen.queryByText(/密钥保存在当前服务会话/)).toBeNull();
+  expect(onCreate).not.toHaveBeenCalled();
 });

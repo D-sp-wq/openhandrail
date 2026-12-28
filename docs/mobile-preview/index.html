@@ -413,6 +413,7 @@
       phase = s;
       record(t);
       desktopHistory.unshift({
+        sessionId,
         text: draft,
         state: labels[s],
         at: time(),
@@ -429,7 +430,7 @@
         );
       if (!m) {
         $("msg").textContent =
-          "本次预览支持“打开记事本，输入…”；可修改要输入的文字。";
+          "本次预览支持“打开记事本，输入…；可修改要输入的文字。";
         return;
       }
       value = m[1].replace(/^[“"]([\s\S]*)[”"]$/, "$1");
@@ -473,6 +474,20 @@
       events = [];
       tab(0);
     }
+    let sessionId = 1;
+    let phoneBusy = false;
+    function togglePairing() {
+      if (!online || phoneBusy) return;
+      paired = !paired;
+      if (!paired) {
+        sessionId++;
+        historyList = [];
+        draft = "";
+        value = "";
+        phase = "idle";
+      }
+      tab(paired ? 0 : 2);
+    }
     function offline() {
       online = !online;
       draw();
@@ -484,7 +499,10 @@
     }
     function draw() {
       // Only a connected phone can refresh its last confirmed history.
-      if (online && paired) historyList = desktopHistory.slice();
+      if (online && paired) {
+        phoneBusy = active();
+        historyList = desktopHistory.filter(entry => entry.sessionId === sessionId);
+      }
       $("clock").textContent = time().slice(0, 5);
       ["home", "hist", "dev"].forEach(
         (id, i) => ($(id).className = page === i ? "active" : ""),
@@ -503,8 +521,8 @@
       if (page === 2 || !paired)
         html =
           '<h2>设备管理</h2><div class="card">我的电脑 · Windows 11<p>权限：提交任务、查看结果、逐次审批、停止</p></div><button class="outline" ' +
-          (active() ? "disabled" : "") +
-          ' onclick="paired=!paired;tab(paired?0:2)">' +
+          (!online || phoneBusy ? "disabled" : "") +
+          ' onclick="togglePairing()">' +
           (paired ? "解除模拟配对" : "模拟扫码配对") +
           "</button>";
       else if (page === 1)
@@ -530,7 +548,7 @@
           '<h2>连接已断开</h2><p>电脑状态未知，重连后查看结果。</p><button class="primary" onclick="offline()">重新连接</button>';
       else if (phase === "idle")
         html =
-          '<h2>让电脑做什么？</h2><textarea rows="4" maxlength="300" aria-label="任务指令" oninput="draft=this.value">' +
+          '<h2>让电脑做什么？</h2><textarea rows="4" maxlength="300" placeholder="打开记事本，输入…" aria-label="任务指令" oninput="draft=this.value">' +
           esc(draft) +
           '</textarea><div id="msg"></div><button class="primary" onclick="send()">发送到电脑　→</button>';
       else if (phase === "ask")
