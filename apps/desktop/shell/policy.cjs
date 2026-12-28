@@ -27,15 +27,67 @@ function capsuleBounds(area, height, previous) {
   };
 }
 
-function desktopApps(argv, platform) {
-  const values = argv.filter(arg => arg.startsWith("--desktop-apps="));
-  if (!values.length) return [];
-  const apps = values[0].slice("--desktop-apps=".length).split(",");
-  if (platform !== "win32" || values.length !== 1 ||
-      apps.some(alias => !["notepad", "mspaint", "charmap"].includes(alias))) {
-    throw new Error("Invalid Windows application list");
+function desktopAccess(argv, platform, confirm) {
+  const sandbox = { apps: [], windows: [], vision: false };
+  const requested = argv.filter(arg => arg.startsWith("--desktop-"));
+  if (!requested.length) return sandbox;
+  if (platform !== "win32") throw new Error("Desktop control requires Windows");
+  const builtins = ["notepad", "mspaint", "charmap"];
+  const aliases = new Set(builtins);
+  const handles = new Set();
+  const windows = [];
+  let apps = [];
+  let vision = false;
+  for (const arg of requested) {
+    if (arg === "--desktop-vision" && !vision) {
+      vision = true;
+    } else if (arg.startsWith("--desktop-apps=") && !apps.length) {
+      apps = arg.slice("--desktop-apps=".length).split(",");
+      if (new Set(apps).size !== apps.length || apps.some(alias => !builtins.includes(alias))) {
+        throw new Error("Invalid Windows application list");
+      }
+    } else {
+      const match = /^--desktop-window=([a-z][a-z0-9_-]{0,31})=([1-9][0-9]{0,9})$/.exec(arg);
+      if (!match || Number(match[2]) > 0xffffffff || handles.has(match[2]) || aliases.has(match[1])) {
+        throw new Error("Invalid desktop window");
+      }
+      aliases.add(match[1]);
+      handles.add(match[2]);
+      windows.push(match[1] + "=" + match[2]);
+    }
   }
-  return [...new Set(apps)];
+  if (!apps.length && !windows.length) throw new Error("No authorized desktop targets");
+  const scope = [
+    apps.length && "系统应用（可启动）：" + apps.join("、"),
+    windows.length && "已打开窗口（别名=窗口句柄）：" + windows.join("、"),
+  ].filter(Boolean).join("\n");
+  if (confirm({
+    type: "warning", buttons: ["使用沙盒", "本次允许真实桌面"], defaultId: 0, cancelId: 0,
+    message: "允许胶囊操作真实 Windows 桌面？",
+    detail: scope + "\n允许读取并高亮控件。启动、切换窗口、点击和键入需要逐步审批。" +
+      "请核对窗口句柄，仅在可信的单用户电脑上开启。本机其它进程也能访问回环接口。",
+  }) !== 1) return sandbox;
+  if (vision) {
+    vision = confirm({
+      type: "warning", buttons: ["仅使用本地指令", "本次允许视觉规划"], defaultId: 0, cancelId: 0,
+      message: "允许将授权窗口的内容发送给视觉模型？",
+      detail: scope + "\n选择视觉模型后，规划时会将当前授权窗口的截图、控件文字与任务内容发送给所选模型。" +
+        "模型可能由云端服务提供，发送发生在动作审批前。请先关闭含有敏感信息的内容。",
+    }) === 1;
+  }
+  return { apps, windows, vision };
+}
+
+function serviceEnvironment(env, access) {
+  // On Windows, spawn can pick a case variant of a previously inherited key.
+  const clean = Object.fromEntries(Object.entries(env)
+    .filter(([name]) => !name.toUpperCase().startsWith("OPENHANDRAIL_CAPSULE_")));
+  return {
+    ...clean,
+    OPENHANDRAIL_CAPSULE_APPS: access.apps.join(","),
+    OPENHANDRAIL_CAPSULE_WINDOWS: access.windows.join(","),
+    OPENHANDRAIL_CAPSULE_VISION: access.vision ? "1" : "",
+  };
 }
 
 function borderRects(box) {
@@ -49,4 +101,4 @@ function borderRects(box) {
   ];
 }
 
-module.exports = { parseReady, sameService, capsuleBounds, desktopApps, borderRects };
+module.exports = { parseReady, sameService, capsuleBounds, desktopAccess, serviceEnvironment, borderRects };

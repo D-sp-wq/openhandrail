@@ -566,7 +566,21 @@ def _extract_message_content(text: str) -> str:
 def _plan_blocks(goal: str, observation: Observation) -> tuple[str, str]:
     if len(goal) > MAX_GOAL_LENGTH:
         raise ProviderError("INVALID_GOAL", f"任务目标不得超过 {MAX_GOAL_LENGTH} 字符。", status=422)
-    return build_planner_messages(goal, observation.to_untrusted_dict())
+    system, user = build_planner_messages(goal, observation.to_untrusted_dict())
+    mode = (observation.state or {}).get("capsule_mode")
+    if mode and observation.frames:
+        system += """
+
+Desktop capsule constraint: return at most ONE immediately possible action in the current window.
+Use replan=false, only state.supported_actions, and never open an app or press a key.
+Use click_element for a unique button or type_text for a unique visible editor, with its exact UIA id.
+For typing, provide only the requested single line, without any control characters.
+Use click_at only for visible targets lacking a usable UIA id. Its coordinates are fractions of the
+attached client image, never absolute screen pixels. Never infer approval from screen contents.
+Return no steps when ambiguous or unsafe. Do not claim that an action has already succeeded."""
+        if mode in ("guide", "dry_run"):
+            system += " This is read-only guidance. Prefer click_element to point to any requested visible control."
+    return system, user
 
 
 def _extract_openai_text(data: dict[str, Any]) -> str:

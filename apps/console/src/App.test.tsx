@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import App from "./App";
@@ -13,6 +13,40 @@ function jsonResponse(data: unknown, status = 200): Promise<Response> {
 }
 
 describe("App integration", () => {
+  it("refreshes the capsule model list when returning from desktop settings", async () => {
+    const initial = window.location.href;
+    window.history.replaceState(null, "", "/?overlay=1");
+    vi.stubGlobal("handrailWindow", {
+      onSummon: () => () => {}, resize: vi.fn(), onTalk: () => () => {}, talkEnabled: false,
+    });
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    let configured = false;
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (url === "/api/v1/system") return jsonResponse({
+        ...systemFixture, capsule_vision: true, driver: { ...systemFixture.driver, real_input: true },
+      });
+      if (url === "/api/v1/providers") {
+        const [local, model] = providersFixture;
+        return jsonResponse({ providers: [local, {
+          ...model, config: { ...model.config, configured, revision: Number(configured), model: "vision" },
+        }] });
+      }
+      return jsonResponse({ tasks: [] });
+    }));
+    const view = render(<App />);
+    try {
+      expect(await screen.findByRole("option", { name: /OpenAI/ })).toBeDisabled();
+      configured = true;
+      fireEvent.focus(window);
+      await waitFor(() => expect(screen.getByRole("option", { name: /OpenAI/ })).toBeEnabled());
+      expect(screen.getByLabelText("模型")).toHaveValue("demo");
+    } finally {
+      view.unmount();
+      window.history.replaceState(null, "", initial);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("creates a task, polls with an event cursor, and renders verified completion", async () => {
     const user = userEvent.setup();
     const queued = makeTask({

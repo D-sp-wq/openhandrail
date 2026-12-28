@@ -25,3 +25,4 @@
 | [0019](0019-offline-voice.md) | 离线语音输入与草稿确认，显式指定本地 Vosk 模型，控制台和悬浮页按住说话，回环 PCM 仅在内存识别 | Accepted |
 | [0020](0020-native-desktop-shell.md) | Electron 桌面壳、置顶胶囊、托盘和独立沙盒服务，Windows NSIS 预览构建 | Preview |
 | [0021](0021-capsule-input-guide-revision.md) | Windows 单次桌面授权、只读高亮与打断改口 | Preview |
+| [0022](0022-capsule-visual-planning.md) | Windows 胶囊绑定已有窗口、视觉规划逐次确认、单步预览与执行前复核 | Preview |

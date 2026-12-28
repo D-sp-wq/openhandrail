@@ -91,6 +91,8 @@ export interface SystemInfo {
   vision?: { apps: string[]; mask_count: number; ocr_context: boolean; vision_input?: boolean; frames_persisted?: boolean } | null;
   vision_input?: VisionInputInfo;
   allowed_apps?: string[];
+  capsule_vision?: boolean;
+  capsule_windows?: string[];
   name: string;
   version: string;
   runtime: string;
@@ -194,6 +196,7 @@ export interface ProviderCapabilities {
 
 export interface ProviderInfo extends ProviderCapabilities {
   config: {
+    revision?: number;
     model: string;
     base_url: string;
     has_api_key: boolean;
@@ -208,11 +211,12 @@ export interface TaskEventsResponse {
 }
 
 export interface ApprovalPreview {
+  target_rect?: { x: number; y: number; width: number; height: number } | null;
   task_id: string;
   step_seq: number;
   action_hash: string;
-  x: number;
-  y: number;
+  x: number | null;
+  y: number | null;
   label?: string | null;
   mime: string;
   width: number;

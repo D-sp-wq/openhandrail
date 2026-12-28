@@ -56,8 +56,8 @@ describe("ApprovalCard", () => {
   it("shows the screenshot with a target dot for a coordinate click approval", async () => {
     const previewSpy = vi.spyOn(api, "approvalPreview").mockResolvedValue({
       task_id: "task_coord",
-      step_seq: 0,
-      action_hash: "b".repeat(64),
+      step_seq: 2,
+      action_hash: "a".repeat(64),
       x: 0.25,
       y: 0.75,
       label: "登录按钮",
@@ -92,6 +92,53 @@ describe("ApprovalCard", () => {
     } finally {
       previewSpy.mockRestore();
     }
+  });
+
+  it.each(["click_at", "click_element", "type_text"])("requires a loaded visual preview before %s and yields focus", async type => {
+    vi.useFakeTimers();
+    const resolve = vi.fn();
+    const yieldFocus = vi.fn();
+    vi.stubGlobal("handrailWindow", { yieldFocus });
+    const point = type === "click_at" ? { x: 0.25, y: 0.75 } : null;
+    const pending = approval({ rule_id: "approval.capsule_vision", action: { type, ...(point ?? { element_id: "editor" }) } });
+    const preview = vi.spyOn(api, "approvalPreview").mockResolvedValue({
+      task_id: "task1", step_seq: pending.step_seq, action_hash: pending.action_hash, mime: "image/jpeg",
+      width: 640, height: 480, jpeg: "AAAA", frames_persisted: false, x: point?.x ?? null, y: point?.y ?? null,
+      target_rect: point ? null : { x: 0.1, y: 0.2, width: 0.5, height: 0.09 },
+    });
+    try {
+      await act(async () => { render(<ApprovalCard taskId="task1" compact approval={pending}
+        onResolve={resolve} busy={false} error={null} />); });
+      expect(screen.getByText("3 秒后批准这一次")).toBeDisabled();
+      expect(!!screen.queryByTestId("approval-target-dot")).toBe(!!point);
+      if (!point) expect(screen.getByTestId("approval-target-rect").style.width).toBe("50%");
+      fireEvent.load(screen.getByRole("img"));
+      fireEvent.click(screen.getByText("3 秒后批准这一次"));
+      act(() => { vi.advanceTimersByTime(2999); });
+      expect(resolve).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(yieldFocus).toHaveBeenCalledOnce();
+      expect(resolve).toHaveBeenCalledWith("approve_once");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+      preview.mockRestore();
+    }
+  });
+
+  it("rejects mismatched visual frames without disabling rejection", async () => {
+    const pending = approval({ rule_id: "approval.capsule_vision" });
+    const preview = vi.spyOn(api, "approvalPreview").mockResolvedValue({
+      task_id: "task1", step_seq: pending.step_seq, action_hash: "wrong", mime: "image/jpeg",
+      width: 640, height: 480, jpeg: "AAAA", frames_persisted: false, x: null, y: null,
+    });
+    try {
+      render(<ApprovalCard taskId="task1" compact approval={pending} onResolve={vi.fn()} busy={false} error={null} />);
+      expect(await screen.findByText(/预览不可用/)).toBeInTheDocument();
+      expect(screen.queryByRole("img")).toBeNull();
+      expect(screen.getByText("3 秒后批准这一次")).toBeDisabled();
+      expect(screen.getByText("拒绝并终止")).toBeEnabled();
+    } finally { preview.mockRestore(); }
   });
 
   it("explains when a coordinate click preview is unavailable", async () => {

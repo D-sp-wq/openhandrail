@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleAlert, LoaderCircle, Plus, Settings2 } from "lucide-react";
 import { api, ApiError } from "./api";
-import type { ExecutionMode, ProviderInfo, SystemInfo, Task, TaskEvent, TaskSummary } from "./types";
+import type { ProviderInfo, SystemInfo, Task, TaskEvent, TaskSummary } from "./types";
 import { errorMessage, isTerminal, shortId, statusDetail } from "./format";
 import { BrandMark } from "./components/BrandMark";
 import { Button } from "./components/Button";
@@ -121,13 +121,18 @@ export default function App() {
       }
     };
     const timer = window.setInterval(sync, 1800);
-    const remove = window.handrailWindow.onSummon(() => {
+    // Returning from the settings window by clicking the capsule does not
+    // trigger the tray/hotkey event. Refresh the consent destination too.
+    const refresh = () => {
       void sync();
       void refreshProviders().catch(() => {});
-    });
+    };
+    const remove = window.handrailWindow.onSummon(refresh);
+    window.addEventListener("focus", refresh);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
       remove();
     };
   }, [overlay, activeTaskId, activeTask?.status, busyAction, refreshProviders]);
@@ -224,13 +229,13 @@ export default function App() {
     window.scrollTo(0, 0);
   };
 
-  const handleCreate = async (input: { goal: string; mode: ExecutionMode; provider_id: string }, source?: Task, reviewed?: boolean) => {
+  const handleCreate = async (input: Parameters<typeof api.createTask>[0], source?: Task, reviewed?: boolean) => {
     setBusyAction("create");
     setComposerError(null);
     try {
       // A stopped wait may finish writing its cancellation record after Stop returns.
       const stopped = source?.plan.some(step => step.state === "running") ? await api.getTask(source.id) : source;
-      const task = stopped ? await api.reviseTask(stopped, input.goal, reviewed) : await api.createTask(input);
+      const task = stopped ? await api.reviseTask(stopped, input.goal, reviewed, input.vision_revision) : await api.createTask(input);
       setView("task");
       setActiveTaskId(task.id);
       eventCursorRef.current = 0;

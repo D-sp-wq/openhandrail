@@ -3,10 +3,12 @@ import { ArrowUp, GripHorizontal, PanelsTopLeft, Square, X } from "lucide-react"
 import { isActive, modeLabel, statusDetail, statusTone } from "../format";
 import { capsuleIntent } from "../capsuleIntent";
 import { CapsuleProgress } from "./CapsuleProgress";
+import type { api } from "../api";
 import type { ExecutionMode, Task } from "../types";
 import { ApprovalCard } from "./ApprovalCard";
 import { Badge } from "./Badge";
 import { BrandMark } from "./BrandMark";
+import { Button } from "./Button";
 import type { OverlayViewProps } from "./OverlayView";
 import { VoiceButton } from "./VoiceButton";
 
@@ -28,7 +30,7 @@ declare global {
 export function DesktopCapsule({
   providers, system, task, busyAction, composerError, actionError, onCreate, onControl, onResolve,
 }: Omit<OverlayViewProps, "onCreate"> & {
-  onCreate: (input: Parameters<OverlayViewProps["onCreate"]>[0], source?: Task, reviewed?: boolean) => Promise<boolean>;
+  onCreate: (input: Parameters<typeof api.createTask>[0], source?: Task, reviewed?: boolean) => Promise<boolean>;
 }) {
   const shell = window.handrailWindow!;
   const panel = useRef<HTMLElement>(null);
@@ -40,22 +42,35 @@ export function DesktopCapsule({
   const [reviseId, setReviseId] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [countdown, setCountdown] = useState(0);
+  const [transfer, setTransfer] = useState<string | null>(null);
   const [recap, setRecap] = useState(0);
   const askHistory = task?.mode === "act" && task.plan.length > 0 &&
     /^(?:你)?刚才(?:点|做|操作)了什么[？?。]?$/.test(goal.replace(/\s/g, ""));
   const real = !!system?.driver.real_input;
-  const intent = real ? capsuleIntent(goal) : { goal: goal.trim(), guide: false };
+  const selected = providers.find(p => p.id === provider);
+  const visionEnabled = real && system?.capsule_vision === true;
+  const visual = real && provider !== "demo";
+  const choices = providers.filter(p => !real || p.id === "demo" || (visionEnabled && p.supports_image_input));
+  const intent = real && !visual ? capsuleIntent(goal) : { goal: goal.trim(), guide: false };
   const apps = system?.allowed_apps ?? [];
+  const bound = system?.capsule_windows?.[0];
   const example = apps.includes("notepad")
     ? "在当前记事本输入“会议记录”" : apps.includes("charmap") ? "打开字符映射表" : "打开画图";
   const revision = task?.id === reviseId && task.status === "stopped" && task.can_revise ? task : undefined;
   const active = !!task && isActive(task.status);
   const approval = task?.status === "waiting_approval" ? task.pending_approval : null;
-  const ready = providers.some(p => p.id === provider && p.config.configured);
+  const ready = !!selected?.config.configured && (!visual || (visionEnabled && selected.supports_image_input &&
+    !!selected.config.model && !!selected.config.base_url && Number.isInteger(selected.config.revision)));
   const guideOnly = intent.guide && mode === "act";
-  const canCreate = !!goal.trim() && !active && !busyAction && !speaking && ready && !countdown &&
+  const canStart = !!goal.trim() && !active && !busyAction && !speaking && ready &&
     !(revision && guideOnly) &&
     !task?.input_stopping && (!revision?.revision_review_required || reviewed);
+  const locked = !!countdown || transfer !== null;
+  const canCreate = canStart && !locked;
+  // Bind consent to the exact draft and destination. A provider refresh can
+  // happen while a previous consent panel or return-to-window timer is open.
+  const transferKey = visual && canStart ? JSON.stringify([provider, selected?.config.revision,
+    selected?.config.model, selected?.config.base_url, apps, goal, mode, task?.id, revision?.version]) : null;
   const summon = system?.summon_hotkey;
 
   useLayoutEffect(() => {
@@ -80,14 +95,14 @@ export function DesktopCapsule({
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.repeat || event.isComposing || event.defaultPrevented) return;
-      if (countdown) setCountdown(0);
+      if (locked) cancelTransfer();
       else if (active) {
         if (busyAction !== "stop") onControl("stop");
       } else if (!busyAction) shell.hide();
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [shell, active, busyAction, onControl, countdown]);
+  }, [shell, active, busyAction, onControl, locked]);
 
   useEffect(() => {
     if (approval) shell.notifyApproval();
@@ -95,7 +110,8 @@ export function DesktopCapsule({
 
   async function create() {
     const runMode: ExecutionMode = guideOnly ? "guide" : mode;
-    const input = { goal: intent.goal, mode: runMode, provider_id: provider };
+    const input = { goal: intent.goal, mode: runMode, provider_id: provider,
+      ...(visual ? { vision_revision: selected?.config.revision } : {}) };
     if (await (revision?.revision_review_required ? onCreate(input, revision, reviewed) : onCreate(input, revision))) {
       setGoal(draft => draft === goal ? "" : draft);
       setReviseId(null);
@@ -103,33 +119,40 @@ export function DesktopCapsule({
   }
 
   function submit() {
-    if (askHistory && !busyAction && !speaking && !countdown) {
+    if (askHistory && !busyAction && !speaking && !locked) {
       setRecap(n => n + 1);
       setGoal("");
       return;
     }
     if (!canCreate) return;
-    if (real && /^(在当前|高亮)/.test(intent.goal)) setCountdown(3);
+    if (visual) setTransfer(transferKey);
+    else if (real && /^(在当前|高亮)/.test(intent.goal)) setCountdown(3);
     else void create();
   }
 
+  function cancelTransfer() {
+    setTransfer(null);
+    setCountdown(0);
+  }
+
   useEffect(() => {
-    if (!countdown) return;
-    if (active || busyAction) { setCountdown(0); return; }
-    const cancel = () => { if (document.hidden) setCountdown(0); };
+    if (!locked) return;
+    if (!canStart || transfer !== transferKey) { cancelTransfer(); return; }
+    const cancel = () => { if (document.hidden) cancelTransfer(); };
     document.addEventListener("visibilitychange", cancel);
-    const timer = window.setTimeout(() => {
+    const timer = countdown ? window.setTimeout(() => {
       if (countdown === 1 && !document.hidden) {
         shell.yieldFocus();
         void create();
       }
+      if (countdown === 1) setTransfer(null);
       setCountdown(countdown - 1);
-    }, 1000);
+    }, 1000) : undefined;
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", cancel);
     };
-  }, [countdown, active, busyAction]);
+  }, [countdown, canStart, transfer, transferKey, locked]);
 
   function prepareRevision() {
     if (!task) return;
@@ -155,7 +178,7 @@ export function DesktopCapsule({
           </span>
           <GripHorizontal aria-hidden className="mx-auto size-5 text-rail-200/60" />
           <span className="text-xs text-rail-200">{summon?.enabled ? summon.hotkey_label : "托盘唤起"}</span>
-          <button disabled={!!countdown} className="focus-ring rounded-lg p-2 hover:bg-white/15" aria-label="打开完整控制台"
+          <button disabled={locked} className="focus-ring rounded-lg p-2 hover:bg-white/15" aria-label="打开完整控制台"
             title="打开完整控制台" onClick={shell.console}><PanelsTopLeft className="size-4" /></button>
           <button className="focus-ring rounded-lg p-2 hover:bg-white/15" aria-label="隐藏到托盘"
             title="隐藏到托盘，任务继续" onClick={shell.hide}><X className="size-4" /></button>
@@ -163,29 +186,48 @@ export function DesktopCapsule({
 
         <div className="px-4 pt-3 pb-3.5">
           {real && !approval && <div className="mb-2 text-xs leading-5 text-signal-700">
-            本次授权 {apps.join("、")} · 仅本地指令，操作逐步审批
-            {intent.guide || intent.goal !== goal.trim() ?
+            本次授权 {apps.join("、")} · {visual ? "视觉规划" : "本地指令"} · 操作逐步审批
+            {visual ? <div>{ready ? "仅分析当前已授权窗口，提交前确认截图发送范围。" : "请在完整控制台配置视觉模型，或切回本地指令。"}</div>
+            : intent.guide || intent.goal !== goal.trim() ?
               <div className="max-h-24 overflow-auto break-words rounded-lg bg-rail-50 px-2 py-1 text-rail-900">
                 {guideOnly && revision ? "定位请先选择「改为新任务」" :
                   `${intent.guide ? "只读定位" : "识别为"} · ${intent.goal}`}
               </div> :
-              <div>{mode === "act" ? `示例：${example}，也可以问“编辑区在哪里？”` : "示例：高亮“编辑区”或高亮“控件名称”，提交后切回目标。"}</div>}
+              <div>{mode !== "act" ? "示例：高亮“编辑区”或高亮“控件名称”，提交后切回目标。" :
+                bound ? `示例：打开${bound}并输入“会议记录”，或打开${bound}并点击“确定”` :
+                `示例：${example}，也可以问“编辑区在哪里？”`}</div>}
+            {visionEnabled && !visual && !choices.some(p => p.id !== "demo" && p.config.configured) &&
+              <div>在完整控制台配置支持图像输入的模型，即可选择视觉规划。</div>}
           </div>}
           {revision && <div className="mb-2 flex items-center justify-between rounded-xl bg-rail-50 px-3 py-2 text-xs text-rail-900">
             改口 · 已验证 {revision.current_step + (revision.revision?.verified_steps.length ?? 0)} 步，原审批失效。请填写接下来要做的事。
-            <button disabled={!!countdown} className="focus-ring shrink-0 font-bold" onClick={() => setReviseId(null)}>改为新任务</button>
+            <button disabled={locked} className="focus-ring shrink-0 font-bold" onClick={() => setReviseId(null)}>改为新任务</button>
           </div>}
           {revision?.revision_review_required && <label className="mb-2 flex items-start gap-2 rounded-xl bg-signal-100 px-3 py-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={reviewed} disabled={!!countdown}
+            <input type="checkbox" className="mt-1" checked={reviewed} disabled={locked}
               onChange={event => setReviewed(event.target.checked)} />
-            我已核对记事本中的文字。已写入的内容不会撤销，只输入接下来需要的文字。
+            我已核对目标窗口中的文字。已写入的内容不会撤销，只输入接下来需要的文字。
           </label>}
+          {transfer && transfer === transferKey && !countdown && selected &&
+            <section aria-label="确认视觉规划" className="mb-3 space-y-2 rounded-xl border border-signal-500/30 bg-signal-50 p-3 text-sm leading-5">
+              <h2 className="font-semibold">允许这次发送窗口截图吗？</h2>
+              <div className="break-all text-xs text-ink-700">
+                {selected.display_name} · {selected.config.model}
+                <div className="font-mono" dir="ltr">{selected.config.base_url}</div>
+              </div>
+              <p>确认后有 3 秒切回已授权窗口。目标、窗口截图、控件信息将发送给上述模型，可能离开本机。</p>
+              <p className="text-xs font-semibold text-signal-700">{mode === "act" ? "只规划下一步，执行前另行审批。" : "仅提供指导或演练，不执行操作。"}</p>
+              <div className="flex justify-end gap-2">
+                <Button size="sm" variant="secondary" onClick={cancelTransfer}>取消</Button>
+                <Button size="sm" variant="amber" onClick={() => setCountdown(3)}>仅本次允许发送</Button>
+              </div>
+            </section>}
           {!!countdown && <div role="status" className="mb-2 flex justify-between rounded-xl bg-signal-100 px-3 py-2 text-sm">
-            请切回目标窗口，{countdown} 秒后读取控件
-            <button className="focus-ring font-bold" onClick={() => setCountdown(0)}>取消</button>
+            请切回目标窗口，{countdown} 秒后{visual ? "截图并发送给模型" : "读取控件"}
+            <button className="focus-ring font-bold" onClick={cancelTransfer}>取消</button>
           </div>}
           <div className={approval ? "hidden" : "flex items-center gap-3"}>
-            <textarea aria-label="任务目标" ref={field} value={goal} rows={1} maxLength={2000} readOnly={!!countdown}
+            <textarea aria-label="任务目标" ref={field} value={goal} rows={1} maxLength={2000} readOnly={locked}
               className="max-h-36 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-base leading-6 placeholder:text-ink-500 focus:outline-none"
               placeholder={revision ? "输入修改后的目标…" : "想让我做什么？"} onChange={event => setGoal(event.target.value)}
               onKeyDown={event => {
@@ -211,23 +253,24 @@ export function DesktopCapsule({
           <div className={approval ? "hidden" : "mt-2 flex flex-wrap items-center gap-2 text-xs"}>
             <div className="flex rounded-full bg-ink-100 p-0.5" role="group" aria-label="运行模式">
               {(["act", "dry_run", "guide"] as const).map(item => (
-                <button key={item} disabled={!!revision || !!countdown} aria-pressed={mode === item} onClick={() => setMode(item)}
+                <button key={item} disabled={!!revision || locked} aria-pressed={mode === item} onClick={() => setMode(item)}
                   className={`focus-ring rounded-full px-3 py-1.5 font-semibold ${mode === item ? "bg-white text-rail-700 shadow-sm" : "text-ink-700"}`}>
                   {modeLabel(item)}
                 </button>
               ))}
             </div>
-            <select aria-label="模型" disabled={real || !!revision} value={provider} onChange={event => setProvider(event.target.value)}
+            <select aria-label="模型" disabled={(real && !visionEnabled && !visual) || !!revision || locked} value={provider} onChange={event => setProvider(event.target.value)}
               className="focus-ring max-w-40 rounded-lg bg-transparent px-1 py-1.5 text-ink-700">
-              {providers.map(p => <option key={p.id} value={p.id} disabled={!p.config.configured}>
-                {p.id === "demo" ? real ? "本地指令" : "演示模型" : p.display_name}{p.config.configured ? "" : " · 未配置"}
+              {choices.map(p => <option key={p.id} value={p.id} disabled={!p.config.configured}>
+                {p.id === "demo" ? real ? "本地指令" : "演示模型" : real ? `视觉 · ${p.display_name}` : p.display_name}{p.config.configured ? "" : " · 未配置"}
               </option>)}
             </select>
-            <span className="ml-auto text-ink-500">{askHistory ? "Enter 查看记录" :
-              active ? task.mode === "act" && goal.trim() ? "Enter 打断改口" : "Esc 停止" : "Enter 提交"}</span>
+            <span className="ml-auto text-ink-500">{locked ? "Esc 取消" : askHistory ? "Enter 查看记录" :
+              active ? task.mode === "act" && goal.trim() ? "Enter 打断改口" : "Esc 停止" :
+              visual ? "Enter 核对发送范围" : "Enter 提交"}</span>
           </div>
           {system?.voice?.enabled && <VoiceButton key={task?.id} voice={system.voice}
-            busy={!!countdown || (!!busyAction && !(speaking && busyAction === "stop"))}
+            busy={locked || (!!busyAction && !(speaking && busyAction === "stop"))}
             onActive={setSpeaking}
             onInterrupt={active && task.mode === "act" ? () => onControl("stop") : undefined}
             onText={(text, interrupted) => {
@@ -243,7 +286,7 @@ export function DesktopCapsule({
                 <Badge tone={statusTone(task.status)} dot>{statusDetail(task.status, task.verification)}</Badge>
                 <span className="min-w-0 truncate" title={task.goal}>{task.goal}</span>
                 {!revision && ((active && task.mode === "act") || (task.status === "stopped" && task.can_revise)) &&
-                  <button disabled={!!busyAction || !!countdown || speaking} onClick={revise}
+                  <button disabled={!!busyAction || locked || speaking} onClick={revise}
                     className="focus-ring shrink-0 rounded-full bg-rail-100 px-3 py-1.5 text-xs font-bold text-rail-900">
                     {active ? "打断改口" : "改口继续"}
                   </button>}

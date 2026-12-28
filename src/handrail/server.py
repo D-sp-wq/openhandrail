@@ -326,7 +326,7 @@ class HandrailHandler(BaseHTTPRequestHandler):
             bridge = self.server.companion
             info = plane.system_info()
             info["local_dictation"] = self.server.dictation
-            info["vision"] = plane.vision.describe() if plane.vision else None
+            info["vision"] = plane.vision.describe() if plane.vision and not info["capsule_vision"] else None
             info["allowed_apps"] = list(getattr(plane.driver, "allowed_apps", ()))
             if bridge:
                 info["remote_transport"] = "relay" if bridge.relay else "lan"
@@ -338,6 +338,8 @@ class HandrailHandler(BaseHTTPRequestHandler):
 
         if resource == "capture" and len(segments) == 3 and plane.vision:
             self._require_method("POST")
+            if getattr(plane.driver, "capsule_input", False):
+                raise ApiError(403, "CAPSULE_CAPTURE_DENIED", "桌面截图仅限已授权的视觉规划。")
             data = self._read_json()
             if data.get("confirm") is not True or type(data.get("ocr")) is not bool:
                 raise ApiError(422, "CONFIRMATION_REQUIRED", "需要确认本次截图及文字识别方式。")
@@ -563,7 +565,8 @@ class HandrailHandler(BaseHTTPRequestHandler):
                 provider_id = body.get("provider_id", "demo")
                 if not isinstance(goal, str) or not isinstance(mode, str) or not isinstance(provider_id, str):
                     raise ApiError(422, "INVALID_REQUEST", "goal、mode、provider_id 必须是字符串。")
-                task = plane.create_task(goal=goal, mode=mode, provider_id=provider_id)
+                task = plane.create_task(goal=goal, mode=mode, provider_id=provider_id,
+                                         vision_revision=body.get("vision_revision"))
                 self._send_json(201, {"task": task})
                 return
             if self.command == "DELETE":
@@ -609,10 +612,11 @@ class HandrailHandler(BaseHTTPRequestHandler):
         if len(segments) == 5 and segments[4] == "revise":
             self._require_method("POST")
             body = self._read_json()
-            if set(body) - {"reviewed_input"} != {"goal", "expected_version"}:
+            if set(body) - {"reviewed_input", "vision_revision"} != {"goal", "expected_version"}:
                 raise ApiError(422, "INVALID_REVISION", "改口需要新目标和已停止任务的版本。")
             task = plane.revise_task(task_id, goal=body["goal"], expected_version=body["expected_version"],
-                                     reviewed_input=body.get("reviewed_input", False))
+                                     reviewed_input=body.get("reviewed_input", False),
+                                     vision_revision=body.get("vision_revision"))
             self._send_json(201, {"task": task})
             return
         if len(segments) == 5 and segments[4] == "control":

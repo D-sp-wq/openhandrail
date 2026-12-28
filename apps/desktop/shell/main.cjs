@@ -4,7 +4,7 @@ const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, sc
 const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const path = require("node:path");
-const { parseReady, sameService, capsuleBounds, desktopApps } = require("./policy.cjs");
+const { parseReady, sameService, capsuleBounds, desktopAccess, serviceEnvironment } = require("./policy.cjs");
 const { highlight, clearBorder, makeRoom } = require("./highlight.cjs");
 
 const icon = path.join(__dirname, "assets/icon.png");
@@ -98,6 +98,14 @@ function makeWindow(compact) {
   return win;
 }
 
+async function returnCapsule() {
+  if (quitting || capsule.isDestroyed() || capsule.isVisible()) return;
+  const room = await makeRoom(capsule).catch(() => true);
+  if (quitting || capsule.isDestroyed() || capsule.isVisible()) return;
+  if (room) capsule.showInactive();
+  else returnTimer = setTimeout(returnCapsule, 200);
+}
+
 function installUI() {
   restrictSession(session.fromPartition("handrail"));
   const trayIcon = nativeImage.createFromPath(icon).resize({ width: 20, height: 20 });
@@ -125,13 +133,7 @@ function installUI() {
     clearTimeout(returnTimer);
     clearBorder();
     capsule.hide();
-    returnTimer = setTimeout(async function returnCapsule() {
-      if (quitting || capsule.isDestroyed() || capsule.isVisible()) return;
-      const room = await makeRoom(capsule).catch(() => true);
-      if (quitting || capsule.isDestroyed() || capsule.isVisible()) return;
-      if (room) capsule.showInactive();
-      else returnTimer = setTimeout(returnCapsule, 200);
-    }, 1800);
+    returnTimer = setTimeout(returnCapsule, 1800);
   }));
   ipcMain.on("capsule:console", capsuleOnly(showConsole));
   ipcMain.on("capsule:resize", capsuleOnly(height => {
@@ -150,18 +152,12 @@ function installUI() {
 }
 
 function start() {
-  let apps;
-  try { apps = desktopApps(process.argv.slice(1), process.platform); }
-  catch { return fail("仅 Windows 支持 --desktop-apps=notepad,mspaint,charmap，请检查参数。"); }
-  if (apps.length) {
-    const choice = dialog.showMessageBoxSync({
-      type: "warning", buttons: ["使用沙盒", "本次允许真实桌面"], defaultId: 0, cancelId: 0,
-      message: "允许胶囊操作真实 Windows 桌面？",
-      detail: `本次允许启动、读取并高亮这些应用的控件：${apps.join("、")}。` +
-        (apps.includes("notepad") ? "允许向记事本输入文字。" : "") +
-        "每步需审批。仅在可信的单用户电脑上开启，本机其它进程也能访问回环接口。",
-    });
-    if (choice !== 1) apps = [];
+  let access;
+  try {
+    access = desktopAccess(process.argv.slice(1), process.platform, options => dialog.showMessageBoxSync(options));
+  } catch {
+    return fail("仅 Windows 支持 --desktop-apps=notepad,mspaint,charmap 或 --desktop-window=editor=12345。" +
+      "启用 --desktop-vision 还需指定至少一个应用或窗口。请检查参数。");
   }
   const root = path.resolve(__dirname, "../../..");
   const binary = process.platform === "win32" ? "handrail-service.exe" : "handrail-service";
@@ -169,7 +165,7 @@ function start() {
     : process.env.HANDRAIL_PYTHON || (process.platform === "win32" ? "python" : "python3");
   backend = spawn(command, app.isPackaged ? [] : [path.join(__dirname, "backend.py")], {
     windowsHide: true, stdio: ["pipe", "pipe", "ignore"],
-    env: { ...process.env, OPENHANDRAIL_CAPSULE_APPS: apps.join(","),
+    env: { ...serviceEnvironment(process.env, access),
       OPENHANDRAIL_DATA_DIR: path.join(app.getPath("userData"), "control"),
       PYTHONUTF8: "1", PYTHONPATH: app.isPackaged ? "" : path.join(root, "src") },
   });
@@ -187,8 +183,22 @@ function start() {
   createInterface({ input: backend.stdout }).on("line", line => {
     if (quitting) return;
     if (line === "summon") return showCapsule();
-    if (service && apps.length && line.startsWith('{"border":')) {
-      try { highlight(JSON.parse(line).border); } catch { clearBorder(); }
+    if (!service && line === "invalid-desktop-target") return fail("无法验证桌面授权。请核对窗口句柄，确保窗口仍可见。");
+    if (!service && line === "vision-unavailable") return fail("无法启用视觉规划。请检查应用名称或重新构建 WindowVision.exe。");
+    if (service && (access.apps.length || access.windows.length) && line.startsWith('{"border":')) {
+      try {
+        const box = JSON.parse(line).border;
+        highlight(box);
+        // A remote planner may finish after the capsule has already returned.
+        if (box && capsule?.isVisible() && !capsule.isFocused()) {
+          void makeRoom(capsule).then(room => {
+            if (room || quitting || capsule.isDestroyed() || !capsule.isVisible() || capsule.isFocused()) return;
+            capsule.hide();
+            clearTimeout(returnTimer);
+            returnTimer = setTimeout(returnCapsule, 200);
+          }).catch(clearBorder);
+        }
+      } catch { clearBorder(); }
       return;
     }
     if (service?.ptt && capsule && (line === "talk-start" || line === "talk-end")) {

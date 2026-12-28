@@ -62,6 +62,7 @@ user32.CreateWindowExW.restype = wintypes.HWND
 user32.DestroyWindow.argtypes = [wintypes.HWND]
 user32.RegisterClassExW.argtypes = [ctypes.c_void_p]
 user32.RegisterClassExW.restype = wintypes.ATOM
+user32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
 user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.UpdateWindow.argtypes = [wintypes.HWND]
 user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
@@ -115,7 +116,8 @@ class InputFixtureWindow:
     TITLE = "OpenHandrail 输入测试窗口"
     CLASS_NAME = "OpenHandrailInputFixtureWindow"
 
-    def __init__(self) -> None:
+    def __init__(self, *, include_password: bool = True) -> None:
+        self.include_password = include_password
         self.hwnd = 0
         self.edit = 0
         self.password = 0
@@ -164,11 +166,15 @@ class InputFixtureWindow:
             wc.hInstance = hinstance
             wc.hCursor = user32.LoadCursorW(None, ctypes.cast(32512, wintypes.LPCWSTR))  # IDC_ARROW
             wc.hbrBackground = wintypes.HBRUSH(6)  # COLOR_WINDOW + 1
-            wc.lpszClassName = self.CLASS_NAME
-            user32.RegisterClassExW(ctypes.byref(wc))
+            # Each fixture has its own ctypes callback. Reusing a registered
+            # class can dispatch messages to a previous, freed callback.
+            class_name = f"{self.CLASS_NAME}_{id(self)}"
+            wc.lpszClassName = class_name
+            if not user32.RegisterClassExW(ctypes.byref(wc)):
+                raise OSError(f"RegisterClassExW failed: {ctypes.get_last_error()}")
             self.hwnd = int(
                 user32.CreateWindowExW(
-                    0, self.CLASS_NAME, self.TITLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                    0, class_name, self.TITLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                     260, 160, 720, 420, None, None, hinstance, None,
                 )
                 or 0
@@ -182,13 +188,14 @@ class InputFixtureWindow:
                 )
                 or 0
             )
-            self.password = int(
-                user32.CreateWindowExW(
-                    0, "EDIT", "", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_PASSWORD | WS_TABSTOP,
-                    20, 60, 420, 28, self.hwnd, wintypes.HMENU(ID_PASSWORD), hinstance, None,
+            if self.include_password:
+                self.password = int(
+                    user32.CreateWindowExW(
+                        0, "EDIT", "", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_PASSWORD | WS_TABSTOP,
+                        20, 60, 420, 28, self.hwnd, wintypes.HMENU(ID_PASSWORD), hinstance, None,
+                    )
+                    or 0
                 )
-                or 0
-            )
             self.button = int(
                 user32.CreateWindowExW(
                     0, "BUTTON", "确定", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
@@ -203,7 +210,7 @@ class InputFixtureWindow:
                 )
                 or 0
             )
-            if not (self.edit and self.password and self.button and self.disabled_button):
+            if not (self.edit and (self.password or not self.include_password) and self.button and self.disabled_button):
                 raise OSError(f"child control creation failed: {ctypes.get_last_error()}")
             user32.ShowWindow(self.hwnd, SW_RESTORE)
             user32.UpdateWindow(self.hwnd)
@@ -216,6 +223,7 @@ class InputFixtureWindow:
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             user32.TranslateMessage(ctypes.byref(msg))
             user32.DispatchMessageW(ctypes.byref(msg))
+        user32.UnregisterClassW(class_name, hinstance)
 
     def close(self) -> None:
         if self.hwnd:

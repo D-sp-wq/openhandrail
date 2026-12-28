@@ -36,7 +36,9 @@ npm --prefix apps/desktop/shell start -- --desktop-apps=notepad,charmap,mspaint
 & ".\dist\desktop\win-unpacked\OpenHandrail.exe" --desktop-apps=notepad,charmap,mspaint
 ```
 
-启动对话框默认选择沙盒。确认「本次允许真实桌面」后，胶囊显示红色「真实桌面」标识及应用范围。仅在可信单用户环境使用，本机其它进程也可访问回环服务。目标文字、操作记录和审批会保存在同目录的 `controlled.db`。避免输入敏感信息。真实模式只使用本地指令，退出后授权失效。
+启动对话框默认选择沙盒。确认「本次允许真实桌面」后，胶囊显示红色「真实桌面」标识及应用范围。仅在可信单用户环境使用，本机其它进程也可访问回环服务。目标文字、操作记录和审批会保存在同目录的 `controlled.db`。避免输入敏感信息。真实模式默认使用本地指令，退出后授权失效。
+
+### 本地指令（不截图）
 
 | 模式 | 指令 | 操作 |
 | --- | --- | --- |
@@ -51,6 +53,40 @@ npm --prefix apps/desktop/shell start -- --desktop-apps=notepad,charmap,mspaint
 高亮限于主屏可见的已授权窗口。胶囊重新出现时避开蓝框，空间不足时等高亮消失再显示。切换前台、移动目标窗口或经过 5 秒后撤销。定位不触发点击、键入或截图。窗口内部滚动后请重新定位。若控件有歧义、前台发生变化或点击位置被遮挡，操作会停止。应用缺少文本回读能力时结果会标为未验证。
 
 中文识别支持有限句式。未加引号时，「写下」后的全部文字都会作为输入正文，包括可能出现的「然后打开」。若输入后还要启动其它应用，请用中文引号明确标出正文范围。执行前核对本次转换结果，尤其留意语音识别的空格和标点。
+
+### 绑定其它已打开的窗口
+
+先打开一个不含敏感信息的测试窗口。在 PowerShell 核对目标进程和十进制窗口句柄后，给它起一个别名。下面的 `editor` 只代表这一个窗口。
+
+```powershell
+Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object Id, ProcessName, MainWindowHandle
+$target = Get-Process -Id (Read-Host "目标进程 Id")
+& ".\dist\desktop\win-unpacked\OpenHandrail.exe" "--desktop-window=editor=$($target.MainWindowHandle.ToInt64())"
+```
+
+可重复指定 `--desktop-window`，也可与 `--desktop-apps`、`--desktop-vision` 合用。别名以小写字母开头，其余可用小写字母、数字、下划线或连字符，总长不超过 32 个字符，不得占用内置别名。窗口关闭后需退出胶囊并重新绑定。此入口不接受可执行文件路径。
+
+在「执行」模式试用「打开editor并输入“会议记录”」或「打开editor并点击“确定”」。前一步切换到已绑定窗口，后一步另行审批。目标需有唯一可用的编辑区或同名按钮。多个输入框可用「打开editor并向“标题”输入“会议记录”」指定控件名称或 AutomationId。仅支持单行文字。请先确认按钮用途。
+
+### 让视觉模型规划下一步
+
+从托盘退出后启动。源码运行前需在 Windows 构建截图助手，打包版已包含该组件。
+
+```powershell
+python apps/desktop/vision/build.py
+npm --prefix apps/desktop/shell start -- --desktop-apps=notepad --desktop-vision
+# 或直接运行已解压的桌面版
+& ".\dist\desktop\win-unpacked\OpenHandrail.exe" --desktop-apps=notepad --desktop-vision
+```
+
+1. 依次选择「本次允许真实桌面」和「本次允许视觉规划」。拒绝第二项仍可用本地指令。
+2. 在完整控制台配置支持图片的模型。可用 OpenAI、Anthropic、Gemini 或 OpenAI 兼容接口。所选模型本身需能读图并按规划协议返回结构化结果。回到胶囊，在模型列表选择「视觉」项。
+3. 先在主屏打开空白记事本。选择「指导」，输入「我想写点东西，应该从哪里开始？」。确认服务地址、模型和目标，点击「仅本次允许发送」，在 3 秒内切回目标窗口。指导和演练只标注目标。
+4. 选择「执行」，试试「在空白编辑区写上会议记录」。再次确认发送。核对审批卡上的画面、蓝框或蓝点、动作和文字，批准后在倒计时内切回原窗口。画面或目标变化会停止操作。无法回读效果时，需自行确认结果。
+
+视觉规划接受自由表述，一次只处理当前已授权前台窗口中的一个目标。支持定位、按钮点击、窗口内坐标点击，以及向记事本或绑定窗口的可编辑控件输入单行文字。跨应用启动请使用本地指令。无可用画面、有密码字段、控件信息不完整或计划越界时会停止。动态页面、闪动光标或弹窗也可能导致复核失败。
+
+**点「仅本次允许发送」后，模型会在动作审批前收到目标、窗口截图和控件信息。** 改口需再次确认。停止或拒绝动作无法撤回已发送的数据。截图只在本机内存中临时保留，审批后复核画面不会再次发给模型。模型服务可能另有数据保留策略。详见 [ADR 0022](adr/0022-capsule-visual-planning.md)。
 
 ## 打断后继续
 
@@ -84,12 +120,14 @@ npm --prefix apps/desktop/shell run smoke
 npm --prefix apps/desktop/shell run package -- --win --x64
 $env:HANDRAIL_TEST_BINARY = (Resolve-Path "dist/desktop/win-unpacked/OpenHandrail.exe").Path
 npm --prefix apps/desktop/shell run smoke
-python scripts/checksums.py generate --output dist/desktop/SHA256SUMS "dist/desktop/OpenHandrail-M5-0.4.0-beta.1-x64.exe"
+python scripts/checksums.py generate --output dist/desktop/SHA256SUMS "dist/desktop/OpenHandrail-Vision-0.4.0-beta.1-x64.exe"
 python scripts/checksums.py verify dist/desktop/SHA256SUMS
 ```
 
 `smoke` 需要交互式桌面，会短暂创建真实窗口和托盘并尝试注册热键。使用临时数据目录和沙盒任务，禁用语音。可设置 `HANDRAIL_SCREENSHOTS` 指向截图目录。测试通过应用事件模拟二次唤起，没有向其它应用注入键鼠。
 
 Windows 的 `smoke` 还会用 Python 检查原生高亮区域、穿透标志、焦点及超时。要验证真实键入，可在交互式 Windows 终端设置 `$env:OPENHANDRAIL_TEST_INPUT="1"`，运行 `python -m pytest -q tests/test_capsule_actions.py`。此测试仅向自建且锁定进程和窗口的 Win32 测试控件发送字符。不同系统版本自带应用的兼容性仍需实测。
+
+构建截图助手后，设置 `$env:OPENHANDRAIL_TEST_CAPSULE_VISION="1"` 并运行 `python -m pytest -q tests/test_capsule_vision.py`，可在交互式 Windows 桌面验证自建窗口的真实截图、只读定位、审批预览和单次按钮点击。测试使用本机模拟模型，尚未评估真实视觉模型的识别准确率。
 
 Windows x64 已验证源码和打包后的 EXE。NSIS 未签名，干净系统安装卸载、物理热键、真实语音、系统通知送达尚未实测。macOS DMG 和 Linux AppImage、deb 仅有构建配置。暂不提供自动更新。桌面渲染器禁止打开外部链接或下载，桌面版任务可在控制台查看，暂不支持文件导出。

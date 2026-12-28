@@ -18,6 +18,9 @@ def build():
     optional = ["--collect-all", "vosk"] if os.environ.get("OPENHANDRAIL_BUILD_VOSK") == "1" else []
     if optional and importlib.util.find_spec("vosk") is None:
         raise SystemExit("Install vosk in this build environment before requesting OPENHANDRAIL_BUILD_VOSK.")
+    if os.name == "nt":
+        subprocess.run([sys.executable, ROOT / "apps/desktop/vision/build.py"], check=True, cwd=ROOT)
+        optional.extend(["--add-binary", f"{ROOT / 'build/vision/WindowVision.exe'}:."])
     subprocess.run([
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--name", "handrail-service",
         "--specpath", WORK, "--workpath", WORK / "work", "--distpath", WORK, "--paths", ROOT / "src",

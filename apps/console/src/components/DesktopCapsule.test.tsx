@@ -25,6 +25,83 @@ function setup(overrides: Partial<Parameters<typeof DesktopCapsule>[0]> = {}) {
   return { shell, props, rerender, field: screen.getByLabelText("任务目标"), talk: (down: boolean) => talk(down) };
 }
 
+function visionSetup(task: ReturnType<typeof makeTask> | null = null) {
+  const [local, model] = providersFixture;
+  const configured = { ...model, config: { ...model.config, configured: true, model: "screen-model",
+    base_url: "https://example.test/v1", revision: 0 } };
+  return setup({
+    task,
+    providers: [local, configured, { ...configured, id: "text", display_name: "Text", supports_image_input: false },
+      { ...model, id: "unset", display_name: "Unset" }],
+    system: { ...systemFixture, allowed_apps: ["editor"], capsule_windows: ["editor"], capsule_vision: true,
+      driver: { ...systemFixture.driver, real_input: true } },
+  });
+}
+
+it("stays local by default and can activate an explicitly bound window", async () => {
+  const { field, props } = visionSetup();
+  expect(screen.getByLabelText("模型")).toHaveValue("demo");
+  expect(screen.queryByRole("option", { name: /Text/ })).toBeNull();
+  expect(screen.getByRole("option", { name: /Unset/ })).toBeDisabled();
+  expect(screen.getByText(/打开editor并点击/)).toBeInTheDocument();
+  const goal = "打开editor并点击“确定”";
+  fireEvent.change(field, { target: { value: goal } });
+  await act(async () => fireEvent.keyDown(field, { key: "Enter" }));
+  expect(props.onCreate).toHaveBeenCalledWith({ goal, mode: "act", provider_id: "demo" }, undefined);
+});
+
+it.each(["act", "guide"])("needs explicit consent before every visual %s and keeps the original prompt", async mode => {
+  vi.useFakeTimers();
+  const { field, props, shell } = visionSetup();
+  fireEvent.change(screen.getByLabelText("模型"), { target: { value: "openai" } });
+  if (mode === "guide") fireEvent.click(screen.getByRole("button", { name: "指导" }));
+  const goal = "编辑区在哪里？";
+  fireEvent.change(field, { target: { value: goal } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(screen.getByText("https://example.test/v1")).toBeInTheDocument();
+  expect(screen.getByText(/OpenAI · screen-model/)).toBeInTheDocument();
+  expect(screen.getByText(/截图、控件信息/)).toBeInTheDocument();
+  expect(screen.getByLabelText("模型")).toBeDisabled();
+  fireEvent.keyDown(field, { key: "Enter" });
+  await act(async () => vi.advanceTimersByTimeAsync(4000));
+  expect(shell.yieldFocus).not.toHaveBeenCalled();
+  expect(props.onCreate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("仅本次允许发送"));
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(shell.hide).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTimeAsync(4000));
+  expect(props.onCreate).not.toHaveBeenCalled();
+  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.click(screen.getByText("仅本次允许发送"));
+  for (let i = 0; i < 3; i++) await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(shell.yieldFocus).toHaveBeenCalledOnce();
+  expect(props.onCreate).toHaveBeenCalledWith({ goal, mode, provider_id: "openai", vision_revision: 0 }, undefined);
+  fireEvent.change(field, { target: { value: goal } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(screen.getByText("仅本次允许发送")).toBeInTheDocument();
+  expect(props.onCreate).toHaveBeenCalledOnce();
+});
+
+it("invalidates consent on a provider refresh, including for a revision", async () => {
+  vi.useFakeTimers();
+  const task = makeTask({ status: "stopped", mode: "act", provider_id: "openai", can_revise: true });
+  const { props, field, rerender } = visionSetup(task);
+  fireEvent.click(screen.getByRole("button", { name: "改口继续" }));
+  fireEvent.change(field, { target: { value: "换成右边的按钮" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.click(screen.getByText("仅本次允许发送"));
+  const next = props.providers.map(p => ({ ...p, config: { ...p.config, revision: 1, base_url: "https://new.test/" } }));
+  rerender(<DesktopCapsule {...props} providers={next} />);
+  for (let i = 0; i < 3; i++) await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(props.onCreate).not.toHaveBeenCalled();
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(screen.getByText("https://new.test/")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("仅本次允许发送"));
+  for (let i = 0; i < 3; i++) await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(props.onCreate).toHaveBeenCalledWith(expect.objectContaining({ vision_revision: 1 }), task);
+});
+
 it("interrupts first and submits a revision only after the user confirms", async () => {
   const task = makeTask({ status: "running", mode: "act" });
   const { props, field, rerender } = setup({ task });

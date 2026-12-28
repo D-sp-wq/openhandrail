@@ -1,12 +1,50 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { parseReady, sameService, capsuleBounds, desktopApps, borderRects } = require("../policy.cjs");
+const { parseReady, sameService, capsuleBounds, desktopAccess, serviceEnvironment, borderRects } = require("../policy.cjs");
 
-test("real input only accepts explicit built-in aliases on Windows", () => {
-  assert.deepEqual(desktopApps([], "win32"), []);
-  assert.deepEqual(desktopApps(["--desktop-apps=notepad,charmap"], "win32"), ["notepad", "charmap"]);
-  assert.throws(() => desktopApps(["--desktop-apps=notepad"], "linux"));
-  assert.throws(() => desktopApps(["--desktop-apps=custom.exe"], "win32"));
+test("desktop defaults to sandbox and never inherits a previous grant", () => {
+  const sandbox = desktopAccess([], "win32", assert.fail);
+  assert.deepEqual(sandbox, { apps: [], windows: [], vision: false });
+  const env = serviceEnvironment({
+    PATH: "test", OPENHANDRAIL_CAPSULE_APPS: "notepad", OpenHandrail_Capsule_WINDOWS: "editor=123",
+    OPENHANDRAIL_CAPSULE_VISION: "1",
+  }, sandbox);
+  assert.deepEqual(env, { PATH: "test", OPENHANDRAIL_CAPSULE_APPS: "",
+    OPENHANDRAIL_CAPSULE_WINDOWS: "", OPENHANDRAIL_CAPSULE_VISION: "" });
+});
+
+test("real input and vision require independent, default-deny native choices", () => {
+  const args = ["--desktop-apps=notepad,charmap", "--desktop-window=editor=123", "--desktop-vision"];
+  for (const [answers, real, vision] of [[[0], false, false], [[1, 0], true, false], [[1, 1], true, true]]) {
+    let asked = 0;
+    const access = desktopAccess(args, "win32", options => {
+      assert.equal(options.defaultId, 0);
+      assert.equal(options.cancelId, 0);
+      assert.match(options.detail, /editor=123/);
+      if (asked === 1) assert.match(options.detail, /截图.*控件文字.*云端/);
+      return answers[asked++];
+    });
+    assert.equal(asked, answers.length);
+    assert.deepEqual(access, { apps: real ? ["notepad", "charmap"] : [], windows: real ? ["editor=123"] : [], vision });
+  }
+  const access = desktopAccess(["--desktop-window=editor=123", "--desktop-window=web=456"], "win32", () => 1);
+  assert.deepEqual(access, { apps: [], windows: ["editor=123", "web=456"], vision: false });
+  assert.equal(serviceEnvironment({}, access).OPENHANDRAIL_CAPSULE_WINDOWS, "editor=123,web=456");
+});
+
+test("invalid grants are rejected before prompting", () => {
+  const unsupported = [
+    ["--desktop-apps=custom.exe"], ["--desktop-apps=notepad,notepad"], ["--desktop-apps=notepad", "--desktop-apps=mspaint"],
+    ["--desktop-vision"], ["--desktop-vision", "--desktop-apps=notepad", "--desktop-vision"],
+    ["--desktop-window=editor=123", "--desktop-window=editor=456"],
+    ["--desktop-window=editor=123", "--desktop-window=other=123"],
+    ...["editor=C:/app.exe", "editor=0", "editor=012", "editor=4294967296", "notepad=4", "Bad=1",
+      "editor=0x123", "editor=123,a=4"].map(value => ["--desktop-window=" + value]),
+  ];
+  const confirm = () => { throw new Error("unexpected prompt"); };
+  for (const args of unsupported) assert.throws(() => desktopAccess(args, "win32", confirm), /Invalid|No authorized/);
+  assert.throws(() => desktopAccess(["--desktop-apps=notepad"], "linux", confirm), /requires Windows/);
+  assert.throws(() => desktopAccess(["--desktop-window=editor=456"], "darwin", confirm), /requires Windows/);
 });
 
 test("highlight is a bounded hollow frame", () => {

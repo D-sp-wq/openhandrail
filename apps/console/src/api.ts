@@ -163,6 +163,7 @@ export const api = {
     goal: string;
     mode: ExecutionMode;
     provider_id: string;
+    vision_revision?: number;
   }): Promise<Task> => {
     const data = await request<{ task: Task }>("/tasks", {
       method: "POST",
@@ -171,9 +172,10 @@ export const api = {
     return data.task;
   },
 
-  reviseTask: async (task: Task, goal: string, reviewed?: boolean): Promise<Task> => {
+  reviseTask: async (task: Task, goal: string, reviewed?: boolean, visionRevision?: number): Promise<Task> => {
     const data = await request<{ task: Task }>(`/tasks/${encodeURIComponent(task.id)}/revise`, {
-      method: "POST", body: jsonBody({ goal, expected_version: task.version, reviewed_input: reviewed }),
+      method: "POST", body: jsonBody({ goal, expected_version: task.version, reviewed_input: reviewed,
+        vision_revision: visionRevision }),
     });
     return data.task;
   },

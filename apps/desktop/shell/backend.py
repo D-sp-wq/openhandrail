@@ -9,7 +9,9 @@ from pathlib import Path
 
 from handrail.cli import default_data_dir, default_web_dir
 from handrail.drivers.capsule_input import CapsuleInputDriver
+from handrail.drivers.windows_apps import registrations
 from handrail.drivers.windows_input import SYSTEM_APPS
+from handrail.drivers.windows_vision import WindowVision
 from handrail.hotkey import EmergencyHotkey, GlobalHotkey, SummonHotkey, hotkey_supported
 from handrail.runtime import ControlPlane
 from handrail.server import make_server
@@ -22,6 +24,43 @@ _output = threading.Lock()
 def emit(event: str) -> None:
     with _output:
         print(event, flush=True)
+
+
+class CapsuleVision(WindowVision):
+    """Apply the input driver's window pins before and after every capture."""
+
+    def __init__(self, driver):
+        super().__init__(driver.app_names.values(), vision=True)
+        self.driver = driver
+
+    def _inspect(self):
+        snapshot = super()._inspect()
+        hwnd, pid, process = snapshot[:3]
+        self.driver.authorize_window({"hwnd": hwnd, "pid": pid, "process": process})
+        return snapshot
+
+
+def desktop_driver():
+    apps = os.environ.get("OPENHANDRAIL_CAPSULE_APPS", "")
+    windows = os.environ.get("OPENHANDRAIL_CAPSULE_WINDOWS", "")
+    vision = os.environ.get("OPENHANDRAIL_CAPSULE_VISION", "")
+    if not (apps or windows or vision):
+        return None, None
+    aliases = tuple(apps.split(",")) if apps else ()
+    targets = windows.split(",") if windows else []
+    if (sys.platform != "win32" or not (aliases or targets) or vision not in ("", "1")
+            or len(set(aliases)) != len(aliases) or not set(aliases) <= SYSTEM_APPS.keys()
+            or len({item.partition("=")[2] for item in targets}) != len(targets)):
+        raise ValueError("Invalid desktop authorization")
+    driver = CapsuleInputDriver(allowed_apps=aliases, registered=registrations((), targets),
+                                show_border=lambda rect: emit(json.dumps({"border": rect})))
+    if not vision:
+        return driver, None
+    try:
+        return driver, CapsuleVision(driver)
+    except ValueError as exc:
+        emit("vision-unavailable")
+        raise SystemExit("Cannot initialize the desktop vision helper.") from exc
 
 
 def push_to_talk(stopping: threading.Event) -> None:
@@ -42,15 +81,14 @@ def main() -> None:
     web = default_web_dir()
     if not (web / "index.html").is_file():
         raise SystemExit("Build the console before launching the desktop shell.")
-    apps = os.environ.get("OPENHANDRAIL_CAPSULE_APPS", "")
-    driver = None
-    if apps:
-        aliases = tuple(apps.split(","))
-        if sys.platform != "win32" or not set(aliases) <= SYSTEM_APPS.keys():
-            raise SystemExit("Unsupported desktop authorization")
-        driver = CapsuleInputDriver(allowed_apps=aliases, show_border=lambda rect: emit(json.dumps({"border": rect})))
+    try:
+        driver, vision = desktop_driver()
+    except ValueError as exc:
+        emit("invalid-desktop-target")
+        raise SystemExit("Unsupported desktop authorization") from exc
     repo = Repository(default_data_dir() / ("controlled.db" if driver else "desktop.db"))
     plane = ControlPlane(repo, driver=driver)
+    plane.vision = vision
     server = None
     listener = None
     talk = None
