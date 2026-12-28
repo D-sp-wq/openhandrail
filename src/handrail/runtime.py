@@ -1776,8 +1776,8 @@ class ControlPlane:
 
             if mode != ExecutionMode.ACT:
                 if (not blocked and mask_detail["decision"] == "allow"
-                        and getattr(session.driver, "capsule_input", False) and plan_steps):
-                    session.driver.highlight(plan_steps[0]["action"], observation)
+                        and getattr(session.driver, "capsule_input", False)):
+                    session.driver.highlight(plan_steps[0]["action"] if plan_steps else {}, observation, goal)
                 for step, decision in zip(plan_steps, decisions):
                     step["state"] = (
                         StepState.PLANNED.value
@@ -1808,7 +1808,7 @@ class ControlPlane:
                 )
                 task["status"] = TaskStatus.COMPLETED.value
                 task["verification"] = verification
-                task["result_summary"] = (
+                task["result_summary"] = plan.summary if not plan_steps and getattr(session.driver, "capsule_input", False) else (
                     ("演练完成：已生成 " if mode == ExecutionMode.DRY_RUN else "指导已生成：共 ")
                     + f"{len(plan_steps)} 个步骤，未执行任何桌面动作。"
                     + blocked_note

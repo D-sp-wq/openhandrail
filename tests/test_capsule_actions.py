@@ -1,5 +1,7 @@
 import os
 import sys
+import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -115,6 +117,21 @@ class CapsuleTests(unittest.TestCase):
         self.assertEqual(self.backend.observe_calls, 0)
         self.assertFalse(any(self.borders))
 
+    def test_normalized_point_is_only_an_annotation(self):
+        for mode in ("dry_run", "guide"):
+            task = self.task("高亮坐标(0.5,0.5)", mode)
+            self.assertEqual(task["status"], "completed", task.get("error_message"))
+            self.assertEqual(task["plan"], [])
+            self.assertIn("未点击", task["result_summary"])
+            self.assertEqual(self.borders[-1], {"x": 584, "y": 346, "width": 33, "height": 33})
+        with self.assertRaises(AppError):
+            self.plane.create_task(goal="高亮坐标(0.5,0.5)")
+        with self.assertRaises(AppError):
+            self.plane.create_task(goal="高亮坐标(1.01,0)", mode="guide")
+        self.backend.client = None
+        self.assertEqual(self.task("高亮坐标(0,0)", "guide")["error_code"], "GUIDE_TARGET_CHANGED")
+        self.assertFalse(self.backend.calls)
+
     def test_ambiguous_password_and_prohibited_goal(self):
         self.assertEqual(self.task("高亮“pwd”", "guide")["error_code"], "ELEMENT_AMBIGUOUS")
         self.backend.elements.append(dict(self.backend.elements[0], id="dup"))
@@ -217,11 +234,137 @@ class CapsuleTests(unittest.TestCase):
         self.assertFalse(self.backend.calls)
 
 
+class CapsuleMultiAppTests(unittest.TestCase):
+    """Every launch creates a separate fake process and foreground window."""
+
+    def setUp(self):
+        windows = patch("handrail.drivers.windows_input_driver.IS_WINDOWS", True)
+        windows.start()
+        self.addCleanup(windows.stop)
+        hit_test = patch("handrail.drivers.capsule_input.owns_point", return_value=True)
+        hit_test.start()
+        self.addCleanup(hit_test.stop)
+        self.backend = FakeBackend(process="electron.exe", title="OpenHandrail")
+        self.backend.launch = self.launch
+        self.launches = []
+        driver = CapsuleInputDriver(backend=self.backend, allowed_apps=("mspaint", "notepad"),
+                                    show_border=lambda box: None, type_delay=0, settle_delay=0, readback_wait=0)
+        self.plane = ControlPlane(Repository(":memory:"), driver=driver)
+        self.addCleanup(self.plane.repo.close)
+        self.addCleanup(self.plane.shutdown)
+        self.task_id = self.plane.create_task(goal="打开画图然后打开记事本并输入“会议记录”")["id"]
+
+    def launch(self, alias):
+        self.backend.pid += 1
+        self.backend.hwnd += 1
+        self.backend.process = alias + ".exe"
+        self.backend.title = {"mspaint": "画图", "notepad": "记事本"}[alias]
+        self.launches.append(alias)
+        return Mock(pid=self.backend.pid, poll=lambda: None)
+
+    def pending(self, step):
+        task = wait_for(self.plane, self.task_id, {"waiting_approval", "failed", "completed"})
+        self.assertEqual(task["status"], "waiting_approval", task.get("error_message"))
+        approval = task["pending_approval"]
+        self.assertEqual(approval["step_seq"], step)
+        self.assertEqual(approval["rule_id"], "approval.capsule_launch" if step < 2 else "approval.capsule_input")
+        self.assertEqual(self.launches, ["mspaint", "notepad"][:step])
+        self.assertEqual(self.backend.process, ("electron.exe", "mspaint.exe", "notepad.exe")[step])
+        self.assertEqual(self.backend.calls, [])
+        self.assertEqual(self.backend.read_value_calls, [])
+        return task
+
+    def open_both(self):
+        paint = self.pending(0)
+        self.assertEqual(self.backend.observe_calls, 0)
+        self.assertEqual(paint["pending_approval"]["action"]["app"], "mspaint")
+        approve(self.plane, paint)
+        notes = self.pending(1)
+        self.assertEqual(notes["pending_approval"]["action"]["app"], "notepad")
+        approve(self.plane, notes)
+        typing = self.pending(2)
+        self.assertEqual(typing["pending_approval"]["action"]["text"], "会议记录")
+        self.assertEqual([s["source_app"] for s in typing["plan"]], ["desktop-launch", "mspaint.exe", "notepad.exe"])
+        return typing
+
+    def test_three_distinct_approvals_and_readback(self):
+        typing = self.open_both()
+        self.backend.read_values = ["", "会议记录"]
+        approve(self.plane, typing)
+        result = wait_for(self.plane, self.task_id, {"completed", "failed"})
+        self.assertEqual(result["verification"], "verified", result.get("error_message"))
+        self.assertEqual(result["checkpoint"]["verified_steps"], 3)
+        self.assertTrue(all(s["approval"]["consumed"] for s in result["plan"]))
+        self.assertEqual(len({s["approval"]["action_hash"] for s in result["plan"]}), 3)
+        self.assertEqual(len(self.backend.read_value_calls), 2)
+        self.assertEqual("".join(chr(call[1]) for call in self.backend.calls if call[0] == "unicode"), "会议记录")
+
+    def test_foreground_switch_before_second_launch_prevents_launch(self):
+        approve(self.plane, self.pending(0))
+        notes = self.pending(1)
+        self.backend.hwnd += 1
+        approve(self.plane, notes)
+        result = wait_for(self.plane, self.task_id, {"failed"})
+        self.assertEqual(result["error_code"], "TARGET_WINDOW_CHANGED")
+        self.assertEqual(self.launches, ["mspaint"])
+        self.assertFalse(self.backend.calls)
+
+    def test_focus_loss_after_first_key_prevents_remaining_input(self):
+        typing = self.open_both()
+        self.backend.on_unicode = lambda index: setattr(self.backend, "focused", lambda: self.backend.elements[1])
+        approve(self.plane, typing)
+        result = wait_for(self.plane, self.task_id, {"failed"})
+        self.assertEqual(result["error_code"], "FOCUS_CHANGED")
+        self.assertEqual(self.backend.unicode_sent, 1)
+        self.assertEqual(result["checkpoint"]["verified_steps"], 2)
+
+    def test_document_switch_during_input_aborts_remaining_text(self):
+        typing = self.open_both()
+        self.backend.on_unicode = lambda _: setattr(self.backend, "title", "另一个文档 - 记事本")
+        approve(self.plane, typing)
+        result = wait_for(self.plane, self.task_id, {"failed"})
+        self.assertEqual(result["error_code"], "TARGET_WINDOW_CHANGED")
+        self.assertEqual(self.backend.unicode_sent, 1)
+
+    def test_unsaved_marker_is_not_a_tab_switch(self):
+        typing = self.open_both()
+        self.backend.on_unicode = lambda _: setattr(self.backend, "title", "*记事本")
+        self.backend.read_values = ["", "会议记录"]
+        approve(self.plane, typing)
+        result = wait_for(self.plane, self.task_id, {"completed", "failed"})
+        self.assertEqual(result["verification"], "verified")
+
+    def test_revision_does_not_relaunch_or_reuse_pending_input_approval(self):
+        old = self.open_both()
+        stopped = self.plane.stop_task(self.task_id)
+        wait_until(lambda: self.task_id not in self.plane._sessions)
+        revised = self.plane.revise_task(self.task_id, goal="在当前记事本输入“新议程”",
+                                         expected_version=stopped["version"])
+        fresh = wait_for(self.plane, revised["id"], {"waiting_approval", "failed"})
+        self.assertEqual(fresh["status"], "waiting_approval", fresh.get("error_message"))
+        self.assertEqual([s["action"]["app"] for s in fresh["revision"]["verified_steps"]], ["mspaint", "notepad"])
+        self.assertEqual(fresh["pending_approval"]["action"]["text"], "新议程")
+        with self.assertRaises(AppError) as stale:
+            approve(self.plane, old)
+        self.assertEqual(stale.exception.code, "NO_PENDING_APPROVAL")
+        with self.assertRaises(AppError) as mismatch:
+            self.plane.resolve_approval(fresh["id"], step_seq=0, decision="approve_once",
+                                        action_hash_value=old["pending_approval"]["action_hash"])
+        self.assertEqual(mismatch.exception.code, "ACTION_HASH_MISMATCH")
+        self.assertFalse(self.backend.calls)
+        self.backend.read_values = ["", "新议程"]
+        approve(self.plane, fresh)
+        result = wait_for(self.plane, fresh["id"], {"completed", "failed"})
+        self.assertEqual(result["verification"], "verified", result.get("error_message"))
+        self.assertEqual(self.launches, ["mspaint", "notepad"])
+        self.assertEqual(self.backend.unicode_sent, 3)
+
+
 @unittest.skipUnless(sys.platform == "win32" and os.getenv("OPENHANDRAIL_TEST_INPUT") == "1",
                      "Interactive test in an isolated Win32 fixture only")
 class LiveCapsuleTests(unittest.TestCase):
     def test_guide_and_approved_input(self):
-        from tests.win32_input_fixture import InputFixtureWindow
+        from tests.win32_input_fixture import InputFixtureWindow, user32
         from handrail.drivers.windows_input import Win32InputBackend
 
         window = InputFixtureWindow().start()
@@ -231,6 +374,13 @@ class LiveCapsuleTests(unittest.TestCase):
 
         # Stand in only for the app name. Refuse to run against any other HWND or PID.
         class FixtureBackend(Win32InputBackend):
+            sent = threading.Event()
+
+            def send_unicode(self, unit):
+                self.pin(super().foreground())
+                super().send_unicode(unit)
+                self.sent.set()
+
             def pin(self, info):
                 if info["hwnd"] != window.hwnd or info["pid"] != os.getpid():
                     raise AppError("WRONG_FIXTURE", "Fixture lost focus.")
@@ -243,7 +393,8 @@ class LiveCapsuleTests(unittest.TestCase):
                 return self.pin(super().observe(*args))
 
         boxes = []
-        driver = CapsuleInputDriver(backend=FixtureBackend(), allowed_apps=("notepad",), show_border=boxes.append)
+        backend = FixtureBackend()
+        driver = CapsuleInputDriver(backend=backend, allowed_apps=("notepad",), show_border=boxes.append)
         plane = ControlPlane(Repository(":memory:"), driver=driver)
         self.addCleanup(plane.repo.close)
         self.addCleanup(plane.shutdown)
@@ -259,3 +410,23 @@ class LiveCapsuleTests(unittest.TestCase):
         result = wait_for(plane, task["id"], {"completed", "failed"})
         self.assertEqual(result["verification"], "verified", result)
         self.assertEqual(window.text(), "Capsule")
+
+        # Measure Stop through worker termination, including the time to leave
+        # the current keystroke. No physical hotkey or microphone in this test.
+        # Avoid Windows interpreting consecutive automated approvals as a
+        # double click selecting the previous word in the fixture.
+        time.sleep(user32.GetDoubleClickTime() / 1000 + 0.05)
+        backend.sent.clear()
+        driver.type_delay = 0.04
+        task = plane.create_task(goal="在当前记事本输入“interrupt this typing”")
+        pending = wait_for(plane, task["id"], {"waiting_approval", "failed"})
+        approve(plane, pending)
+        self.assertTrue(backend.sent.wait(5))
+        started = time.monotonic()
+        plane.stop_task(task["id"])
+        wait_until(lambda: task["id"] not in plane._sessions)
+        latency = (time.monotonic() - started) * 1000
+        print(f"capsule Stop to worker exit: {latency:.1f} ms")
+        self.assertLess(latency, 500)
+        self.assertTrue(plane.get_task(task["id"])["revision_review_required"])
+        self.assertEqual(len(window.text()), len("Capsule") + 1)

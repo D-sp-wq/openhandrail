@@ -262,6 +262,8 @@ export function eventLabel(type: string): string {
     "policy.blocked": "策略已拦截",
     "task.started": "开始执行",
     "action.started": "执行动作",
+    "task.revised": "已改口，原任务保持停止",
+    "task.revision_started": "按新目标重新规划",
     "action.completed": "动作结果",
     "approval.required": "等待人工审批",
     "approval.resolved": "审批已处理",
@@ -310,6 +312,10 @@ export function eventDetail(event: TaskEvent): string {
       return [payloadText(p.action_summary), payloadText(p.rule_id)].filter(Boolean).join(" · ");
     case "task.started":
       return `${payloadText(p.step_count)} 个步骤 · ${payloadText(p.mode)}`;
+    case "task.revised":
+      return payloadText(p.next_task_id);
+    case "task.revision_started":
+      return `承接 ${payloadText(p.verified_steps)} 个已验证步骤，审批重新确认`;
     case "action.started":
     case "action.completed":
       return [payloadText(p.action_summary) || payloadText(p.summary), payloadText(p.error_code)]

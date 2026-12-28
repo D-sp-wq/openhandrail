@@ -10,11 +10,13 @@ from dataclasses import replace
 
 from ..domain import Action, ActionResult, ActionType, AppError, ExecutionMode, Plan, PlanStep
 from ..workflows import parse_workflow, plan_windows
-from .windows_input import EDITABLE_ROLES, InputError, click_point, verify_foreground
+from .windows_input import EDITABLE_ROLES, InputError, click_point, coordinate_point, verify_foreground
 from .windows_input_driver import WindowsInputDriver
 
 CURRENT = re.compile(r"在当前记事本输入[：:]?[“「]([^”」\r\n\t]{1,2000})[”」]")
 LOCATE = re.compile(r"高亮[“「]([^”」\r\n\t]{1,80})[”」]")
+UNIT = r"(0(?:\.[0-9]{1,5})?|1(?:\.0{1,5})?)"
+POINT = re.compile(rf"高亮坐标[（(] *{UNIT} *[,，] *{UNIT} *[）)]")
 
 
 def owns_point(hwnd: int, x: int, y: int) -> bool:
@@ -43,7 +45,7 @@ class CapsuleInputDriver(WindowsInputDriver):
                        description="仅支持授权系统应用启动、记事本输入和只读控件定位。")
 
     def validate_goal(self, goal, mode):
-        if LOCATE.fullmatch(goal):
+        if POINT.fullmatch(goal) or LOCATE.fullmatch(goal):
             if mode == ExecutionMode.ACT:
                 raise AppError("GUIDE_ONLY", "高亮仅适用于指导或演练。", status=422)
         elif CURRENT.fullmatch(goal):
@@ -87,6 +89,9 @@ class CapsuleInputDriver(WindowsInputDriver):
             raise AppError("APP_NOT_ALLOWED", "隐私遮罩已阻止操作。", status=403)
         if goal.startswith("打开"):
             return plan_windows(goal, frame)
+        if POINT.fullmatch(goal):
+            # A guide annotation never becomes an executable click_at action.
+            return Plan("已标注窗口内的坐标，未点击。切换窗口或 5 秒后取消高亮。", ())
         current = CURRENT.fullmatch(goal)
         if current and frame.app.lower() != "notepad.exe":
             raise AppError("TARGET_WINDOW_CHANGED", "请先切换到记事本。", status=409)
@@ -113,6 +118,11 @@ class CapsuleInputDriver(WindowsInputDriver):
 
     def _check_target(self, window, cancel_event):
         current = super()._check_target(window, cancel_event)
+        if window.get("process", "").lower() == "notepad.exe":
+            title = window.get("title", "")
+            # Notepad can mark unsaved edits after the first character.
+            if current.get("title") not in (title, "*" + title, "● " + title):
+                raise InputError("TARGET_WINDOW_CHANGED", "记事本文档已切换，已中止输入。")
         if window.get("process") != "desktop-launch" and self.masked(current["process"]):
             raise InputError("POLICY_PROHIBITED", "目标应用已遮罩。")
         return current
@@ -127,11 +137,14 @@ class CapsuleInputDriver(WindowsInputDriver):
         self._border_stop.set()
         self.show_border(None)
 
-    def highlight(self, action, frame):
-        if not action.get("element_id") or self.masked(frame.app):
+    def highlight(self, action, frame, goal):
+        point = POINT.fullmatch(goal)
+        if self.masked(frame.app):
+            raise AppError("APP_NOT_ALLOWED", "隐私遮罩已阻止高亮。", status=403)
+        if not point and not action.get("element_id"):
             return
-        target = next((e for e in frame.elements if e["id"] == action["element_id"]), None)
-        if not target or target.get("is_password") or target.get("offscreen") or not target.get("enabled", True):
+        target = next((e for e in frame.elements if e["id"] == action.get("element_id")), None)
+        if not point and (not target or target.get("is_password") or target.get("offscreen") or not target.get("enabled", True)):
             return
         backend = self._get_backend()
         window = frame.state["window"]
@@ -141,10 +154,18 @@ class CapsuleInputDriver(WindowsInputDriver):
             verify_foreground(window, anchor)
             if anchor.get("title") != window.get("title"):
                 raise InputError("TARGET_WINDOW_CHANGED", "窗口标题已变化。")
-            click_point(target, screen["width"], screen["height"])
+            if point:
+                client = backend.client_area(window["hwnd"])
+                px, py = coordinate_point(float(point[1]), float(point[2]), client, screen["width"], screen["height"])
+                bounds = {"left": max(client["left"], px - 16), "top": max(client["top"], py - 16),
+                          "right": min(client["left"] + client["width"], px + 17),
+                          "bottom": min(client["top"] + client["height"], py + 17)}
+                verify_foreground(window, backend.foreground())
+            else:
+                click_point(target, screen["width"], screen["height"])
+                bounds = target["bounds"]
         except (InputError, KeyError) as exc:
             raise AppError("GUIDE_TARGET_CHANGED", "无法确认屏幕目标，未显示高亮。", status=409) from exc
-        bounds = target["bounds"]
         box = dict(anchor.get("rect") or {})
         x, y = max(0, bounds["left"], box.get("left", 0)), max(0, bounds["top"], box.get("top", 0))
         right = min(screen["width"], bounds["right"], box.get("right", screen["width"]))

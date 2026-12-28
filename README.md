@@ -29,7 +29,7 @@
 | 模型 Provider | 内置演示脚本，以及 OpenAI、Anthropic Claude、Google Gemini、DeepSeek、OpenAI-compatible（Ollama / LM Studio / vLLM）适配器；当前仅文本结构化规划 |
 | 系统凭据库（Windows） | Windows 上 `handrail serve` 自动检测 Windows 凭据管理器；只在保存配置时显式勾选“记住密钥”才写入当前 Windows 用户凭据库，默认仍是进程内存；清除密钥会同时删除持久条目；模型 ID/Base URL 作为非敏感配置存入 SQLite（不含 Key）；macOS/Linux 仍为会话内存 |
 | 环境自检 | `handrail doctor` 输出驱动、控制台、数据目录、网络边界、凭据状态、UIA 只读观察、受控输入与全局紧急停止热键支持情况，不联网、不截屏 |
-| [桌面胶囊](docs/desktop.md) | Windows Preview。托盘、置顶、Ctrl+Alt+Space 唤起、逐次审批、Esc 停止、打断改口和可选本地语音。默认使用独立沙盒。启动时可单独授权系统应用启动、记事本输入和只读控件高亮。Windows x64 安装包未签名。 |
+| [桌面胶囊](docs/desktop.md) | Windows Preview。托盘、置顶、Ctrl+Alt+Space 唤起、逐次审批、Esc 停止、文字或按住说话打断改口。默认使用独立沙盒。可选授权后支持固定中文连续指令、系统应用启动、记事本输入和只读控件与坐标高亮。Windows x64 安装包未签名。 |
 | Windows 前台截图和离线 OCR | 可选的独立截图助手。按进程名授权，支持固定区域遮罩、单帧预览、文字草稿与可选的 OCR 模型上下文 |
 | 视觉观察输入 | Preview，**默认关闭**：`handrail serve --driver windows-input --capture-app NAME.EXE --vision` 显式启用；把授权窗口的内存 JPEG 截图（长边 ≤1280、单帧 ≤400 KiB、每任务 ≤8 帧，**不落盘、不进 SQLite/事件/导出**，事件只记哈希元数据）随规划发给声明 `supports_image_input` 的 Provider（openai / anthropic / gemini / openai-compatible；demo / deepseek 不发图）；隐私遮罩 `deny`/`mask_all` 先于采集一律不截；采集失败/超时/无效帧降级为无图规划而不失败任务；配合下一条 `click_at` 可对无可用 UIA 元素的画面位置点击；**真实视觉模型尚未实测**。见 [ADR 0017](docs/adr/0017-vision-observation-input.md) |
 | 坐标点击与点击前预览 | Preview，**默认关闭**：`windows-input` 新增 `click_at`（仅归一化 0–1 坐标 + 必填 `label`，拒绝屏幕绝对像素）；**仅在随规划附带授权窗口截图帧时可用**（否则 `POLICY_PROHIBITED`）；**始终逐次审批**（`approval.coordinate_click`，支付/删除/凭据类 label 照常硬拦截不可绕过）；步骤只存帧 sha256 与窗口身份，批准后执行前重新抓取内存帧比对，画面变化即 `FRAME_CHANGED` 零输入；审批卡显示内存截图 + 蓝点 + 坐标预览（`GET /api/v1/tasks/{id}/approval-preview`，仅等待审批时可用、不落盘）；客户区归一化坐标换算为物理像素并回读光标，越界/多屏外/客户区不可用一律零输入；点击不验证业务效果（保持 `unverified`）；手机端不支持。多屏/混合 DPI 与真实视觉模型端到端未实测。见 [ADR 0018](docs/adr/0018-coordinate-click-and-preview.md) |

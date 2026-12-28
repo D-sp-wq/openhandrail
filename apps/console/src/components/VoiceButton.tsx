@@ -8,16 +8,18 @@ import { Button } from "./Button";
 interface Session {
   trigger: number | string;
   controller: AbortController;
+  interrupted: boolean;
   timer?: number;
   stop?: () => Blob;
   transcribing?: boolean;
 }
 
-export function VoiceButton({ voice, busy, onActive, onText }: {
+export function VoiceButton({ voice, busy, onActive, onText, onInterrupt }: {
   voice?: VoiceInfo;
   busy: boolean;
   onActive: (active: boolean) => void;
-  onText: (text: string) => boolean;
+  onText: (text: string, interrupted: boolean) => boolean;
+  onInterrupt?: () => void;
 }) {
   const current = useRef<Session | null>(null);
   const [phase, setPhase] = useState<"idle" | "opening" | "recording" | "transcribing">("idle");
@@ -80,7 +82,10 @@ export function VoiceButton({ voice, busy, onActive, onText }: {
       const { text } = await api.transcribe(audio, session.controller.signal);
       if (session !== current.current) return;
       if (!text.trim()) return finish("未识别到语音，请重试。");
-      if (!onText(text)) return finish("追加后将超过 2000 字符，已保留原草稿。请缩短后重试。");
+      if (session.interrupted && /^(?:停|停止|停一下|stop)[。.!！,，?？]*$/i.test(text.replace(/\s/g, ""))) {
+        return finish("已请求停止，草稿未变。");
+      }
+      if (!onText(text, session.interrupted)) return finish("追加后将超过 2000 字符，已保留原草稿。请缩短后重试。");
       finish("已追加到草稿，请核对后提交。");
     } catch (error) {
       if (session === current.current) finish(error instanceof ApiError ? error.message : "识别失败，请重试。");
@@ -89,9 +94,11 @@ export function VoiceButton({ voice, busy, onActive, onText }: {
 
   async function begin(trigger: Session["trigger"]) {
     if (!ready || busy || current.current) return;
-    const session: Session = { trigger, controller: new AbortController() };
+    const session: Session = { trigger, controller: new AbortController(), interrupted: !!onInterrupt };
     current.current = session;
     onActive(true);
+    // Stop on key-down, even if microphone permission or transcription later fails.
+    onInterrupt?.();
     setPhase("opening");
     setHint("正在开启麦克风，请保持按住。");
     const failed = () => {
@@ -123,7 +130,7 @@ export function VoiceButton({ voice, busy, onActive, onText }: {
       <Button
         variant={recording ? "dangerSolid" : "secondary"}
         className="touch-none select-none"
-        aria-label={ready ? "按住说话，离线语音输入" : "离线语音输入"}
+        aria-label={!ready ? "离线语音输入" : onInterrupt ? "按住打断改口" : "按住说话，离线语音输入"}
         aria-describedby={hintId}
         disabled={!ready || busy || phase === "transcribing"}
         onContextMenu={event => event.preventDefault()}
@@ -148,10 +155,12 @@ export function VoiceButton({ voice, busy, onActive, onText }: {
         }}
       >
         <Mic className="size-4" aria-hidden="true" />
-        {recording ? "录音中" : phase === "transcribing" ? "识别中…" : "按住说话"}
+        {recording ? "录音中" : phase === "transcribing" ? "识别中…" : onInterrupt ? "按住打断改口" : "按住说话"}
       </Button>
       <span id={hintId} role="status" className="min-w-0 flex-1 basis-48 text-xs leading-5 text-ink-600">
-        {ready ? hint || `本机识别（${voice.language === "en-US" ? "英文" : "中文"}），按住按钮或${talkEnabled ? " Ctrl+Alt+V " : "空格键"}说话，仅填草稿。`
+        {ready ? phase === "idle" && onInterrupt
+          ? `按下${talkEnabled ? "按钮或 Ctrl+Alt+V " : "按钮"}即请求停止，松开后核对新草稿。`
+          : hint || `本机识别（${voice.language === "en-US" ? "英文" : "中文"}），按住按钮或${talkEnabled ? " Ctrl+Alt+V " : "空格键"}说话，仅填草稿。`
           : voice?.hint ?? "离线语音默认关闭。"}
       </span>
     </div>

@@ -65,6 +65,23 @@ print("ok")
       assert.ok(result.rects[0].visible && !result.rects[0].focusable);
       assert.equal(result.region.trim(), "ok");
       assert.equal(result.remaining, 1);
+      await page.evaluate(() => window.handrailWindow.yieldFocus());
+      await new Promise(resolve => setTimeout(resolve, 200));
+      const avoided = await desktop.evaluate(async ({ app, BrowserWindow, screen }) => {
+        const fromApp = process.getBuiltinModule("node:module").createRequire(app.getAppPath() + "/main.cjs");
+        const marker = fromApp("./highlight.cjs");
+        const win = BrowserWindow.getAllWindows()[0];
+        if (win.isVisible()) return false;
+        const { x, y } = win.getBounds();
+        marker.highlight(screen.dipToScreenRect(null, { x, y, width: 100, height: 40 }));
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        const moved = win.getBounds();
+        marker.clearBorder();
+        return win.isVisible() && !win.isFocused() && (moved.y >= y + 40 || moved.x >= x + 100 ||
+          moved.y + moved.height <= y || moved.x + moved.width <= x);
+      });
+      assert.ok(avoided, "Capsule must return beside the target without taking focus");
+      await desktop.evaluate(({ app }) => app.emit("second-instance"));
     }
     assert.equal(await page.evaluate(() => typeof window.require), "undefined");
     assert.equal(await page.evaluate(() => window.open("https://example.invalid") === null), true);

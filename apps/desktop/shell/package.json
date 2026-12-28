@@ -20,7 +20,7 @@
     "appId": "org.openhandrail.desktop",
     "productName": "OpenHandrail",
     "directories": { "output": "../../../dist/desktop" },
-    "files": ["main.cjs", "preload.cjs", "policy.cjs", "highlight.cjs", "assets/icon.png"],
+    "files": ["main.cjs", "preload.cjs", "policy.cjs", "highlight.cjs", "placement.cjs", "assets/icon.png"],
     "extraResources": [
       { "from": "../../../build/shell/handrail-service", "to": "backend" },
       { "from": "../../../LICENSE", "to": "LICENSE-OpenHandrail.txt" }
@@ -31,6 +31,7 @@
     "mac": { "target": "dmg", "category": "public.app-category.productivity" },
     "linux": { "target": ["AppImage", "deb"], "category": "Utility", "maintainer": "OpenHandrail contributors" }
   },
+  "dependencies": { "@floating-ui/core": "1.8.1" },
   "devDependencies": {
     "electron": "45.8.2",
     "electron-builder": "26.18.0",

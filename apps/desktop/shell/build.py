@@ -25,6 +25,9 @@ def build():
     ], check=True, cwd=ROOT)
     notices = WORK / "handrail-service/licenses"
     notices.mkdir(exist_ok=True)
+    for package in ("core", "utils"):
+        shutil.copyfile(Path(__file__).parent / "node_modules" / "@floating-ui" / package / "LICENSE",
+                        notices / f"floating-ui-{package}.txt")
     for package in ("react", "react-dom", "scheduler", "lucide-react", "qrcode.react", "tailwindcss"):
         shutil.copyfile(CONSOLE / "node_modules" / package / "LICENSE", notices / f"{package}.txt")
     python_license = Path(sys.base_prefix) / "LICENSE.txt"

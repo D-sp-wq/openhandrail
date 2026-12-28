@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, GripHorizontal, PanelsTopLeft, Square, X } from "lucide-react";
 import { isActive, modeLabel, statusDetail, statusTone } from "../format";
+import { capsuleIntent } from "../capsuleIntent";
+import { CapsuleProgress } from "./CapsuleProgress";
 import type { ExecutionMode, Task } from "../types";
 import { ApprovalCard } from "./ApprovalCard";
 import { Badge } from "./Badge";
@@ -38,7 +40,11 @@ export function DesktopCapsule({
   const [reviseId, setReviseId] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState(false);
   const [countdown, setCountdown] = useState(0);
+  const [recap, setRecap] = useState(0);
+  const askHistory = task?.mode === "act" && task.plan.length > 0 &&
+    /^(?:你)?刚才(?:点|做|操作)了什么[？?。]?$/.test(goal.replace(/\s/g, ""));
   const real = !!system?.driver.real_input;
+  const intent = real ? capsuleIntent(goal) : { goal: goal.trim(), guide: false };
   const apps = system?.allowed_apps ?? [];
   const example = apps.includes("notepad")
     ? "在当前记事本输入“会议记录”" : apps.includes("charmap") ? "打开字符映射表" : "打开画图";
@@ -46,7 +52,9 @@ export function DesktopCapsule({
   const active = !!task && isActive(task.status);
   const approval = task?.status === "waiting_approval" ? task.pending_approval : null;
   const ready = providers.some(p => p.id === provider && p.config.configured);
+  const guideOnly = intent.guide && mode === "act";
   const canCreate = !!goal.trim() && !active && !busyAction && !speaking && ready && !countdown &&
+    !(revision && guideOnly) &&
     !task?.input_stopping && (!revision?.revision_review_required || reviewed);
   const summon = system?.summon_hotkey;
 
@@ -86,7 +94,8 @@ export function DesktopCapsule({
   }, [shell, approval?.action_hash]);
 
   async function create() {
-    const input = { goal: goal.trim(), mode, provider_id: provider };
+    const runMode: ExecutionMode = guideOnly ? "guide" : mode;
+    const input = { goal: intent.goal, mode: runMode, provider_id: provider };
     if (await (revision?.revision_review_required ? onCreate(input, revision, reviewed) : onCreate(input, revision))) {
       setGoal(draft => draft === goal ? "" : draft);
       setReviseId(null);
@@ -94,8 +103,13 @@ export function DesktopCapsule({
   }
 
   function submit() {
+    if (askHistory && !busyAction && !speaking && !countdown) {
+      setRecap(n => n + 1);
+      setGoal("");
+      return;
+    }
     if (!canCreate) return;
-    if (real && /^(在当前|高亮)/.test(goal.trim())) setCountdown(3);
+    if (real && /^(在当前|高亮)/.test(intent.goal)) setCountdown(3);
     else void create();
   }
 
@@ -117,12 +131,16 @@ export function DesktopCapsule({
     };
   }, [countdown, active, busyAction]);
 
-  function revise() {
+  function prepareRevision() {
     if (!task) return;
     setReviewed(false);
     setReviseId(task.id);
     setProvider(task.provider_id);
     setMode(task.mode);
+  }
+
+  function revise() {
+    prepareRevision();
     if (active) onControl("stop");
   }
 
@@ -146,7 +164,12 @@ export function DesktopCapsule({
         <div className="px-4 pt-3 pb-3.5">
           {real && !approval && <div className="mb-2 text-xs leading-5 text-signal-700">
             本次授权 {apps.join("、")} · 仅本地指令，操作逐步审批
-            <div>{mode === "act" ? `示例：${example}` : "示例：高亮“编辑区”或高亮“控件名称”，提交后切回目标。"}</div>
+            {intent.guide || intent.goal !== goal.trim() ?
+              <div className="max-h-24 overflow-auto break-words rounded-lg bg-rail-50 px-2 py-1 text-rail-900">
+                {guideOnly && revision ? "定位请先选择「改为新任务」" :
+                  `${intent.guide ? "只读定位" : "识别为"} · ${intent.goal}`}
+              </div> :
+              <div>{mode === "act" ? `示例：${example}，也可以问“编辑区在哪里？”` : "示例：高亮“编辑区”或高亮“控件名称”，提交后切回目标。"}</div>}
           </div>}
           {revision && <div className="mb-2 flex items-center justify-between rounded-xl bg-rail-50 px-3 py-2 text-xs text-rail-900">
             改口 · 已验证 {revision.current_step + (revision.revision?.verified_steps.length ?? 0)} 步，原审批失效。请填写接下来要做的事。
@@ -168,7 +191,9 @@ export function DesktopCapsule({
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
-                  if (!event.repeat) submit();
+                  if (event.repeat) return;
+                  if (!askHistory && active && task.mode === "act" && goal.trim() && !busyAction && !speaking) revise();
+                  else submit();
                 }
               }} />
             {active ? (
@@ -198,12 +223,17 @@ export function DesktopCapsule({
                 {p.id === "demo" ? real ? "本地指令" : "演示模型" : p.display_name}{p.config.configured ? "" : " · 未配置"}
               </option>)}
             </select>
-            <span className="ml-auto text-ink-500">{active ? "Esc 停止" : "Enter 提交"}</span>
+            <span className="ml-auto text-ink-500">{askHistory ? "Enter 查看记录" :
+              active ? task.mode === "act" && goal.trim() ? "Enter 打断改口" : "Esc 停止" : "Enter 提交"}</span>
           </div>
-          {system?.voice?.enabled && <VoiceButton voice={system.voice} busy={!!busyAction || !!approval || !!countdown} onActive={setSpeaking}
-            onText={text => {
+          {system?.voice?.enabled && <VoiceButton key={task?.id} voice={system.voice}
+            busy={!!countdown || (!!busyAction && !(speaking && busyAction === "stop"))}
+            onActive={setSpeaking}
+            onInterrupt={active && task.mode === "act" ? () => onControl("stop") : undefined}
+            onText={(text, interrupted) => {
               const input = field.current;
               if (!input || input.value.length + text.length > input.maxLength) return false;
+              if (interrupted) prepareRevision();
               setGoal(input.value + text);
               return true;
             }} />}
@@ -213,7 +243,7 @@ export function DesktopCapsule({
                 <Badge tone={statusTone(task.status)} dot>{statusDetail(task.status, task.verification)}</Badge>
                 <span className="min-w-0 truncate" title={task.goal}>{task.goal}</span>
                 {!revision && ((active && task.mode === "act") || (task.status === "stopped" && task.can_revise)) &&
-                  <button disabled={!!busyAction || !!countdown} onClick={revise}
+                  <button disabled={!!busyAction || !!countdown || speaking} onClick={revise}
                     className="focus-ring shrink-0 rounded-full bg-rail-100 px-3 py-1.5 text-xs font-bold text-rail-900">
                     {active ? "打断改口" : "改口继续"}
                   </button>}
@@ -223,6 +253,7 @@ export function DesktopCapsule({
                 </button>}
               </div>
               {task.result_summary && <p className="mt-1.5 break-words text-ink-700">{task.result_summary}</p>}
+              <CapsuleProgress key={task.id} task={task} request={recap} />
               {task.input_stopping && <p>正在确认已发送的文字，请稍候…</p>}
               {!task.input_stopping && task.status === "stopped" && task.mode === "act" && task.can_revise === false &&
                 <p className="mt-1 text-xs text-signal-700">当前进度无法安全续接，请先核对已发生的操作，再新建任务。</p>}
@@ -234,7 +265,7 @@ export function DesktopCapsule({
             <p role="alert" className="mt-2 text-sm text-danger-700">{composerError || actionError}</p>}
         </div>
         {approval && task && <ApprovalCard compact key={approval.action_hash} taskId={task.id} approval={approval}
-          busy={busyAction === "approve" || busyAction === "reject" || busyAction === "stop"}
+          busy={speaking || busyAction === "approve" || busyAction === "reject" || busyAction === "stop"}
           error={actionError} onResolve={onResolve} />}
       </section>
     </main>

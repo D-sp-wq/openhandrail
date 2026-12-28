@@ -5,7 +5,7 @@ const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const path = require("node:path");
 const { parseReady, sameService, capsuleBounds, desktopApps } = require("./policy.cjs");
-const { highlight, clearBorder } = require("./highlight.cjs");
+const { highlight, clearBorder, makeRoom } = require("./highlight.cjs");
 
 const icon = path.join(__dirname, "assets/icon.png");
 let backend, service, capsule, dashboard, tray, startupTimer;
@@ -125,8 +125,12 @@ function installUI() {
     clearTimeout(returnTimer);
     clearBorder();
     capsule.hide();
-    returnTimer = setTimeout(() => {
-      if (!quitting && !capsule.isDestroyed()) capsule.showInactive();
+    returnTimer = setTimeout(async function returnCapsule() {
+      if (quitting || capsule.isDestroyed() || capsule.isVisible()) return;
+      const room = await makeRoom(capsule).catch(() => true);
+      if (quitting || capsule.isDestroyed() || capsule.isVisible()) return;
+      if (room) capsule.showInactive();
+      else returnTimer = setTimeout(returnCapsule, 200);
     }, 1800);
   }));
   ipcMain.on("capsule:console", capsuleOnly(showConsole));
