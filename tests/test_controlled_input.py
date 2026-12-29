@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import sys
 import threading
 import unittest
+from unittest import mock
 
 from handrail.domain import Action
 from handrail.drivers.controlled_input import ControlledInputBase, ControlledInputError, TargetContext
@@ -160,16 +162,24 @@ class ControlledInputBaseTests(unittest.TestCase):
 
 class CrossPlatformInputDriverTests(unittest.TestCase):
     def test_probes_reflect_host(self) -> None:
-        # 测试主机为 Windows，macOS/Linux 输入后端不可用。
-        self.assertFalse(macos_input_supported())
-        self.assertFalse(linux_input_supported())
-        self.assertEqual(macos_input_status()["status"], "unsupported")
-        self.assertEqual(linux_input_status()["status"], "unsupported")
+        for supported, status, native in (
+            (macos_input_supported, macos_input_status, sys.platform == "darwin"),
+            (linux_input_supported, linux_input_status, sys.platform.startswith("linux")),
+        ):
+            with self.subTest(probe=supported.__name__):
+                self.assertEqual(supported(), native)
+                report = status()
+                self.assertEqual(report["supported"], native)
+                if native:
+                    self.assertIn(report["status"], ("preview", "unavailable"))
+                else:
+                    self.assertEqual(report["status"], "unsupported")
+                    self.assertFalse(report["available"])
 
     def test_constructing_wrong_platform_driver_raises(self) -> None:
-        with self.assertRaises(ValueError):
+        with mock.patch("handrail.drivers.macos_input_driver.IS_DARWIN", False), self.assertRaises(ValueError):
             MacInputDriver()
-        with self.assertRaises(ValueError):
+        with mock.patch("handrail.drivers.linux_input_driver.IS_LINUX", False), self.assertRaises(ValueError):
             LinuxInputDriver()
 
 

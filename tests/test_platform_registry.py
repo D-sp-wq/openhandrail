@@ -119,12 +119,19 @@ class PlatformDriverMatrixTests(unittest.TestCase):
         self.assertTrue(matrix["sandbox"]["available"])
 
     def test_matrix_marks_target_platform_drivers_supported(self) -> None:
-        matrix = platform_driver_matrix("darwin")
+        # A matching target is supported. Availability also depends on the host probe.
+        with mock.patch("handrail.drivers.macos_ax_driver.macos_ax_supported", return_value=False):
+            matrix = platform_driver_matrix("darwin")
         self.assertTrue(matrix["macos-ax"]["supported"])
         self.assertTrue(matrix["macos-input"]["supported"])
         self.assertFalse(matrix["linux-atspi"]["supported"])
-        # Platform classes are not implemented yet, so they stay unavailable.
         self.assertFalse(matrix["macos-ax"]["available"])
+        self.assertTrue(matrix["macos-ax"]["reason"])
+
+        with mock.patch("handrail.drivers.macos_ax_driver.macos_ax_supported", return_value=True):
+            entry = platform_driver_matrix("darwin")["macos-ax"]
+        self.assertTrue(entry["available"])
+        self.assertEqual(entry["reason"], "")
 
 
 class DoctorAndSystemInfoTests(unittest.TestCase):

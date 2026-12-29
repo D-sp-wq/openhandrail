@@ -385,7 +385,7 @@ class DfxPerformanceTests(unittest.TestCase):
     def test_readonly_observe_timeout_within_3s(self) -> None:
         self.assertEqual(DEFAULT_OBSERVE_TIMEOUT, 3.0)
         self.assertLessEqual(DEFAULT_OBSERVE_TIMEOUT, 3.0)
-        print(f"[DFX] 只读观察超时常量 DEFAULT_OBSERVE_TIMEOUT = {DEFAULT_OBSERVE_TIMEOUT:.1f}s（阈值<=3.0s）")
+        print(f"[DFX] DEFAULT_OBSERVE_TIMEOUT = {DEFAULT_OBSERVE_TIMEOUT:.1f}s (limit <= 3.0s)")
 
     def test_emergency_stop_latency(self) -> None:
         plane = new_plane()
@@ -402,7 +402,7 @@ class DfxPerformanceTests(unittest.TestCase):
             provider.gate.set()
             self.assertGreaterEqual(result["stopped_count"], 1)
             self.assertLessEqual(elapsed_ms, 50.0)
-            print(f"[DFX] 急停耗时 = {elapsed_ms:.2f} ms（阈值<=50ms，Windows 本机进程内）")
+            print(f"[DFX] Emergency stop = {elapsed_ms:.2f} ms (in-process, limit <= 50ms)")
         finally:
             provider.gate.set()
             plane.shutdown()
@@ -419,7 +419,7 @@ class DfxPerformanceTests(unittest.TestCase):
         self.assertEqual(read_result.length, len("hello clipboard latency probe"))
         self.assertLessEqual(write_ms, 500.0)
         self.assertLessEqual(read_ms, 500.0)
-        print(f"[DFX] 剪贴板写入 = {write_ms:.3f} ms，读取 = {read_ms:.3f} ms（mock 后端，阈值<=500ms）")
+        print(f"[DFX] Clipboard write = {write_ms:.3f} ms, read = {read_ms:.3f} ms (mock, limit <= 500ms)")
 
     def test_voice_stream_frame_p95_latency(self) -> None:
         service = VoiceInputService(enabled=True, engine=_ManyPartialFramesEngine())
@@ -430,7 +430,7 @@ class DfxPerformanceTests(unittest.TestCase):
         intervals_ms = [(stamps[i] - stamps[i - 1]) * 1000.0 for i in range(1, len(stamps))]
         p95 = statistics.quantiles(intervals_ms, n=20)[18] if len(intervals_ms) >= 20 else max(intervals_ms)
         self.assertLessEqual(p95, 2000.0)
-        print(f"[DFX] 语音流式帧间隔 P95 = {p95:.3f} ms（假引擎，不计真实识别，阈值<=2s）")
+        print(f"[DFX] Voice frame interval P95 = {p95:.3f} ms (fake engine, no recognition, limit <= 2s)")
 
 
 if __name__ == "__main__":
