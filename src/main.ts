@@ -1,3 +1,4 @@
+import type { OverlayFrame } from "./core/overlayFrame";
 // Starts the view this window was opened for. Wiring only: each part is tested on its own.
 import { chosenIn, initialState, isRunning, preferencesIn, voiceActive, type Chosen, type OverlayState, type SetupGaps } from "./core/overlayState";
 import { routeRemote, type RemoteRequest } from "./core/remoteRouter";
@@ -257,9 +258,20 @@ async function startBar(): Promise<void> {
   }
 }
 
+// A window can initialize after the last distinct frame. Subscribe first so an older snapshot never wins.
+async function followOverlay(show: (frame: OverlayFrame) => void): Promise<void> {
+  let received = false;
+  await listenJson<OverlayFrame>("overlay-state", (frame) => {
+    received = true;
+    show(frame);
+  });
+  const snapshot = await tauriShell.invoke("overlay_snapshot") as OverlayFrame | null;
+  if (!received && snapshot) show(snapshot);
+}
+
 function startInk(): void {
   const show = createInkView(root);
-  listenJson<OverlayState>("overlay-state", show);
+  void followOverlay(show);
 }
 
 function startChip(): void {
@@ -307,7 +319,7 @@ async function startAlarm(): Promise<void> {
 function startMascot(): void {
   const show = createMascotView(root, tauriShell, (run) => requestAnimationFrame(run));
   show(initialState());
-  listenJson<OverlayState>("overlay-state", show);
+  void followOverlay(show);
 }
 
 async function startSettings(): Promise<void> {

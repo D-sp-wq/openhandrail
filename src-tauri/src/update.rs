@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::said::Said;
 
+/// This fork has no verified release repository and signing key yet. Never poll the upstream feed.
+pub const CHANNEL_CONFIGURED: bool = false;
 pub const LATEST_RELEASE: &str = "https://api.github.com/repos/ThinkFlowLab/openSkydive/releases/latest";
 /// How often a check is due, and how often the watcher wakes to see whether one is.
 #[derive(Debug, Clone, Copy)]

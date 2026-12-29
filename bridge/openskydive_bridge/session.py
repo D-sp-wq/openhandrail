@@ -531,11 +531,28 @@ class Session:
             return True
         if self._brain_stopped or self._private or command.fields.get("early") is True:
             return False
-        for attempt in (self._answered, self._sound_changed, self._website, self._folder, self._new_folder, self._zip_selected, self._rename_selected, self._playback, self._theme, self._screenshot, self._lock_requested, self._setting, self._brightness, self._window_size, self._window_pair, self._switch_app, self._typed_close):
-            if await attempt(command):
-                return True
+        if await self._route_local_action(command):
+            return True
         if not self._instant:
             return False
+        return await self._try_instant_step(command)
+
+    async def _route_local_action(self, command: Command) -> bool:
+        """Try specific local handlers in precedence order. Never execute two for one request."""
+        handlers = (
+            self._answered, self._sound_changed, self._website,
+            self._folder, self._new_folder, self._zip_selected,
+            self._rename_selected, self._playback, self._theme,
+            self._screenshot, self._lock_requested, self._setting,
+            self._brightness, self._window_size, self._window_pair,
+            self._switch_app, self._typed_close,
+        )
+        for attempt in handlers:
+            if await attempt(command):
+                return True
+        return False
+
+    async def _try_instant_step(self, command: Command) -> bool:
         started_at = time.perf_counter()
         planned = await self._instant_step(command)
         if planned is None:

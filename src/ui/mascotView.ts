@@ -3,7 +3,7 @@ import { attachDrag, type DragCommands } from "./barDrag";
 import type { Schedule } from "./barSizer";
 import { fill, textIn } from "../i18n";
 import { el } from "./dom";
-import { messageWords, questionOf, titleOf } from "./ownWords";
+import { frameFor, type OverlayFrame } from "../core/overlayFrame";
 import type { Invoker } from "./shellSync";
 
 export type Pose = "sitting" | "peek" | "left" | "laptop" | "hop" | "happy" | "sleepy";
@@ -22,32 +22,12 @@ const POSES: Record<Phase, Pose> = {
   stopped: "sitting",
 };
 
-export const poseFor = (state: OverlayState): Pose => POSES[state.phase];
-
-function headline(state: OverlayState): string {
-  const { mascot } = textIn(state.uiLocale).bar;
-  switch (state.phase) {
-    case "idle":
-      return "";
-    case "prompt":
-      return mascot.listening;
-    case "thinking":
-      return mascot.thinking;
-    case "working":
-      return state.step === null ? mascot.working : titleOf(state.step, state.uiLocale);
-    case "guiding":
-      return state.guide === null ? mascot.guiding : titleOf(state.guide, state.uiLocale);
-    case "confirm":
-      return questionOf(state);
-    default:
-      return messageWords(state);
-  }
-}
+export const poseFor = (state: Pick<OverlayState, "phase">): Pose => POSES[state.phase];
 
 const MASCOT_DRAG: DragCommands = { begin: "begin_mascot_drag", move: "drag_mascot", end: "end_mascot_drag" };
 
 /** Glide shows by its pose how the task is going. Clicking it opens the bar, dragging moves it, a right click opens its menu. */
-export function createMascotView(root: HTMLElement, shell: Invoker, schedule: Schedule): (state: OverlayState) => void {
+export function createMascotView(root: HTMLElement, shell: Invoker, schedule: Schedule): (state: OverlayState | OverlayFrame) => void {
   const picture = el("img", { alt: "", draggable: "false" });
   const button = el("button", { type: "button", class: "mascot" }, [picture]);
   const wasDragged = attachDrag(button, shell, MASCOT_DRAG, () => true, schedule);
@@ -64,7 +44,7 @@ export function createMascotView(root: HTMLElement, shell: Invoker, schedule: Sc
   let crashes = 0;
   return (state) => {
     const pose = poseFor(state);
-    const line = headline(state);
+    const line = "line" in state ? state.line : frameFor(state).line;
     root.dataset["pose"] = pose;
     root.lang = state.uiLocale;
     if (pose !== shown) {

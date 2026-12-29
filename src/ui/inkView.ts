@@ -33,7 +33,7 @@ function guideMarks(guide: GuideMark, locale: UiLocale): HTMLElement[] {
 }
 
 /** Draws guide marks on the whole screen, never takes the mouse. The edge ring is drawn by the shell (core/ring). */
-export function createInkView(root: HTMLElement): (state: OverlayState) => void {
+export function createInkView(root: HTMLElement): (state: Pick<OverlayState, "phase" | "guide" | "uiLocale">) => void {
   let drawn = "";
   return (state) => {
     const guide = shownGuide(state);

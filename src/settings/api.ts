@@ -171,6 +171,7 @@ export function classifyModelConnection(rows: readonly LocalModelStatus[], teste
 }
 
 export interface UpdateStatus {
+  channelConfigured?: boolean;
   current: string;
   /** The newer release the last check found, and the download for this system. */
   available: { version: string; url: string } | null;

@@ -774,6 +774,10 @@ export async function createSettingsView(root: HTMLElement, api: SettingsApi, in
     async updates(into) {
       const text = settingsText();
       const status = await api.updateStatus();
+      if (status.channelConfigured === false) {
+        into.append(el("p", { class: "help" }, [text.updates.localBuild.replace("{version}", status.current)]));
+        return;
+      }
       const update = updateLine(status, checking !== null, updateCalls, displayed);
       installMoved = update.moved;
       if (justUpdated) into.append(await updatedNotice(status.current, api, displayed, () => (justUpdated = false)));

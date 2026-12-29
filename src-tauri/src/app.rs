@@ -52,6 +52,9 @@ use crate::install::{self, Installer, Install};
 use crate::update::{self, CheckError, Curl, LastCheck, Os, Update, Version, Wake};
 use crate::voice_setup;
 
+mod mascot;
+use mascot::{apply_look, let_agent_click_past_mascot, move_mascot, origin_of_mascot, place_mascot, MASCOT_PX};
+
 const BAR: &str = "bar";
 const INK: &str = "ink";
 const CHIP: &str = "chip";
@@ -952,9 +955,20 @@ fn key_trouble(core: tauri::State<'_, Core>) -> KeyTrouble {
 }
 
 #[tauri::command]
+fn overlay_snapshot(app: AppHandle) -> Option<serde_json::Value> {
+    app.state::<OverlayFrame>().0.lock().unwrap().clone()
+}
+
+#[derive(Default)]
+struct OverlayFrame(Mutex<Option<serde_json::Value>>);
+
+#[tauri::command]
 fn forward_state(app: AppHandle, state: serde_json::Value) {
-    let _ = app.emit_to(INK, "overlay-state", &state);
-    let _ = app.emit_to(MASCOT, "overlay-state", &state);
+    let frame = app.state::<OverlayFrame>();
+    let mut last = frame.0.lock().unwrap();
+    let current = last.insert(state);
+    let _ = app.emit_to(INK, "overlay-state", &*current);
+    let _ = app.emit_to(MASCOT, "overlay-state", &*current);
 }
 
 /// The overlay's marks: the edge ring while the agent acts, and the full-screen ink only while a guide shows a mark.
@@ -1122,6 +1136,7 @@ fn update_status(app: AppHandle) -> serde_json::Value {
         "current": app.package_info().version.to_string(),
         "available": available,
         "lastCheck": last_check,
+        "channelConfigured": update::CHANNEL_CONFIGURED,
         "canInstall": available.is_some_and(|update| install::offered(&update, install::here())),
         "install": core.installer.state(),
     })
@@ -1241,6 +1256,7 @@ impl install::Host for InstallHost {
 /// Checks now, also with the daily check off, and returns what the check found.
 #[tauri::command]
 async fn check_for_update(app: AppHandle) -> Result<serde_json::Value, Said> {
+    if !update::CHANNEL_CONFIGURED { return Err(said!("core.update.notRunning")); }
     let wake = app.state::<Core>().update_nudge.clone();
     let checked = tauri::async_runtime::spawn_blocking(move || update::check_now(&wake)).await;
     checked.map_err(|error| error.to_string())??;
@@ -2435,62 +2451,6 @@ use crate::glass::round_corners;
 #[cfg(not(any(windows, target_os = "macos")))]
 fn round_corners(_window: &WebviewWindow) {}
 
-/// As `.mascot` in glass.css: the picture and its shadow, no larger, since the window takes clicks everywhere it covers.
-const MASCOT_PX: f64 = 136.0;
-
-/// Shows or hides the mascot, only when its own setting changed.
-fn apply_look(app: &AppHandle, before: &Settings, after: &Settings) {
-    if before.switches_mascot(after) {
-        app.state::<Core>().mascot_away.lock().unwrap().switched();
-        place_mascot(app);
-    }
-}
-
-/// The screen the mascot goes to, and its place there.
-fn origin_of_mascot(mascot: &WebviewWindow, core: &Core) -> Option<(Area, (f64, f64))> {
-    let (home, _) = work_area(mascot)?;
-    let spot = *core.mascot_spot.lock().unwrap();
-    let areas = work_areas(mascot);
-    Some((mascot_area(spot, home, &areas), mascot_origin(spot, home, &areas, MASCOT_PX)))
-}
-
-fn move_mascot(mascot: &WebviewWindow, core: &Core) {
-    if let Some((area, (x, y))) = origin_of_mascot(mascot, core) {
-        let _ = mascot.set_position(desktop_position(area, x, y));
-    }
-}
-
-/// Shows the mascot in its corner or where it was dragged, or hides it, as its switch, its menu and the desktop ask.
-fn place_mascot(app: &AppHandle) {
-    let Some(mascot) = window(app, MASCOT) else { return };
-    let core = app.state::<Core>();
-    let can_draw = see_through(&mascot.as_ref().window());
-    let away = *core.mascot_away.lock().unwrap();
-    if mascot_shows(core.store.load().show_mascot, can_draw, away) {
-        move_mascot(&mascot, &core);
-        let _ = overlay_window::show(&mascot.as_ref().window());
-        // Queued after the show, which Linux needs (tao#1409); asked here, a window just shown may still say hidden.
-        let ring = core.marks.lock().unwrap().ring;
-        let_clicks_past(&mascot, ring.agent_clicks());
-    } else {
-        let _ = mascot.hide();
-    }
-}
-
-/// The agent's clicks go through the mascot while it acts; yours land on it the rest of the time.
-fn let_agent_click_past_mascot(app: &AppHandle, ring: Ring) {
-    let Some(mascot) = window(app, MASCOT) else { return };
-    if mascot.is_visible().is_ok_and(|shown| shown) {
-        let_clicks_past(&mascot, ring.agent_clicks());
-    }
-}
-
-fn let_clicks_past(mascot: &WebviewWindow, on: bool) {
-    if let Err(error) = overlay_window::pass_clicks(&mascot.as_ref().window(), on) {
-        eprintln!("OpenHandrail: could not change whether the mascot takes clicks: {error}");
-    }
-}
-
 /// The menu bar glyph: one colour, drawn as a template so macOS tints it for light and dark menu bars.
 const TRAY_GLYPH: tauri::image::Image<'static> = tauri::include_image!("icons/tray-template.png");
 /// The app icon, shown beside the name at the top of the tray menu.
@@ -2629,6 +2589,7 @@ fn watch_updates(app: AppHandle, nudges: mpsc::Receiver<Wake>) {
 }
 
 fn nudge_update_check(core: &Core, before: &Settings, after: &Settings) {
+    if !update::CHANNEL_CONFIGURED { return; }
     if let Err(error) = update::nudge_on_change(&core.update_nudge, before.check_updates, after.check_updates) {
         eprintln!("OpenHandrail: the update check is not running: {error}");
     }
@@ -2993,6 +2954,7 @@ pub fn run() {
             store.note_unnamed_entry(&login_env::lookup);
             let in_force = InForce::new(store.load());
             let timers = schedule_path(&data);
+            app.manage(OverlayFrame::default());
             app.manage(Core {
                 agent,
                 commands: Mutex::new(commands),
@@ -3041,8 +3003,10 @@ pub fn run() {
             let settings = handle.state::<Core>().store.load();
             bind_shortcuts(&handle, &settings);
             set_remote(&handle, settings.mcp_enabled);
-            let watcher = handle.clone();
-            std::thread::spawn(move || watch_updates(watcher, nudges));
+            if update::CHANNEL_CONFIGURED {
+                let watcher = handle.clone();
+                std::thread::spawn(move || watch_updates(watcher, nudges));
+            }
             #[cfg(feature = "update-test")]
             install_test_update(&handle);
             place_mascot(&handle);
@@ -3077,6 +3041,7 @@ pub fn run() {
             reset_permission,
             close_welcome,
             forward_state,
+            overlay_snapshot,
             set_marks,
             mascot_clicked,
             mascot_menu,

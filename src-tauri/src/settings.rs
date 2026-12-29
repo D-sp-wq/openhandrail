@@ -762,6 +762,10 @@ impl FileStore {
         let read = self.fields()?;
         let used_before = read.is_some() || LEFT_BY_USE.iter().any(|name| self.path.with_file_name(name).exists());
         let mut fields = read.unwrap_or_default();
+        if !used_before {
+            fields.insert("confirmRisky".into(), true.into());
+            fields.insert("checkUpdates".into(), false.into());
+        }
         let last = fields.insert(LAST_VERSION.into(), running.into());
         if last.as_ref().is_some_and(|last| last == running) {
             return Ok(false);
@@ -877,6 +881,8 @@ mod tests {
     fn a_new_installation_is_no_update_and_its_next_version_is() {
         let (_dir, store) = store();
         assert!(!store.note_version("0.3.3"));
+        assert!(store.load().confirm_risky);
+        assert!(!store.load().check_updates);
         assert!(!store.note_version("0.3.3"));
         assert!(store.note_version("0.3.4"));
     }

@@ -3439,13 +3439,16 @@ def test_replacing_text_needs_the_field_it_is_in():
     assert "app.type_text(\"new\")" in live_brain.translate("type", {**typed, "replace": False}, None)["code"]
 
 
-def test_text_of_several_lines_is_pasted_as_the_driver_types_one():
+@pytest.mark.parametrize("platform, returns", [("linux", 1), ("darwin", 0), ("win32", 0)])
+def test_text_of_several_lines_is_pasted_as_the_driver_types_one(monkeypatch, platform, returns):
+    # Windows and macOS verify the paste before sending Enter. Linux sends it in this action.
+    monkeypatch.setattr(live_brain.sys, "platform", platform)
     def code(**more):
         return live_brain.translate("type", {"app": 1, "title": "Write it", **more}, None)["code"]
 
     assert 'app.paste("def f():\\n\\treturn 1")' in code(text="def f():\n\treturn 1")
     assert "type_text" not in code(text="a\nb")
-    assert code(text="a\nb", enter=True).count('press_key("Return")') == 1
+    assert code(text="a\nb", enter=True).count('press_key("Return")') == returns
 
 
 @pytest.mark.parametrize("mark", ["\n", "\t", "\r", "\u2028", "\u2029"])

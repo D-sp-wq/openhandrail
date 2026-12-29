@@ -224,7 +224,7 @@ it("keeps the words being said from the other windows", () => {
     { type: "voice_activity", state: "hearing", text: "my password is", resumes: false }];
   const forwarded = forwardedState(said.reduce(reduce, initialState()));
   expect(JSON.stringify(forwarded)).not.toContain("my password is");
-  expect(forwarded.liveVoice.on).toBe(true);
+  expect(forwarded).not.toHaveProperty("liveVoice");
 });
 
 it("keeps a past request put back in the box through a closed bar, and does not dictate over it", () => {

@@ -21,10 +21,10 @@ describe("createShellSync", () => {
     expect(names).toContain("take_focus");
   });
 
-  it("passes every state to the screen ink", () => {
+  it("sends only the visible frame to the screen ink", () => {
     const shell = recorder();
     createShellSync(shell)(initialState());
-    expect(shell.calls[0]).toEqual(["forward_state", { state: initialState() }]);
+    expect(shell.calls[0]).toEqual(["forward_state", { state: { phase: "idle", guide: null, uiLocale: "en", line: "" } }]);
   });
 
   it("asks for the edge ring when a task starts, and only when the marks change", () => {
@@ -84,7 +84,7 @@ describe("createShellSync", () => {
     createShellSync(shell)(asked);
     const [name, args] = shell.calls[0] as [string, { state: OverlayState }];
     expect(name).toBe("forward_state");
-    expect(args.state.confirm).toMatchObject({ id: "c2", question: "Click in the area?", preview: null, screenText: [] });
+    expect(args.state).toEqual({ phase: "confirm", guide: null, uiLocale: "en", line: "Click in the area?" });
     expect(JSON.stringify(args.state)).not.toContain("base64");
     expect(JSON.stringify(args.state)).not.toContain("Account 4711");
     // The bar's own state keeps them.

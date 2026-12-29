@@ -864,6 +864,7 @@
       "clear": "清空历史记录"
     },
     "updates": {
+      "localBuild": "本地构建 {version}，尚未配置经过验证的更新源。",
       "failed": "检查失败：{reason}",
       "available": "有新版本 {version}",
       "notYet": "尚未检查",

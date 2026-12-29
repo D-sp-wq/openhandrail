@@ -867,6 +867,7 @@
       "clear": "Clear history"
     },
     "updates": {
+      "localBuild": "Local build {version}. No verified update channel is configured.",
       "failed": "Could not check: {reason}",
       "available": "Update available: {version}",
       "notYet": "Not checked yet",
