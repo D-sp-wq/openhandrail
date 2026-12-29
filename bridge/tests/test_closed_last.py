@@ -5,10 +5,10 @@ import asyncio
 import pytest
 
 from .jiuwen_stand_ins import Connection, ScriptedModel, text_reply, tool_reply
-from openskydive_bridge.closed_last import CLOSED_LAST, ClosedLast
-from openskydive_bridge.protocol import Command
-from openskydive_bridge.scope import EveryApp
-from openskydive_bridge.session import Session
+from openhandrail_bridge.closed_last import CLOSED_LAST, ClosedLast
+from openhandrail_bridge.protocol import Command
+from openhandrail_bridge.scope import EveryApp
+from openhandrail_bridge.session import Session
 from .test_always_ask import authorizer_for
 from .test_jiuwen_agent import _agent, _messages, _until, needs_computer_use  # noqa: F401
 

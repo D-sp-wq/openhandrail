@@ -3,9 +3,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from openskydive_bridge import session
-from openskydive_bridge.agent_port import Authorize
-from openskydive_bridge.open_first import UNFINISHED_NOTE, noted
+from openhandrail_bridge import session
+from openhandrail_bridge.agent_port import Authorize
+from openhandrail_bridge.open_first import UNFINISHED_NOTE, noted
 from tests import live_open as trial
 
 

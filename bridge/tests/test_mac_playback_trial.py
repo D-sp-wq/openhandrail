@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import mac_automation as mac, mac_player
+from openhandrail_bridge import mac_automation as mac, mac_player
 from tests import live_mac_playback as trial
 
 PLAYER = mac_player.Player("Music", "com.apple.Music", 13)

@@ -7,10 +7,10 @@ from array import array
 
 import pytest
 
-from openskydive_bridge import live_openai_realtime as oai
-from openskydive_bridge import realtime_backend
-from openskydive_bridge.live_openai_realtime import OpenAIRealtime, Upsampler
-from openskydive_bridge.live_port import INSTRUCTIONS, INTENT_TOOL, TOOLS
+from openhandrail_bridge import live_openai_realtime as oai
+from openhandrail_bridge import realtime_backend
+from openhandrail_bridge.live_openai_realtime import OpenAIRealtime, Upsampler
+from openhandrail_bridge.live_port import INSTRUCTIONS, INTENT_TOOL, TOOLS
 
 
 class Sink:
@@ -393,7 +393,7 @@ async def test_a_session_the_server_refuses_does_not_open(monkeypatch, kind, ref
     """Only a request it does not take says something about the settings it was given (``SetupRefused``)."""
     import websockets
 
-    from openskydive_bridge.live_port import SetupRefused
+    from openhandrail_bridge.live_port import SetupRefused
 
     class Refusing(Sink):
         transport = None

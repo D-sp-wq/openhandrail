@@ -4,13 +4,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from openskydive_bridge import app_switch, open_first, real_agent
-from openskydive_bridge.arbiter import Arbiter, pause_button, resume_button
-from openskydive_bridge.authorizer import Authorizer
-from openskydive_bridge.confirmation import Confirmations
-from openskydive_bridge.gate import Gate
-from openskydive_bridge.run import Run
-from openskydive_bridge.scope import EveryApp
+from openhandrail_bridge import app_switch, open_first, real_agent
+from openhandrail_bridge.arbiter import Arbiter, pause_button, resume_button
+from openhandrail_bridge.authorizer import Authorizer
+from openhandrail_bridge.confirmation import Confirmations
+from openhandrail_bridge.gate import Gate
+from openhandrail_bridge.run import Run
+from openhandrail_bridge.scope import EveryApp
 from tests.test_close_window import ran
 from tests.test_open_first import Toolkit, act, agent_with, authorizing
 
@@ -141,7 +141,7 @@ async def test_verified_open_requires_a_fresh_read_on_the_next_turn(monkeypatch:
         await agent.run(act(words), "c", lambda kind, data: None, authorizing([], words=words))
     assert len(sent) == 1
     assert agent.given[1]["content"] == (
-        "(openSkydive opened Mousepad at the user's request. That task ended. "
+        "(OpenHandrail opened Mousepad at the user's request. That task ended. "
         "Read the current Mousepad window before acting on it.)"
     )
 

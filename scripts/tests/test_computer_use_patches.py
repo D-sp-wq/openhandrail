@@ -19,7 +19,7 @@ import computer_use_patches as cup  # noqa: E402
 REFS = dict(line.split("=", 1) for line in (SCRIPTS / "computer-use.ref").read_text(encoding="utf-8").splitlines()
             if line and not line.startswith("#"))
 # Set by the tests workflow's driver-patches job to a checkout of the pinned commit.
-PINNED = os.environ.get("OPENSKYDIVE_CU_CHECKOUT")
+PINNED = os.environ.get("OPENHANDRAIL_CU_CHECKOUT")
 
 
 def write(path: Path, text: str) -> None:
@@ -65,7 +65,7 @@ class TheRealPatches(unittest.TestCase):
             with self.subTest(patch.name):
                 self.assertNotIn(b"\r\n", patch.read_bytes())
 
-    @unittest.skipUnless(PINNED, "needs OPENSKYDIVE_CU_CHECKOUT, a checkout of the pinned commit (CI's driver-patches)")
+    @unittest.skipUnless(PINNED, "needs OPENHANDRAIL_CU_CHECKOUT, a checkout of the pinned commit (CI's driver-patches)")
     def test_every_patch_applies_to_the_pinned_commit(self):
         checkout = Path(PINNED)
         self.assertEqual(git("rev-parse", "HEAD", cwd=checkout), cup.driver_ref())
@@ -79,7 +79,7 @@ class TheRealPatches(unittest.TestCase):
             c.restore()
         self.assertEqual(git("status", "--porcelain", cwd=checkout), "")
 
-    @unittest.skipUnless(PINNED, "needs OPENSKYDIVE_CU_CHECKOUT, a checkout of the pinned commit (CI's driver-patches)")
+    @unittest.skipUnless(PINNED, "needs OPENHANDRAIL_CU_CHECKOUT, a checkout of the pinned commit (CI's driver-patches)")
     def test_the_patched_driver_passes_the_desktops_application_directories(self):
         # 0005: without these the MCP server's Gio app list misses snap and Flatpak apps (Ubuntu's Firefox).
         import ast
@@ -103,7 +103,7 @@ class TheRealPatches(unittest.TestCase):
         self.assertEqual(after - before, xdg, "0005 adds exactly these, and drops nothing")
         self.assertLessEqual(before, after)
 
-    @unittest.skipUnless(PINNED, "needs OPENSKYDIVE_CU_CHECKOUT, a checkout of the pinned commit (CI's driver-patches)")
+    @unittest.skipUnless(PINNED, "needs OPENHANDRAIL_CU_CHECKOUT, a checkout of the pinned commit (CI's driver-patches)")
     def test_the_patched_driver_builds_its_unicode_tables_without_a_download(self):
         # 0058: the build ran a script that took 4.3 MB from a server, which often answered 503.
         checkout = Path(PINNED)
@@ -254,7 +254,7 @@ class Mechanism(unittest.TestCase):
         self.run_apply()
         patched = (self.repo / "a.py").read_text(encoding="utf-8")
         git("checkout", "-q", "--", ".", cwd=self.repo)
-        self.add_patch("0001-a.patch", self.replace_in("line 1\n", "line ONE\n"))  # the next openSkydive's patch
+        self.add_patch("0001-a.patch", self.replace_in("line 1\n", "line ONE\n"))  # the next OpenHandrail's patch
         write(self.repo / "a.py", patched)
         self.assertFalse(self.own_changes())
         self.assertEqual(self.run_apply(), ["0001-a.patch: applied"])
@@ -274,7 +274,7 @@ class Mechanism(unittest.TestCase):
         self.assertEqual(git("status", "--porcelain", cwd=self.repo), "")
 
     def test_a_patch_file_with_crlf_line_ends_still_applies(self):
-        # As an openSkydive checkout without .gitattributes' eol=lf would leave it on Windows.
+        # As an OpenHandrail checkout without .gitattributes' eol=lf would leave it on Windows.
         self.add_patch("0001-a.patch", self.replace_in("line 1\n", "line one\n"))
         patch = self.patches / "0001-a.patch"
         patch.write_bytes(patch.read_bytes().replace(b"\n", b"\r\n"))
@@ -289,7 +289,7 @@ class Mechanism(unittest.TestCase):
         self.run_apply()
         with cup.Checkout(self.repo) as c:
             c.restore()
-        (self.patches / "0001-new.patch").unlink()  # the next openSkydive has no such patch
+        (self.patches / "0001-new.patch").unlink()  # the next OpenHandrail has no such patch
         write(self.repo / "new.py", "mine\n")
         with cup.Checkout(self.repo) as c, self.assertRaisesRegex(cup.PatchError, "user's own"):
             c.restore()

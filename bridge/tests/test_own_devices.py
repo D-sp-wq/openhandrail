@@ -11,9 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import __main__ as bridge_main, desk_input, session, x11
-from openskydive_bridge.hands_off import GRACE, POINTER_EVERY, HandsOff
-from openskydive_bridge.session import WATCH_EVERY
+from openhandrail_bridge import __main__ as bridge_main, desk_input, session, x11
+from openhandrail_bridge.hands_off import GRACE, POINTER_EVERY, HandsOff
+from openhandrail_bridge.session import WATCH_EVERY
 
 from .test_pointer_motion import CLICK, DRAG, REASON, _SimulatedLoop
 from .test_session import Overlay, Scripted

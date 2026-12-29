@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it using these metadata."
 type: software
-title: "openSkydive: An Open-Source Desktop Overlay for Computer-Use Agents"
+title: "OpenHandrail: An Open-Source Desktop Overlay for Computer-Use Agents"
 authors:
   - given-names: Kai
     family-names: Yuan
@@ -15,11 +15,11 @@ authors:
     family-names: Singh
   - given-names: Aleh
     family-names: Sirata
-abstract: "openSkydive is a desktop overlay for macOS, Windows and Linux that runs a computer-use agent in your apps and shows each step while it works."
+abstract: "OpenHandrail is a desktop overlay for macOS, Windows and Linux that runs a computer-use agent in your apps and shows each step while it works."
 version: 0.3.4
 license: Apache-2.0
-repository-code: "https://github.com/ThinkFlowLab/openSkydive"
-url: "https://github.com/ThinkFlowLab/openSkydive"
+repository-code: "https://github.com/openhandrail/openhandrail"
+url: "https://github.com/openhandrail/openhandrail"
 keywords:
   - computer use
   - GUI agents

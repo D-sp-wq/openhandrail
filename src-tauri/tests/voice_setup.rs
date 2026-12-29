@@ -1,11 +1,11 @@
 //! What cloud voice needs: which keys the bridge gets, what is missing, and how the models' download ends.
 
-use openskydive_lib::brain;
-use openskydive_lib::keys::KeyVault;
-use openskydive_lib::model_ref::ModelRef;
-use openskydive_lib::settings::{QwenRegion, QwenWorkspace, Settings, TaskModel, VoiceSource};
-use openskydive_lib::said::Said;
-use openskydive_lib::voice_setup::{check_connection, credentials, download, in_use, key, models, on_open, no_answer, KeyState, Models};
+use openhandrail_lib::brain;
+use openhandrail_lib::keys::KeyVault;
+use openhandrail_lib::model_ref::ModelRef;
+use openhandrail_lib::settings::{QwenRegion, QwenWorkspace, Settings, TaskModel, VoiceSource};
+use openhandrail_lib::said::Said;
+use openhandrail_lib::voice_setup::{check_connection, credentials, download, in_use, key, models, on_open, no_answer, KeyState, Models};
 use std::sync::Mutex;
 
 struct Vault(&'static [&'static str]);
@@ -53,17 +53,17 @@ fn only_the_picked_voices_variables_reach_the_bridge() {
 #[test]
 fn a_local_chat_server_needs_a_model_but_no_key() {
     let local = |name: &str| match name {
-        "OPENSKYDIVE_LIVE_BACKEND" => Some("asr-chat".into()),
-        "OPENSKYDIVE_LIVE_CHAT_API_BASE" => Some("http://localhost:11434/v1".into()),
+        "OPENHANDRAIL_LIVE_BACKEND" => Some("asr-chat".into()),
+        "OPENHANDRAIL_LIVE_CHAT_API_BASE" => Some("http://localhost:11434/v1".into()),
         _ => None,
     };
     let settings = picked(VoiceSource::AsrChat);
-    assert_eq!(state(VoiceSource::AsrChat, &settings, &local), (KeyState::Missing, vec!["OPENSKYDIVE_LIVE_CHAT_MODEL"]));
-    let local = |name: &str| local(name).or_else(|| (name == "OPENSKYDIVE_LIVE_CHAT_MODEL").then(|| "local".into()));
+    assert_eq!(state(VoiceSource::AsrChat, &settings, &local), (KeyState::Missing, vec!["OPENHANDRAIL_LIVE_CHAT_MODEL"]));
+    let local = |name: &str| local(name).or_else(|| (name == "OPENHANDRAIL_LIVE_CHAT_MODEL").then(|| "local".into()));
     assert_eq!(state(VoiceSource::AsrChat, &settings, &local).0, KeyState::Ready);
     assert_eq!(credentials(&settings, &local, &Vault(&[])).len(), 3);
     let names: Vec<_> = credentials(&settings, &|name| local(name).or_else(|| everything(name)), &Vault(&[])).into_iter().map(|(name, _)| name).collect();
-    assert!(names.contains(&"OPENSKYDIVE_LIVE_CHAT_API_KEY".to_string()) && names.contains(&"OPENSKYDIVE_LIVE_CHAT_MODEL".to_string()));
+    assert!(names.contains(&"OPENHANDRAIL_LIVE_CHAT_API_KEY".to_string()) && names.contains(&"OPENHANDRAIL_LIVE_CHAT_MODEL".to_string()));
     assert_eq!(state(VoiceSource::AsrChat, &settings, &nothing).0, KeyState::Missing);
 }
 
@@ -138,7 +138,7 @@ fn runtime(arguments: &str, lines: &str, code: i32) -> tempfile::TempDir {
     std::fs::create_dir_all(&bin).unwrap();
     let python = bin.join("python3");
     std::fs::write(&python, format!(
-        "#!/bin/sh\n[ \"$*\" = \"-B -s -E -m openskydive_bridge.{arguments}\" ] && cat <<'END'\n{lines}\nEND\nexit {code}\n"
+        "#!/bin/sh\n[ \"$*\" = \"-B -s -E -m openhandrail_bridge.{arguments}\" ] && cat <<'END'\n{lines}\nEND\nexit {code}\n"
     )).unwrap();
     std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
     dir

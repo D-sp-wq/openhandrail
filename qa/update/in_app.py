@@ -23,8 +23,8 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-REFUSED = "Something still uses openSkydive's files"
-RELEASES = "https://github.com/ThinkFlowLab/openSkydive/releases/download/"
+REFUSED = "Something still uses OpenHandrail's files"
+RELEASES = "https://github.com/openhandrail/openhandrail/releases/download/"
 SETTLES_S = 10  # an app or a session that still runs after this stays
 UPDATES_S = 300  # a download, a check and an install
 
@@ -57,8 +57,8 @@ def serve(folder: Path) -> str:
 
 def start(app: Path, manifest: str, log: Path) -> subprocess.Popen[bytes]:
     home = log.parent
-    environment = {**os.environ, "OPENSKYDIVE_TEST_UPDATE": manifest, "OPENSKYDIVE_FAKE": "1",
-                   "OPENSKYDIVE_HOME": str(home), "OPENSKYDIVE_MCP_FILE": str(home / "mcp.json")}
+    environment = {**os.environ, "OPENHANDRAIL_TEST_UPDATE": manifest, "OPENHANDRAIL_FAKE": "1",
+                   "OPENHANDRAIL_HOME": str(home), "OPENHANDRAIL_MCP_FILE": str(home / "mcp.json")}
     with log.open("wb") as output:
         return subprocess.Popen([str(app)], env=environment, stdout=output, stderr=subprocess.STDOUT)
 

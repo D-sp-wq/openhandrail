@@ -8,12 +8,12 @@ import time
 
 import pytest
 
-from openskydive_bridge import computer_brightness, computer_media, computer_radios, computer_sleep
-from openskydive_bridge.app_switch import Resolver
-from openskydive_bridge.computer_media import powershell
-from openskydive_bridge.computer_output import for_platform
-from openskydive_bridge.do_not_disturb import for_platform as do_not_disturb_for
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge import computer_brightness, computer_media, computer_radios, computer_sleep
+from openhandrail_bridge.app_switch import Resolver
+from openhandrail_bridge.computer_media import powershell
+from openhandrail_bridge.computer_output import for_platform
+from openhandrail_bridge.do_not_disturb import for_platform as do_not_disturb_for
+from openhandrail_bridge.protocol import Command
 from tests.test_local_answers import Told, _wait_for
 
 pytestmark = pytest.mark.skipif(
@@ -94,7 +94,7 @@ def test_a_machine_without_a_built_in_screen_leaves_its_brightness_to_the_model(
     print(words, f"reached the model stand-in after {time.monotonic() - started:.1f} s")
 
 
-# A panel in place of the two WMI classes: PowerShell itself runs the scripts that openSkydive sends.
+# A panel in place of the two WMI classes: PowerShell itself runs the scripts that OpenHandrail sends.
 PANEL = r"""
 $global:level = 50
 function Get-WmiObject { param([string]$Namespace, [string]$Class)

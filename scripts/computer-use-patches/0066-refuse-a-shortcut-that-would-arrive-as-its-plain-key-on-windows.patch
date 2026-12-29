@@ -19,7 +19,7 @@ Driver commit: 0f3daaae03bba12aac3d78c89679f51e3bdda9b2 (after patches 0002-0065
 Upstream: TODO
 Remove when: the driver itself refuses a shortcut whose modifiers it cannot set.
 Test: tests/native/windows (WindowKeyboardTests, WindowPasteTests). DirectedPair, which asks for the decision, is not in that
-  project: openSkydive's qa/live/browser_keys.py fails on a Windows desktop without that call.
+  project: OpenHandrail's qa/live/browser_keys.py fails on a Windows desktop without that call.
 
 diff --git a/os_adapter/windows/Sources/Control/Directed/DirectedPair.cs b/os_adapter/windows/Sources/Control/Directed/DirectedPair.cs
 index 32cac9a..1cd31b4 100644

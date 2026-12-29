@@ -34,7 +34,7 @@ Right after a release, so that the new driver has the longest time on `main` bef
 7. Read what upstream added for keys, clicks and menus, and check that nothing acts without the bridge's question. On
    2026-12-28 `develop` had two routes that ran a shortcut's command from a closed or an open menu, and it accepted
    a key for an app with one window when Windows reported no focus. Patch 0088 switches all three off.
-8. Check what openSkydive reads from the driver's output: the bridge parses read results and captions as text
+8. Check what OpenHandrail reads from the driver's output: the bridge parses read results and captions as text
    (`point_check.parse`, `window_frames`, `app_selector`, `tree_lines`, `controls`, `live_brain.slim`). Read one page with the
    old and the new driver and compare the two texts. On 2026-12-28 the Linux driver had begun to write action names in quotes,
    and a link was no longer opened by its own action. The tests passed, because their examples still had the old text.

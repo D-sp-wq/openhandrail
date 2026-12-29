@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge.commands.sound import Level, NoSound
-from openskydive_bridge.computer_sound import output_for
-from openskydive_bridge.native_output import MacSound, WindowsSound
+from openhandrail_bridge.commands.sound import Level, NoSound
+from openhandrail_bridge.computer_sound import output_for
+from openhandrail_bridge.native_output import MacSound, WindowsSound
 
 
 class CoreAudio:

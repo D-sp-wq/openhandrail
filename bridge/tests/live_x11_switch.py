@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from openskydive_bridge.app_switch import for_platform
-from openskydive_bridge.computer_media import settled
+from openhandrail_bridge.app_switch import for_platform
+from openhandrail_bridge.computer_media import settled
 from tests.live_desktop import hosted
 from tests.live_switch import request_switch
 from tests.test_local_answers import Told

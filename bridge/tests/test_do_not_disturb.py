@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import do_not_disturb
-from openskydive_bridge.do_not_disturb import for_platform
+from openhandrail_bridge import do_not_disturb
+from openhandrail_bridge.do_not_disturb import for_platform
 
 BANNERS = ["org.gnome.desktop.notifications", "show-banners"]
 GNOME = {"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}

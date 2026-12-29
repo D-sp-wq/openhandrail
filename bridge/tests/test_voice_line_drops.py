@@ -6,9 +6,9 @@ import base64
 
 import pytest
 
-from openskydive_bridge.arbiter import user_input
-from openskydive_bridge.live_port import LiveEvent
-from openskydive_bridge.live_voice import _Turn
+from openhandrail_bridge.arbiter import user_input
+from openhandrail_bridge.live_port import LiveEvent
+from openhandrail_bridge.live_voice import _Turn
 
 from .test_live_voice import SLOW, App, FakeBackend, Steerable, ear
 

@@ -3,19 +3,19 @@ on:
   pull_request:
     paths:
       - .github/workflows/instant-output.yml
-      - bridge/openskydive_bridge/computer_sound.py
-      - bridge/openskydive_bridge/native_output.py
+      - bridge/openhandrail_bridge/computer_sound.py
+      - bridge/openhandrail_bridge/native_output.py
       - bridge/tests/live_output.py
-      - bridge/openskydive_bridge/computer_output.py
-      - bridge/openskydive_bridge/computer_radios.py
+      - bridge/openhandrail_bridge/computer_output.py
+      - bridge/openhandrail_bridge/computer_radios.py
       - bridge/tests/test_computer_radios.py
       - bridge/tests/simulated_radios.sh
-      - bridge/openskydive_bridge/computer_sleep.py
+      - bridge/openhandrail_bridge/computer_sleep.py
       - bridge/tests/test_computer_sleep.py
-      - bridge/openskydive_bridge/do_not_disturb.py
+      - bridge/openhandrail_bridge/do_not_disturb.py
       - bridge/tests/test_do_not_disturb.py
-      - bridge/openskydive_bridge/commands/brightness.py
-      - bridge/openskydive_bridge/computer_brightness.py
+      - bridge/openhandrail_bridge/commands/brightness.py
+      - bridge/openhandrail_bridge/computer_brightness.py
       - bridge/tests/test_brightness.py
       - bridge/tests/live_settings.py
       - bridge/tests/live_timers.py

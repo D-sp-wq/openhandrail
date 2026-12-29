@@ -126,7 +126,7 @@ def _calls(path: Path, ended: float) -> Iterator[_Call]:
 
 
 def _read(folder: Path, began: float, ended: float) -> list[dict]:
-    # ponytail: a second openSkydive at work on this computer is counted too; tell the sessions apart if that matters
+    # ponytail: a second OpenHandrail at work on this computer is counted too; tell the sessions apart if that matters
     recent = [path for path in folder.iterdir() if path.suffix == ".jsonl" and path.stat().st_mtime >= began]
     found = [call for path in recent for call in _calls(path, ended) if began <= call.start <= ended]
     return [{**call.times(began), "does": call.does,

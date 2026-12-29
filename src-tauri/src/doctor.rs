@@ -27,8 +27,8 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(90);
 const HELPER_APP: &str = "Jiuwen CUA";
 /// Where docs/local-model.md says how to add the local model, for an installed app and for a checkout.
 const LOCAL_MODEL_INSTALLED: &str =
-    "https://github.com/ThinkFlowLab/openSkydive/blob/main/docs/local-model.md#with-the-installed-app";
-const LOCAL_MODEL_CHECKOUT: &str = "https://github.com/ThinkFlowLab/openSkydive/blob/main/docs/local-model.md#1-install-a-backend-into-the-bridges-environment-in-a-checkout";
+    "https://github.com/openhandrail/openhandrail/blob/main/docs/local-model.md#with-the-installed-app";
+const LOCAL_MODEL_CHECKOUT: &str = "https://github.com/openhandrail/openhandrail/blob/main/docs/local-model.md#1-install-a-backend-into-the-bridges-environment-in-a-checkout";
 
 /// What `--doctor` was asked to do: ping the model, and print JSON instead of the text report.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -100,7 +100,7 @@ pub struct Ping {
 /// folder in the reasons. "Offered" is not "loads": the model loads at its first use.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct LocalModel {
-    /// The agent that runs uses them: the default one, not `OPENSKYDIVE_AGENT=classic`. When false, `reason`
+    /// The agent that runs uses them: the default one, not `OPENHANDRAIL_AGENT=classic`. When false, `reason`
     /// says why and the tools say only what this machine could offer.
     pub agent: bool,
     pub locate: bool,
@@ -442,7 +442,7 @@ fn background_input_reaches_the_windows_tool_probe() {
         probe_invocation(Path::new("/bridge"), &model, false, windows, enabled)
             .env
             .into_iter()
-            .find(|(name, _)| name == "OPENSKYDIVE_BACKGROUND_INPUT")
+            .find(|(name, _)| name == "OPENHANDRAIL_BACKGROUND_INPUT")
             .map(|(_, value)| value)
     };
     assert_eq!(option(true, true).as_deref(), Some("1"));

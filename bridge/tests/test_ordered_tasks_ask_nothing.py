@@ -9,13 +9,15 @@ import re
 
 import pytest
 
-from openskydive_bridge import keys
-from openskydive_bridge.plan_runner import PlanRun, Reply
-from openskydive_bridge.runs_commands import MAY_HAVE_MOVED, NAME_LEFT
-from openskydive_bridge.runs_commands_windows import Process, Window, WindowsApps
+from openhandrail_bridge import keys
+from openhandrail_bridge.plan_runner import PlanRun, Reply
+from openhandrail_bridge.runs_commands import MAY_HAVE_MOVED, NAME_LEFT
+from openhandrail_bridge.runs_commands_windows import Process, Window, WindowsApps
 
 from .test_harmless_asks import Run
 from .test_runs_commands_windows import CONSOLE, DESKTOP, EXPLORER, NOTE, NOTEPAD, Fake
+
+pytestmark = pytest.mark.usefixtures("non_windows_authorizer")
 
 FOLDER = Window(650, 10, "CabinetWClass", "此电脑")
 CALCULATOR = [Process(80, 1, "ApplicationFrameHost.exe"), Process(81, 1, "CalculatorApp.exe")]

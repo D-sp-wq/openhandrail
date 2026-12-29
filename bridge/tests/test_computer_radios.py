@@ -8,10 +8,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import computer_radios
-from openskydive_bridge.computer_media import MediaError
-from openskydive_bridge.computer_radios import for_platform
-from openskydive_bridge.openjiuwen_shapes import NothingSent
+from openhandrail_bridge import computer_radios
+from openhandrail_bridge.computer_media import MediaError
+from openhandrail_bridge.computer_radios import for_platform
+from openhandrail_bridge.openjiuwen_shapes import NothingSent
 from tests.test_local_answers import Told
 
 WIFI, BLUETOOTH = ("wifi_on", "wifi_off"), ("bluetooth_on", "bluetooth_off")
@@ -169,7 +169,7 @@ def prompt(windows, monkeypatch):
     return answer, gives, sent, ways["wifi_off"]("wifi_off")
 
 
-NOT_YET = "Windows has not allowed openSkydive to switch this radio yet. If Windows asks, answer it, then try again."
+NOT_YET = "Windows has not allowed OpenHandrail to switch this radio yet. If Windows asks, answer it, then try again."
 
 
 def test_a_yes_to_windows_that_comes_too_late_switches_nothing(prompt):

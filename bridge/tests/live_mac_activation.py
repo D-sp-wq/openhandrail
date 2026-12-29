@@ -9,9 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from openskydive_bridge.computer_media import settled
-from openskydive_bridge.foreground import MacForeground, MacShow
-from openskydive_bridge.instant import _mac_front_window
+from openhandrail_bridge.computer_media import settled
+from openhandrail_bridge.foreground import MacForeground, MacShow
+from openhandrail_bridge.instant import _mac_front_window
 from tests.live_desktop import hosted
 from tests.live_switch import prepare_apps
 

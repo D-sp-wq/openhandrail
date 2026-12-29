@@ -402,11 +402,11 @@ data-chip: Collapse · K1
 (as before, but)
 - Demo mode · Plays a scripted walkthrough without clicking.
 - Switch to real model
-+ Demo mode (--demo) · Restart without --demo or unset OPENSKYDIVE_FAKE to run a real model.
++ Demo mode (--demo) · Restart without --demo or unset OPENHANDRAIL_FAKE to run a real model.
 
 ## choice not saved
 (as before, but)
-- Demo mode (--demo) · Restart without --demo or unset OPENSKYDIVE_FAKE to run a real model.
+- Demo mode (--demo) · Restart without --demo or unset OPENHANDRAIL_FAKE to run a real model.
 - Try
 - Play the 4-step demo
 + Your choice was not saved: E1
@@ -3289,11 +3289,11 @@ data-chip: Collapse · K1
 ## failed.helperEnded, panel
 (as before, but)
 - The computer-use agent is not installed
-+ The last task did not end, so openSkydive ended its helper
++ The last task did not end, so OpenHandrail ended its helper
 
 ## failed.notDriven, panel
 (as before, but)
-- The last task did not end, so openSkydive ended its helper
+- The last task did not end, so OpenHandrail ended its helper
 + This bridge cannot be driven by another agent
 
 ## failed.privateMode, panel
@@ -3356,16 +3356,16 @@ data-chip: Collapse · K1
 ## failed.reasoningRefused, panel
 (as before, but)
 - The provider doesn't offer that model, or its address is wrong (404). Check both in Settings → Models. The provider says: E1
-+ The model refused its earlier reasoning because openSkydive trims old screenshots. Choose the model by its full name, such as claude-sonnet-5-5, in Settings → Models.
++ The model refused its earlier reasoning because OpenHandrail trims old screenshots. Choose the model by its full name, such as claude-sonnet-5-5, in Settings → Models.
 
 ## failed.thinkingRefused, panel
 (as before, but)
-- The model refused its earlier reasoning because openSkydive trims old screenshots. Choose the model by its full name, such as claude-sonnet-5-5, in Settings → Models.
-+ Anthropic refused openSkydive's thinking setting (beta thinking-binding-controls-2026-08-01), so openSkydive needs an update. Until then, choose another provider in Settings → Models.
+- The model refused its earlier reasoning because OpenHandrail trims old screenshots. Choose the model by its full name, such as claude-sonnet-5-5, in Settings → Models.
++ Anthropic refused OpenHandrail's thinking setting (beta thinking-binding-controls-2026-08-01), so OpenHandrail needs an update. Until then, choose another provider in Settings → Models.
 
 ## failed.tooLarge, panel
 (as before, but)
-- Anthropic refused openSkydive's thinking setting (beta thinking-binding-controls-2026-08-01), so openSkydive needs an update. Until then, choose another provider in Settings → Models.
+- Anthropic refused OpenHandrail's thinking setting (beta thinking-binding-controls-2026-08-01), so OpenHandrail needs an update. Until then, choose another provider in Settings → Models.
 + The model request was too large (HTTP 413). Start a new task for the remaining steps or choose a provider that accepts larger requests in Settings → Models.
 
 ## failed.modelRefused, panel
@@ -3446,13 +3446,13 @@ data-chip: Collapse · K1
 ## failed.gatewayUnsure, panel
 (as before, but)
 - E1 contains a character that a key cannot have.
-+ The installed openJiuwen makes its model connection in a way openSkydive does not know, so the key could leave your gateway. Unset OPENSKYDIVE_GATEWAY_URL, or run the setup again.
++ The installed openJiuwen makes its model connection in a way OpenHandrail does not know, so the key could leave your gateway. Unset OPENHANDRAIL_GATEWAY_URL, or run the setup again.
 + Check your provider, model ID, server address, or API key in Settings → Models.
 + Open Models
 
 ## failed.localOnly, panel
 (as before, but)
-- The installed openJiuwen makes its model connection in a way openSkydive does not know, so the key could leave your gateway. Unset OPENSKYDIVE_GATEWAY_URL, or run the setup again.
+- The installed openJiuwen makes its model connection in a way OpenHandrail does not know, so the key could leave your gateway. Unset OPENHANDRAIL_GATEWAY_URL, or run the setup again.
 + E1 must be the address of a model server on this computer, such as http://127.0.0.1:18094/v1: with this option, pictures and window text stay on this computer.
 
 ## failed.localNoModel, panel
@@ -3490,36 +3490,36 @@ data-chip: Collapse · K1
 - The local model server stopped before its answer was complete. E1
 - Check your provider, model ID, server address, or API key in Settings → Models.
 - Open Models
-+ The computer-use driver installed here lacks openSkydive's patch E1, or has an older version of it. The driver needs compatible worker cleanup. Run scripts\setup-agent.ps1 on Windows, or scripts/setup-agent.sh on macOS and Linux.
++ The computer-use driver installed here lacks OpenHandrail's patch E1, or has an older version of it. The driver needs compatible worker cleanup. Run scripts\setup-agent.ps1 on Windows, or scripts/setup-agent.sh on macOS and Linux.
 
 ## failed.unpatchedElsewhere, panel
 (as before, but)
-- The computer-use driver installed here lacks openSkydive's patch E1, or has an older version of it. The driver needs compatible worker cleanup. Run scripts\setup-agent.ps1 on Windows, or scripts/setup-agent.sh on macOS and Linux.
-+ The computer-use driver in the Python that OPENSKYDIVE_DRIVER_PYTHON names lacks openSkydive's patch E1, or has an older version of it. openSkydive's setup does not change that Python: install a driver with the patches of scripts/computer-use-patches there, or unset OPENSKYDIVE_DRIVER_PYTHON.
+- The computer-use driver installed here lacks OpenHandrail's patch E1, or has an older version of it. The driver needs compatible worker cleanup. Run scripts\setup-agent.ps1 on Windows, or scripts/setup-agent.sh on macOS and Linux.
++ The computer-use driver in the Python that OPENHANDRAIL_DRIVER_PYTHON names lacks OpenHandrail's patch E1, or has an older version of it. OpenHandrail's setup does not change that Python: install a driver with the patches of scripts/computer-use-patches there, or unset OPENHANDRAIL_DRIVER_PYTHON.
 
 ## failed.driverUnreadable, panel
 (as before, but)
-- The computer-use driver in the Python that OPENSKYDIVE_DRIVER_PYTHON names lacks openSkydive's patch E1, or has an older version of it. openSkydive's setup does not change that Python: install a driver with the patches of scripts/computer-use-patches there, or unset OPENSKYDIVE_DRIVER_PYTHON.
-+ The driver's Python in OPENSKYDIVE_DRIVER_PYTHON could not be asked for its driver: E1
+- The computer-use driver in the Python that OPENHANDRAIL_DRIVER_PYTHON names lacks OpenHandrail's patch E1, or has an older version of it. OpenHandrail's setup does not change that Python: install a driver with the patches of scripts/computer-use-patches there, or unset OPENHANDRAIL_DRIVER_PYTHON.
++ The driver's Python in OPENHANDRAIL_DRIVER_PYTHON could not be asked for its driver: E1
 
 ## failed.driverEnded, panel
 (as before, but)
-- The driver's Python in OPENSKYDIVE_DRIVER_PYTHON could not be asked for its driver: E1
+- The driver's Python in OPENHANDRAIL_DRIVER_PYTHON could not be asked for its driver: E1
 + The computer-use driver stopped during this step. The step may or may not have run, and it is not run again. Look at the screen before you go on.
 
 ## failed.driverNotRestarted, panel
 (as before, but)
 - The computer-use driver stopped during this step. The step may or may not have run, and it is not run again. Look at the screen before you go on.
-+ The computer-use driver stopped and could not be started again. Try again, or restart openSkydive.
++ The computer-use driver stopped and could not be started again. Try again, or restart OpenHandrail.
 
 ## failed.driverLeftBehind, panel
 (as before, but)
-- The computer-use driver stopped and could not be started again. Try again, or restart openSkydive.
-+ The computer-use driver stopped, and openSkydive could not make sure that its last step has ended, so it did not start the driver again. Check the screen, then restart openSkydive.
+- The computer-use driver stopped and could not be started again. Try again, or restart OpenHandrail.
++ The computer-use driver stopped, and OpenHandrail could not make sure that its last step has ended, so it did not start the driver again. Check the screen, then restart OpenHandrail.
 
 ## failed.instantUnsure, panel
 (as before, but)
-- The computer-use driver stopped, and openSkydive could not make sure that its last step has ended, so it did not start the driver again. Check the screen, then restart openSkydive.
+- The computer-use driver stopped, and OpenHandrail could not make sure that its last step has ended, so it did not start the driver again. Check the screen, then restart OpenHandrail.
 + This command may or may not have run: E1.
 
 ## failed.scheduleMissing, panel
@@ -3555,21 +3555,21 @@ data-chip: Collapse · K1
 ## failed.instantFailed, panel
 (as before, but)
 - Use one duration of up to seven days for a reminder.
-+ openSkydive could not finish this command: E1.
++ OpenHandrail could not finish this command: E1.
 
 ## failed.radioAccess, panel
 (as before, but)
-- openSkydive could not finish this command: E1.
-+ Windows has not allowed openSkydive to switch this radio yet. If Windows asks, answer it, then try again.
+- OpenHandrail could not finish this command: E1.
++ Windows has not allowed OpenHandrail to switch this radio yet. If Windows asks, answer it, then try again.
 
 ## failed.undoFailed, panel
 (as before, but)
-- Windows has not allowed openSkydive to switch this radio yet. If Windows asks, answer it, then try again.
-+ openSkydive could not finish putting back the old text. Please look at the field.
+- Windows has not allowed OpenHandrail to switch this radio yet. If Windows asks, answer it, then try again.
++ OpenHandrail could not finish putting back the old text. Please look at the field.
 
 ## failed.wechatEmpty, panel
 (as before, but)
-- openSkydive could not finish putting back the old text. Please look at the field.
+- OpenHandrail could not finish putting back the old text. Please look at the field.
 + The WeChat message box is empty. Check the recipient and draft.
 
 ## failed.wechatNotSent, panel
@@ -3580,21 +3580,21 @@ data-chip: Collapse · K1
 ## failed.stepNotSent, panel
 (as before, but)
 - WeChat reported a failed send. Check the conversation.
-+ This step was not done: E1. openSkydive could not tell what would happen to its input.
++ This step was not done: E1. OpenHandrail could not tell what would happen to its input.
 
 ## failed.appNotReadInTime, panel
 (as before, but)
-- This step was not done: E1. openSkydive could not tell what would happen to its input.
-+ This step was not done: E1. openSkydive could not find out in time which app would get the input.
+- This step was not done: E1. OpenHandrail could not tell what would happen to its input.
++ This step was not done: E1. OpenHandrail could not find out in time which app would get the input.
 
 ## failed.stepNotSentPlain, panel
 (as before, but)
-- This step was not done: E1. openSkydive could not find out in time which app would get the input.
-+ A step was not done. openSkydive could not tell what would happen to its input.
+- This step was not done: E1. OpenHandrail could not find out in time which app would get the input.
++ A step was not done. OpenHandrail could not tell what would happen to its input.
 
 ## failed.noSdk, panel
 (as before, but)
-- A step was not done. openSkydive could not tell what would happen to its input.
+- A step was not done. OpenHandrail could not tell what would happen to its input.
 + Select an SDK before creating the project.
 
 ## failed.blockedSave, panel
@@ -3645,12 +3645,12 @@ data-chip: Collapse · K1
 ## failed.pressUnsure, panel
 (as before, but)
 - Could not verify the exact text. Check the content and capitalization.
-+ openSkydive cannot tell whether it pressed “E1”. Look at the app before you try again.
++ OpenHandrail cannot tell whether it pressed “E1”. Look at the app before you try again.
 
 ## failed.scrollToUnsure, panel
 (as before, but)
-- openSkydive cannot tell whether it pressed “E1”. Look at the app before you try again.
-+ openSkydive cannot tell whether the browser scrolled to “E1”. Look at the page before you try again.
+- OpenHandrail cannot tell whether it pressed “E1”. Look at the app before you try again.
++ OpenHandrail cannot tell whether the browser scrolled to “E1”. Look at the page before you try again.
 
 ## failed.agentStopped, pill
 title: The agent stopped unexpectedly
@@ -3692,13 +3692,13 @@ data-chip: Expand · K1
 (as before, but)
 - title: The computer-use agent is not installed
 - The computer-use agent is not installed
-+ title: The last task did not end, so openSkydive ended its helper
-+ The last task did not end, so openSkydive ended its helper
++ title: The last task did not end, so OpenHandrail ended its helper
++ The last task did not end, so OpenHandrail ended its helper
 
 ## failed.notDriven, pill
 (as before, but)
-- title: The last task did not end, so openSkydive ended its helper
-- The last task did not end, so openSkydive ended its helper
+- title: The last task did not end, so OpenHandrail ended its helper
+- The last task did not end, so OpenHandrail ended its helper
 + title: This bridge cannot be driven by another agent
 + This bridge cannot be driven by another agent
 
@@ -3783,20 +3783,20 @@ data-chip: Expand · K1
 (as before, but)
 - title: The provider doesn't offer that model, or its address is wrong (404). Check both in Settings → Models. The provider says: E1
 - The provider doesn't offer that model, or its address is wrong (404). Check both in Settings → Models. The provider says: E1
-+ title: The model refused its earlier reasoning because openSkydive trims old screenshots. Choose the model by its full name, such as claude-sonnet-5-5, in Settings → Models.
-+ The model refused its earlier reasoning because openSkydive trims old screenshots. Choose the model by its full name, such as claude-sonnet-5-5, in Settings → Models.
++ title: The model refused its earlier reasoning because OpenHandrail trims old screenshots. Choose the model by its full name, such as claude-sonnet-5-5, in Settings → Models.
++ The model refused its earlier reasoning because OpenHandrail trims old screenshots. Choose the model by its full name, such as claude-sonnet-5-5, in Settings → Models.
 
 ## failed.thinkingRefused, pill
 (as before, but)
-- title: The model refused its earlier reasoning because openSkydive trims old screenshots. Choose the model by its full name, such as claude-sonnet-5-5, in Settings → Models.
-- The model refused its earlier reasoning because openSkydive trims old screenshots. Choose the model by its full name, such as claude-sonnet-5-5, in Settings → Models.
-+ title: Anthropic refused openSkydive's thinking setting (beta thinking-binding-controls-2026-08-01), so openSkydive needs an update. Until then, choose another provider in Settings → Models.
-+ Anthropic refused openSkydive's thinking setting (beta thinking-binding-controls-2026-08-01), so openSkydive needs an update. Until then, choose another provider in Settings → Models.
+- title: The model refused its earlier reasoning because OpenHandrail trims old screenshots. Choose the model by its full name, such as claude-sonnet-5-5, in Settings → Models.
+- The model refused its earlier reasoning because OpenHandrail trims old screenshots. Choose the model by its full name, such as claude-sonnet-5-5, in Settings → Models.
++ title: Anthropic refused OpenHandrail's thinking setting (beta thinking-binding-controls-2026-08-01), so OpenHandrail needs an update. Until then, choose another provider in Settings → Models.
++ Anthropic refused OpenHandrail's thinking setting (beta thinking-binding-controls-2026-08-01), so OpenHandrail needs an update. Until then, choose another provider in Settings → Models.
 
 ## failed.tooLarge, pill
 (as before, but)
-- title: Anthropic refused openSkydive's thinking setting (beta thinking-binding-controls-2026-08-01), so openSkydive needs an update. Until then, choose another provider in Settings → Models.
-- Anthropic refused openSkydive's thinking setting (beta thinking-binding-controls-2026-08-01), so openSkydive needs an update. Until then, choose another provider in Settings → Models.
+- title: Anthropic refused OpenHandrail's thinking setting (beta thinking-binding-controls-2026-08-01), so OpenHandrail needs an update. Until then, choose another provider in Settings → Models.
+- Anthropic refused OpenHandrail's thinking setting (beta thinking-binding-controls-2026-08-01), so OpenHandrail needs an update. Until then, choose another provider in Settings → Models.
 + title: The model request was too large (HTTP 413). Start a new task for the remaining steps or choose a provider that accepts larger requests in Settings → Models.
 + The model request was too large (HTTP 413). Start a new task for the remaining steps or choose a provider that accepts larger requests in Settings → Models.
 
@@ -3895,13 +3895,13 @@ data-chip: Expand · K1
 (as before, but)
 - title: E1 contains a character that a key cannot have.
 - E1 contains a character that a key cannot have.
-+ title: The installed openJiuwen makes its model connection in a way openSkydive does not know, so the key could leave your gateway. Unset OPENSKYDIVE_GATEWAY_URL, or run the setup again.
-+ The installed openJiuwen makes its model connection in a way openSkydive does not know, so the key could leave your gateway. Unset OPENSKYDIVE_GATEWAY_URL, or run the setup again.
++ title: The installed openJiuwen makes its model connection in a way OpenHandrail does not know, so the key could leave your gateway. Unset OPENHANDRAIL_GATEWAY_URL, or run the setup again.
++ The installed openJiuwen makes its model connection in a way OpenHandrail does not know, so the key could leave your gateway. Unset OPENHANDRAIL_GATEWAY_URL, or run the setup again.
 
 ## failed.localOnly, pill
 (as before, but)
-- title: The installed openJiuwen makes its model connection in a way openSkydive does not know, so the key could leave your gateway. Unset OPENSKYDIVE_GATEWAY_URL, or run the setup again.
-- The installed openJiuwen makes its model connection in a way openSkydive does not know, so the key could leave your gateway. Unset OPENSKYDIVE_GATEWAY_URL, or run the setup again.
+- title: The installed openJiuwen makes its model connection in a way OpenHandrail does not know, so the key could leave your gateway. Unset OPENHANDRAIL_GATEWAY_URL, or run the setup again.
+- The installed openJiuwen makes its model connection in a way OpenHandrail does not know, so the key could leave your gateway. Unset OPENHANDRAIL_GATEWAY_URL, or run the setup again.
 + title: E1 must be the address of a model server on this computer, such as http://127.0.0.1:18094/v1: with this option, pictures and window text stay on this computer.
 + E1 must be the address of a model server on this computer, such as http://127.0.0.1:18094/v1: with this option, pictures and window text stay on this computer.
 
@@ -3951,27 +3951,27 @@ data-chip: Expand · K1
 (as before, but)
 - title: The local model server stopped before its answer was complete. E1
 - The local model server stopped before its answer was complete. E1
-+ title: The computer-use driver installed here lacks openSkydive's patch E1, or has an older version of it. The driver needs compatible worker cleanup. Run scripts\setup-agent.ps1 on Windows, or scripts/setup-agent.sh on macOS and Linux.
-+ The computer-use driver installed here lacks openSkydive's patch E1, or has an older version of it. The driver needs compatible worker cleanup. Run scripts\setup-agent.ps1 on Windows, or scripts/setup-agent.sh on macOS and Linux.
++ title: The computer-use driver installed here lacks OpenHandrail's patch E1, or has an older version of it. The driver needs compatible worker cleanup. Run scripts\setup-agent.ps1 on Windows, or scripts/setup-agent.sh on macOS and Linux.
++ The computer-use driver installed here lacks OpenHandrail's patch E1, or has an older version of it. The driver needs compatible worker cleanup. Run scripts\setup-agent.ps1 on Windows, or scripts/setup-agent.sh on macOS and Linux.
 
 ## failed.unpatchedElsewhere, pill
 (as before, but)
-- title: The computer-use driver installed here lacks openSkydive's patch E1, or has an older version of it. The driver needs compatible worker cleanup. Run scripts\setup-agent.ps1 on Windows, or scripts/setup-agent.sh on macOS and Linux.
-- The computer-use driver installed here lacks openSkydive's patch E1, or has an older version of it. The driver needs compatible worker cleanup. Run scripts\setup-agent.ps1 on Windows, or scripts/setup-agent.sh on macOS and Linux.
-+ title: The computer-use driver in the Python that OPENSKYDIVE_DRIVER_PYTHON names lacks openSkydive's patch E1, or has an older version of it. openSkydive's setup does not change that Python: install a driver with the patches of scripts/computer-use-patches there, or unset OPENSKYDIVE_DRIVER_PYTHON.
-+ The computer-use driver in the Python that OPENSKYDIVE_DRIVER_PYTHON names lacks openSkydive's patch E1, or has an older version of it. openSkydive's setup does not change that Python: install a driver with the patches of scripts/computer-use-patches there, or unset OPENSKYDIVE_DRIVER_PYTHON.
+- title: The computer-use driver installed here lacks OpenHandrail's patch E1, or has an older version of it. The driver needs compatible worker cleanup. Run scripts\setup-agent.ps1 on Windows, or scripts/setup-agent.sh on macOS and Linux.
+- The computer-use driver installed here lacks OpenHandrail's patch E1, or has an older version of it. The driver needs compatible worker cleanup. Run scripts\setup-agent.ps1 on Windows, or scripts/setup-agent.sh on macOS and Linux.
++ title: The computer-use driver in the Python that OPENHANDRAIL_DRIVER_PYTHON names lacks OpenHandrail's patch E1, or has an older version of it. OpenHandrail's setup does not change that Python: install a driver with the patches of scripts/computer-use-patches there, or unset OPENHANDRAIL_DRIVER_PYTHON.
++ The computer-use driver in the Python that OPENHANDRAIL_DRIVER_PYTHON names lacks OpenHandrail's patch E1, or has an older version of it. OpenHandrail's setup does not change that Python: install a driver with the patches of scripts/computer-use-patches there, or unset OPENHANDRAIL_DRIVER_PYTHON.
 
 ## failed.driverUnreadable, pill
 (as before, but)
-- title: The computer-use driver in the Python that OPENSKYDIVE_DRIVER_PYTHON names lacks openSkydive's patch E1, or has an older version of it. openSkydive's setup does not change that Python: install a driver with the patches of scripts/computer-use-patches there, or unset OPENSKYDIVE_DRIVER_PYTHON.
-- The computer-use driver in the Python that OPENSKYDIVE_DRIVER_PYTHON names lacks openSkydive's patch E1, or has an older version of it. openSkydive's setup does not change that Python: install a driver with the patches of scripts/computer-use-patches there, or unset OPENSKYDIVE_DRIVER_PYTHON.
-+ title: The driver's Python in OPENSKYDIVE_DRIVER_PYTHON could not be asked for its driver: E1
-+ The driver's Python in OPENSKYDIVE_DRIVER_PYTHON could not be asked for its driver: E1
+- title: The computer-use driver in the Python that OPENHANDRAIL_DRIVER_PYTHON names lacks OpenHandrail's patch E1, or has an older version of it. OpenHandrail's setup does not change that Python: install a driver with the patches of scripts/computer-use-patches there, or unset OPENHANDRAIL_DRIVER_PYTHON.
+- The computer-use driver in the Python that OPENHANDRAIL_DRIVER_PYTHON names lacks OpenHandrail's patch E1, or has an older version of it. OpenHandrail's setup does not change that Python: install a driver with the patches of scripts/computer-use-patches there, or unset OPENHANDRAIL_DRIVER_PYTHON.
++ title: The driver's Python in OPENHANDRAIL_DRIVER_PYTHON could not be asked for its driver: E1
++ The driver's Python in OPENHANDRAIL_DRIVER_PYTHON could not be asked for its driver: E1
 
 ## failed.driverEnded, pill
 (as before, but)
-- title: The driver's Python in OPENSKYDIVE_DRIVER_PYTHON could not be asked for its driver: E1
-- The driver's Python in OPENSKYDIVE_DRIVER_PYTHON could not be asked for its driver: E1
+- title: The driver's Python in OPENHANDRAIL_DRIVER_PYTHON could not be asked for its driver: E1
+- The driver's Python in OPENHANDRAIL_DRIVER_PYTHON could not be asked for its driver: E1
 + title: The computer-use driver stopped during this step. The step may or may not have run, and it is not run again. Look at the screen before you go on.
 + The computer-use driver stopped during this step. The step may or may not have run, and it is not run again. Look at the screen before you go on.
 
@@ -3979,20 +3979,20 @@ data-chip: Expand · K1
 (as before, but)
 - title: The computer-use driver stopped during this step. The step may or may not have run, and it is not run again. Look at the screen before you go on.
 - The computer-use driver stopped during this step. The step may or may not have run, and it is not run again. Look at the screen before you go on.
-+ title: The computer-use driver stopped and could not be started again. Try again, or restart openSkydive.
-+ The computer-use driver stopped and could not be started again. Try again, or restart openSkydive.
++ title: The computer-use driver stopped and could not be started again. Try again, or restart OpenHandrail.
++ The computer-use driver stopped and could not be started again. Try again, or restart OpenHandrail.
 
 ## failed.driverLeftBehind, pill
 (as before, but)
-- title: The computer-use driver stopped and could not be started again. Try again, or restart openSkydive.
-- The computer-use driver stopped and could not be started again. Try again, or restart openSkydive.
-+ title: The computer-use driver stopped, and openSkydive could not make sure that its last step has ended, so it did not start the driver again. Check the screen, then restart openSkydive.
-+ The computer-use driver stopped, and openSkydive could not make sure that its last step has ended, so it did not start the driver again. Check the screen, then restart openSkydive.
+- title: The computer-use driver stopped and could not be started again. Try again, or restart OpenHandrail.
+- The computer-use driver stopped and could not be started again. Try again, or restart OpenHandrail.
++ title: The computer-use driver stopped, and OpenHandrail could not make sure that its last step has ended, so it did not start the driver again. Check the screen, then restart OpenHandrail.
++ The computer-use driver stopped, and OpenHandrail could not make sure that its last step has ended, so it did not start the driver again. Check the screen, then restart OpenHandrail.
 
 ## failed.instantUnsure, pill
 (as before, but)
-- title: The computer-use driver stopped, and openSkydive could not make sure that its last step has ended, so it did not start the driver again. Check the screen, then restart openSkydive.
-- The computer-use driver stopped, and openSkydive could not make sure that its last step has ended, so it did not start the driver again. Check the screen, then restart openSkydive.
+- title: The computer-use driver stopped, and OpenHandrail could not make sure that its last step has ended, so it did not start the driver again. Check the screen, then restart OpenHandrail.
+- The computer-use driver stopped, and OpenHandrail could not make sure that its last step has ended, so it did not start the driver again. Check the screen, then restart OpenHandrail.
 + title: This command may or may not have run: E1.
 + This command may or may not have run: E1.
 
@@ -4042,27 +4042,27 @@ data-chip: Expand · K1
 (as before, but)
 - title: Use one duration of up to seven days for a reminder.
 - Use one duration of up to seven days for a reminder.
-+ title: openSkydive could not finish this command: E1.
-+ openSkydive could not finish this command: E1.
++ title: OpenHandrail could not finish this command: E1.
++ OpenHandrail could not finish this command: E1.
 
 ## failed.radioAccess, pill
 (as before, but)
-- title: openSkydive could not finish this command: E1.
-- openSkydive could not finish this command: E1.
-+ title: Windows has not allowed openSkydive to switch this radio yet. If Windows asks, answer it, then try again.
-+ Windows has not allowed openSkydive to switch this radio yet. If Windows asks, answer it, then try again.
+- title: OpenHandrail could not finish this command: E1.
+- OpenHandrail could not finish this command: E1.
++ title: Windows has not allowed OpenHandrail to switch this radio yet. If Windows asks, answer it, then try again.
++ Windows has not allowed OpenHandrail to switch this radio yet. If Windows asks, answer it, then try again.
 
 ## failed.undoFailed, pill
 (as before, but)
-- title: Windows has not allowed openSkydive to switch this radio yet. If Windows asks, answer it, then try again.
-- Windows has not allowed openSkydive to switch this radio yet. If Windows asks, answer it, then try again.
-+ title: openSkydive could not finish putting back the old text. Please look at the field.
-+ openSkydive could not finish putting back the old text. Please look at the field.
+- title: Windows has not allowed OpenHandrail to switch this radio yet. If Windows asks, answer it, then try again.
+- Windows has not allowed OpenHandrail to switch this radio yet. If Windows asks, answer it, then try again.
++ title: OpenHandrail could not finish putting back the old text. Please look at the field.
++ OpenHandrail could not finish putting back the old text. Please look at the field.
 
 ## failed.wechatEmpty, pill
 (as before, but)
-- title: openSkydive could not finish putting back the old text. Please look at the field.
-- openSkydive could not finish putting back the old text. Please look at the field.
+- title: OpenHandrail could not finish putting back the old text. Please look at the field.
+- OpenHandrail could not finish putting back the old text. Please look at the field.
 + title: The WeChat message box is empty. Check the recipient and draft.
 + The WeChat message box is empty. Check the recipient and draft.
 
@@ -4077,27 +4077,27 @@ data-chip: Expand · K1
 (as before, but)
 - title: WeChat reported a failed send. Check the conversation.
 - WeChat reported a failed send. Check the conversation.
-+ title: This step was not done: E1. openSkydive could not tell what would happen to its input.
-+ This step was not done: E1. openSkydive could not tell what would happen to its input.
++ title: This step was not done: E1. OpenHandrail could not tell what would happen to its input.
++ This step was not done: E1. OpenHandrail could not tell what would happen to its input.
 
 ## failed.appNotReadInTime, pill
 (as before, but)
-- title: This step was not done: E1. openSkydive could not tell what would happen to its input.
-- This step was not done: E1. openSkydive could not tell what would happen to its input.
-+ title: This step was not done: E1. openSkydive could not find out in time which app would get the input.
-+ This step was not done: E1. openSkydive could not find out in time which app would get the input.
+- title: This step was not done: E1. OpenHandrail could not tell what would happen to its input.
+- This step was not done: E1. OpenHandrail could not tell what would happen to its input.
++ title: This step was not done: E1. OpenHandrail could not find out in time which app would get the input.
++ This step was not done: E1. OpenHandrail could not find out in time which app would get the input.
 
 ## failed.stepNotSentPlain, pill
 (as before, but)
-- title: This step was not done: E1. openSkydive could not find out in time which app would get the input.
-- This step was not done: E1. openSkydive could not find out in time which app would get the input.
-+ title: A step was not done. openSkydive could not tell what would happen to its input.
-+ A step was not done. openSkydive could not tell what would happen to its input.
+- title: This step was not done: E1. OpenHandrail could not find out in time which app would get the input.
+- This step was not done: E1. OpenHandrail could not find out in time which app would get the input.
++ title: A step was not done. OpenHandrail could not tell what would happen to its input.
++ A step was not done. OpenHandrail could not tell what would happen to its input.
 
 ## failed.noSdk, pill
 (as before, but)
-- title: A step was not done. openSkydive could not tell what would happen to its input.
-- A step was not done. openSkydive could not tell what would happen to its input.
+- title: A step was not done. OpenHandrail could not tell what would happen to its input.
+- A step was not done. OpenHandrail could not tell what would happen to its input.
 + title: Select an SDK before creating the project.
 + Select an SDK before creating the project.
 
@@ -4168,15 +4168,15 @@ data-chip: Expand · K1
 (as before, but)
 - title: Could not verify the exact text. Check the content and capitalization.
 - Could not verify the exact text. Check the content and capitalization.
-+ title: openSkydive cannot tell whether it pressed “E1”. Look at the app before you try again.
-+ openSkydive cannot tell whether it pressed “E1”. Look at the app before you try again.
++ title: OpenHandrail cannot tell whether it pressed “E1”. Look at the app before you try again.
++ OpenHandrail cannot tell whether it pressed “E1”. Look at the app before you try again.
 
 ## failed.scrollToUnsure, pill
 (as before, but)
-- title: openSkydive cannot tell whether it pressed “E1”. Look at the app before you try again.
-- openSkydive cannot tell whether it pressed “E1”. Look at the app before you try again.
-+ title: openSkydive cannot tell whether the browser scrolled to “E1”. Look at the page before you try again.
-+ openSkydive cannot tell whether the browser scrolled to “E1”. Look at the page before you try again.
+- title: OpenHandrail cannot tell whether it pressed “E1”. Look at the app before you try again.
+- OpenHandrail cannot tell whether it pressed “E1”. Look at the app before you try again.
++ title: OpenHandrail cannot tell whether the browser scrolled to “E1”. Look at the page before you try again.
++ OpenHandrail cannot tell whether the browser scrolled to “E1”. Look at the page before you try again.
 
 ## nothing changed
 Failed
@@ -6771,13 +6771,13 @@ data-chip: Expand · K1
 (as before, but)
 - title: Allow System Events to change the Mac appearance (E1) when macOS asks next
 - Allow System Events to change the Mac appearance (E1) when macOS asks next
-+ title: Allow openSkydive to control E1 for “E1” when macOS asks next
-+ Allow openSkydive to control E1 for “E1” when macOS asks next
++ title: Allow OpenHandrail to control E1 for “E1” when macOS asks next
++ Allow OpenHandrail to control E1 for “E1” when macOS asks next
 
 ## step.darkOn
 (as before, but)
-- title: Allow openSkydive to control E1 for “E1” when macOS asks next
-- Allow openSkydive to control E1 for “E1” when macOS asks next
+- title: Allow OpenHandrail to control E1 for “E1” when macOS asks next
+- Allow OpenHandrail to control E1 for “E1” when macOS asks next
 + title: Turn dark mode on
 + Turn dark mode on
 
@@ -7095,11 +7095,11 @@ data-chip: Collapse · K1
 ## done.scrollToAsked
 (as before, but)
 - “E1” is in view.
-+ Asked the browser to scroll to “E1”. openSkydive did not confirm that it is in view.
++ Asked the browser to scroll to “E1”. OpenHandrail did not confirm that it is in view.
 
 ## done.scrollToChanged
 (as before, but)
-- Asked the browser to scroll to “E1”. openSkydive did not confirm that it is in view.
+- Asked the browser to scroll to “E1”. OpenHandrail did not confirm that it is in view.
 + Not scrolled: “E1” changed before the request.
 
 ## done.ticked
@@ -7135,11 +7135,11 @@ data-chip: Collapse · K1
 ## done.notSeen
 (as before, but)
 - The tab “E1” is already showing.
-+ Pressed “E1”. openSkydive could not see a change.
++ Pressed “E1”. OpenHandrail could not see a change.
 
 ## done.shortcutSent
 (as before, but)
-- Pressed “E1”. openSkydive could not see a change.
+- Pressed “E1”. OpenHandrail could not see a change.
 + Shortcut sent.
 
 ## done.notMoved
@@ -7234,16 +7234,16 @@ data-chip: Collapse · K1
 ## done.notCleared
 (as before, but)
 - A step may have clicked E1 (text on the screen), which was not planned. Look at the app.
-+ openSkydive could not confirm that the computer-use driver ended what this task's code left running. If the computer does something you did not ask for, press Stop, or quit and restart openSkydive.
++ OpenHandrail could not confirm that the computer-use driver ended what this task's code left running. If the computer does something you did not ask for, press Stop, or quit and restart OpenHandrail.
 
 ## done.withheld
 (as before, but)
-- openSkydive could not confirm that the computer-use driver ended what this task's code left running. If the computer does something you did not ask for, press Stop, or quit and restart openSkydive.
-+ openSkydive could not go on: its computer-use helper did not confirm that it restarted, so a step of this run might have clicked. Start the task again. If this message comes back, quit and restart openSkydive.
+- OpenHandrail could not confirm that the computer-use driver ended what this task's code left running. If the computer does something you did not ask for, press Stop, or quit and restart OpenHandrail.
++ OpenHandrail could not go on: its computer-use helper did not confirm that it restarted, so a step of this run might have clicked. Start the task again. If this message comes back, quit and restart OpenHandrail.
 
 ## done.privateNow
 (as before, but)
-- openSkydive could not go on: its computer-use helper did not confirm that it restarted, so a step of this run might have clicked. Start the task again. If this message comes back, quit and restart openSkydive.
+- OpenHandrail could not go on: its computer-use helper did not confirm that it restarted, so a step of this run might have clicked. Start the task again. If this message comes back, quit and restart OpenHandrail.
 + Not run: Private mode turned on before anything was sent.
 
 ## done.interrupted

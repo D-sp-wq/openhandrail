@@ -5,7 +5,7 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from openskydive_bridge import driver_patches, foreground, windows_activation
+from openhandrail_bridge import driver_patches, foreground, windows_activation
 
 
 @pytest.mark.parametrize("old,now,answer,result", [

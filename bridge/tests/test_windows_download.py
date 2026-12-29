@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge.computer_folders import _completed, download_revealer
+from openhandrail_bridge.computer_folders import _completed, download_revealer
 
 
 @pytest.fixture

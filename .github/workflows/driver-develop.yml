@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   driver-develop:
-    if: github.repository == 'ThinkFlowLab/openSkydive' && github.ref == 'refs/heads/main'
+    if: github.repository == 'openhandrail/openhandrail' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

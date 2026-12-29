@@ -9,19 +9,21 @@ from dataclasses import replace
 
 import pytest
 
-from openskydive_bridge import authorizer, driver_patches
-from openskydive_bridge.arbiter import pause_button, resume_button
-from openskydive_bridge.authorizer import NAME_THE_FIELD, NOT_RUN, REPEAT_ENDED, THEIRS_UNLESS_ASKED, WRITE_THE_KEY
-from openskydive_bridge.chords import DELETE_FOR_GOOD, IN_FINDER, RISKY_CHORDS
-from openskydive_bridge.element_check import ElementCheck
-from openskydive_bridge.gate import Gate
-from openskydive_bridge.runs_commands import names
-from openskydive_bridge.scope import EveryApp
-from openskydive_bridge.window_close import only_closes
+from openhandrail_bridge import authorizer, driver_patches
+from openhandrail_bridge.arbiter import pause_button, resume_button
+from openhandrail_bridge.authorizer import NAME_THE_FIELD, NOT_RUN, REPEAT_ENDED, THEIRS_UNLESS_ASKED, WRITE_THE_KEY
+from openhandrail_bridge.chords import DELETE_FOR_GOOD, IN_FINDER, RISKY_CHORDS
+from openhandrail_bridge.element_check import ElementCheck
+from openhandrail_bridge.gate import Gate
+from openhandrail_bridge.runs_commands import names
+from openhandrail_bridge.scope import EveryApp
+from openhandrail_bridge.window_close import only_closes
 
 from .test_always_ask import CLICK, agreement, authorizer_for
 from .test_apps_read_at_start import Bridge, ColdApps
 from .test_terminal_input_asks import MAC, WINDOWS, Call, Reply, Steps
+
+pytestmark = pytest.mark.usefixtures("non_windows_authorizer")
 
 CHAT = replace(MAC, others=names(["Chat", "Notes"]), front_name="Chat")
 SEND = [("Click the message field", 'computer.app("Chat").element(3).click()'),

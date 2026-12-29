@@ -6,16 +6,16 @@ import json
 
 import pytest
 
-from openskydive_bridge import live_gemini
-from openskydive_bridge.arbiter import user_input
-from openskydive_bridge.live_asr_chat import API_BASE_VARIABLE, CHAT_MODEL_VARIABLE, Server
-from openskydive_bridge.live_asr_chat import Reply as ChatReply
-from openskydive_bridge.live_gemini import GeminiLive
-from openskydive_bridge.live_openai_realtime import OpenAIRealtime
-from openskydive_bridge.live_openrouter import OpenRouterRealtime
-from openskydive_bridge.live_port import LiveEvent
-from openskydive_bridge.live_qwen import QwenLive, Reply
-from openskydive_bridge.live_voice import STOP_IS_PAUSE, UNFINISHED_ZH
+from openhandrail_bridge import live_gemini
+from openhandrail_bridge.arbiter import user_input
+from openhandrail_bridge.live_asr_chat import API_BASE_VARIABLE, CHAT_MODEL_VARIABLE, Server
+from openhandrail_bridge.live_asr_chat import Reply as ChatReply
+from openhandrail_bridge.live_gemini import GeminiLive
+from openhandrail_bridge.live_openai_realtime import OpenAIRealtime
+from openhandrail_bridge.live_openrouter import OpenRouterRealtime
+from openhandrail_bridge.live_port import LiveEvent
+from openhandrail_bridge.live_qwen import QwenLive, Reply
+from openhandrail_bridge.live_voice import STOP_IS_PAUSE, UNFINISHED_ZH
 
 from .test_live_voice import SLOW, App, Steerable, call, ear
 from .test_live_voice_answer import asking, until

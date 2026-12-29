@@ -7,14 +7,14 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from openskydive_bridge import authorizer, foreground
-from openskydive_bridge.arbiter import pause_button, resume_button
-from openskydive_bridge.gate import Gate
-from openskydive_bridge.scope import OneApp
-from openskydive_bridge.driver import _key_options
+from openhandrail_bridge import authorizer, foreground
+from openhandrail_bridge.arbiter import pause_button, resume_button
+from openhandrail_bridge.gate import Gate
+from openhandrail_bridge.scope import OneApp
+from openhandrail_bridge.driver import _key_options
 
-from openskydive_bridge.runs_commands import UNREAD, Apps, Kind, names
-from openskydive_bridge.runs_commands_fixed import WINDOWS_OTHER_SCREENS, WINDOWS_TERMINAL_WINDOWS, WINDOWS_TERMINALS
+from openhandrail_bridge.runs_commands import UNREAD, Apps, Kind, names
+from openhandrail_bridge.runs_commands_fixed import WINDOWS_OTHER_SCREENS, WINDOWS_TERMINAL_WINDOWS, WINDOWS_TERMINALS
 
 from . import test_always_ask
 from .test_terminal_input_asks import asked_or_not_run
@@ -148,7 +148,7 @@ async def test_restricted_input_never_reads_the_foreground(windows, monkeypatch,
     if private:
         allow._gate = Gate("act", OneApp("Chrome"), confirm=False)
     else:
-        monkeypatch.setenv("OPENSKYDIVE_BACKGROUND_INPUT", "1")
+        monkeypatch.setenv("OPENHANDRAIL_BACKGROUND_INPUT", "1")
     windows.return_value = ("Other", "14:77")
     await allow("Continue", CODE)
     windows.assert_not_called()

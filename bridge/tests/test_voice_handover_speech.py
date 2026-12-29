@@ -8,8 +8,8 @@ import wave
 
 import pytest
 
-from openskydive_bridge import local_words, speech_detect
-from openskydive_bridge.live_voice import HANDOVER_GAP_S, PAUSE_OVER_S, says_again
+from openhandrail_bridge import local_words, speech_detect
+from openhandrail_bridge.live_voice import HANDOVER_GAP_S, PAUSE_OVER_S, says_again
 
 from .test_live_voice import App
 

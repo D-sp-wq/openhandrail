@@ -13,11 +13,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import watch_area
-from openskydive_bridge.authorizer import REPEAT_ENDED, agreed_click
-from openskydive_bridge.locate_model import Located
-from openskydive_bridge.watch_area import FIRST_STALE_LIMIT, area_preview, model_view
-from openskydive_bridge.watch_click import WatchAndClick, click_code
+from openhandrail_bridge import watch_area
+from openhandrail_bridge.authorizer import REPEAT_ENDED, agreed_click
+from openhandrail_bridge.locate_model import Located
+from openhandrail_bridge.watch_area import FIRST_STALE_LIMIT, area_preview, model_view
+from openhandrail_bridge.watch_click import WatchAndClick, click_code
 
 from .area_scenes import (AREA, SIZE, WHOLE_WINDOW, Board, buy_a_life, cell_box, cell_centre, other_size, render,
                           with_text)

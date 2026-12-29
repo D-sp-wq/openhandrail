@@ -28,10 +28,10 @@ from PIL import Image
 from background_rules import ACT_SHOWS, ALONE, FIRST_LETTER, Evidence, Verdict, judge, scripted_code
 from bridge_task import ENDINGS, Bridge
 from form_page import DryPage
-from openskydive_bridge.confirmation import TAKE_OVER_ALLOW
-from openskydive_bridge.foreground import desktop_foreground, front_reader
-from openskydive_bridge.plan_steps import tree_words
-from openskydive_bridge.undo_log import may_be_secret
+from openhandrail_bridge.confirmation import TAKE_OVER_ALLOW
+from openhandrail_bridge.foreground import desktop_foreground, front_reader
+from openhandrail_bridge.plan_steps import tree_words
+from openhandrail_bridge.undo_log import may_be_secret
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "demo"), str(HERE.parents[1] / "bridge")]

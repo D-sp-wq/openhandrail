@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import app_switch, foreground, instant
+from openhandrail_bridge import app_switch, foreground, instant
 from tests.test_local_answers import Told
 from tests.test_show_app import NewProcess, User32
 
@@ -43,9 +43,9 @@ async def test_switch_uses_a_registered_name_or_executable_without_title_fallbac
     assert not desktop.calls  # a new process asked
 
 
-@pytest.mark.parametrize("name", ["Work", "Not", "openSkydive", "ApplicationFrameHost", "Missing"])
+@pytest.mark.parametrize("name", ["Work", "Not", "OpenHandrail", "ApplicationFrameHost", "Missing"])
 def test_title_prefix_and_shell_hosts_are_not_app_names(desktop: Desktop, name: str) -> None:
-    desktop.windows += [(44, "Tools", "ApplicationFrameHost"), (55, "Help", "openSkydive")]
+    desktop.windows += [(44, "Tools", "ApplicationFrameHost"), (55, "Help", "OpenHandrail")]
     resolve = app_switch.for_platform("win32")
     assert resolve and resolve(name) is None and not desktop.calls
 
@@ -296,7 +296,7 @@ def test_real_window_enumerator_finds_browser_under_command_bar(monkeypatch: pyt
     api.EnumWindows.side_effect = lambda visit, data: visit(1, data) and visit(42, data)
     api.IsWindowVisible.return_value = True
     api.GetWindow.return_value = 0
-    titles = {1: "openSkydive", 42: "Docs"}
+    titles = {1: "OpenHandrail", 42: "Docs"}
     api.GetWindowTextLengthW.side_effect = lambda window: len(titles[window])
     api.GetWindowTextW.side_effect = lambda window, text, length: setattr(text, "value", titles[window])
     monkeypatch.setattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE, raising=False)

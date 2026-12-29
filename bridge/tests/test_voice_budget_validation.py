@@ -1,4 +1,4 @@
-from openskydive_bridge.live_voice import Ledger
+from openhandrail_bridge.live_voice import Ledger
 
 
 def test_corrupt_cost_cannot_restore_voice_budget(tmp_path):

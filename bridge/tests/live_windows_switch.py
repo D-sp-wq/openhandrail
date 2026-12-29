@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from openskydive_bridge import app_switch, driver_patches, foreground, window_pair, window_size, window_tile
-from openskydive_bridge.computer_media import settled
+from openhandrail_bridge import app_switch, driver_patches, foreground, window_pair, window_size, window_tile
+from openhandrail_bridge.computer_media import settled
 from tests.live_desktop import hosted
 from tests.live_switch import request_switch
 from tests.live_tile import halves

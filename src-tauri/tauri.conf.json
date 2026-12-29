@@ -35,7 +35,7 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../bridge/openskydive_bridge": "bridge/openskydive_bridge"
+      "../bridge/openhandrail_bridge": "bridge/openhandrail_bridge"
     },
     "macOS": {
       "minimumSystemVersion": "14.0",

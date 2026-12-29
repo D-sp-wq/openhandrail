@@ -12,7 +12,7 @@ Systems: Windows.
 Driver commit: 0f3daaae03bba12aac3d78c89679f51e3bdda9b2 (after patches 0002-0066)
 Upstream: TODO
 Remove when: the driver itself keeps such keys out of the other window, or the browsers do.
-Test: tests/native/windows/IntentTests.cs, and openSkydive's qa/live/browser_keys.py on a Windows desktop.
+Test: tests/native/windows/IntentTests.cs, and OpenHandrail's qa/live/browser_keys.py on a Windows desktop.
 
 diff --git a/os_adapter/windows/Sources/Control/NativeWindowKeyboardWin32.cs b/os_adapter/windows/Sources/Control/NativeWindowKeyboardWin32.cs
 index 205cb97..9d7be4e 100644

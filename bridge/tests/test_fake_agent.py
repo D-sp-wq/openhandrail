@@ -1,8 +1,8 @@
 import asyncio
 import time
 
-from openskydive_bridge.agent_port import AgentPort
-from openskydive_bridge.fake_agent import DEMO_SCRIPT, FakeAgent
+from openhandrail_bridge.agent_port import AgentPort
+from openhandrail_bridge.fake_agent import DEMO_SCRIPT, FakeAgent
 
 SCRIPT = [("Reading the window", "app.read()"), ("Clicking Export", "app.element(3).click()")]
 

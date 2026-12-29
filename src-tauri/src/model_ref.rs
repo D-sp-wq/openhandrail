@@ -53,8 +53,8 @@ impl ModelRef {
     /// The variables that tell the bridge which model to use.
     pub fn env(&self) -> [(String, String); 2] {
         [
-            ("OPENSKYDIVE_PROVIDER".into(), self.provider.clone()),
-            ("OPENSKYDIVE_MODEL".into(), self.model.clone()),
+            ("OPENHANDRAIL_PROVIDER".into(), self.provider.clone()),
+            ("OPENHANDRAIL_MODEL".into(), self.model.clone()),
         ]
     }
 }
@@ -110,8 +110,8 @@ mod tests {
         assert_eq!(
             parsed.env(),
             [
-                ("OPENSKYDIVE_PROVIDER".to_string(), "ollama".to_string()),
-                ("OPENSKYDIVE_MODEL".to_string(), "llama3".to_string())
+                ("OPENHANDRAIL_PROVIDER".to_string(), "ollama".to_string()),
+                ("OPENHANDRAIL_MODEL".to_string(), "llama3".to_string())
             ]
         );
     }

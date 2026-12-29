@@ -5,7 +5,7 @@ import json
 import wave
 from pathlib import Path
 
-from openskydive_bridge import local_words
+from openhandrail_bridge import local_words
 
 from .test_local_words import FakeSpotter
 

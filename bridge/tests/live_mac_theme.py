@@ -7,9 +7,9 @@ import sys
 
 import pytest
 
-from openskydive_bridge import mac_automation as mac
-from openskydive_bridge.computer_appearance import appearance_control
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge import mac_automation as mac
+from openhandrail_bridge.computer_appearance import appearance_control
+from openhandrail_bridge.protocol import Command
 from tests.live_desktop import hosted, prompts
 from tests.test_local_answers import Told, _wait_for
 

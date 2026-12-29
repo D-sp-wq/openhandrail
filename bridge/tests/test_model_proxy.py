@@ -11,9 +11,9 @@ from urllib.request import Request
 
 import pytest
 
-from openskydive_bridge import doctor, model_proxy
-from openskydive_bridge.model_config import from_env
-from openskydive_bridge.real_agent import RealAgent
+from openhandrail_bridge import doctor, model_proxy
+from openhandrail_bridge.model_config import from_env
+from openhandrail_bridge.real_agent import RealAgent
 
 from .socks_stand_in import socks_proxy
 
@@ -101,7 +101,7 @@ def as_system(kind, port):
 
 
 def custom(port, host=HOST):
-    return {"OPENSKYDIVE_PROVIDER": "custom", "OPENSKYDIVE_MODEL": "m", "OPENSKYDIVE_API_BASE": f"http://{host}:{port}/v1"}
+    return {"OPENHANDRAIL_PROVIDER": "custom", "OPENHANDRAIL_MODEL": "m", "OPENHANDRAIL_API_BASE": f"http://{host}:{port}/v1"}
 
 
 async def ask(env):

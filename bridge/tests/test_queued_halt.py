@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge.protocol import Command
 from tests.test_driving import READ, Driven
 from tests.test_instant import RecordingPlanner
 from tests.test_session import Overlay

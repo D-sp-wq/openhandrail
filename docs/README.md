@@ -1,13 +1,18 @@
-[← openSkydive](../README.md)
+[← 云螭 · OpenHandrail](../README.md) · [简体中文](../README.zh-CN.md)
 
-# openSkydive guides
+# OpenHandrail guides
+
+- [桌宠小螭与外观设置](mascot.md)
+- [升级与验证记录](upgrade-report.zh-CN.md)
+
+These guides also cover the upstream OpenHandrail engine. For this checkout use the root README for build paths, defaults and release status.
 
 New here? Start with the [quick start](../README.md#quick-start).
 
 ## Use it
 
 - [Install, update and run from source](install.md): a blocked first launch on macOS or Windows, updates, building from a checkout
-- [Use openSkydive](using.md): modes, pausing, notes for one app, shortcuts, appearance
+- [Use OpenHandrail](using.md): modes, pausing, notes for one app, shortcuts, appearance
 - [Models](models.md): providers and keys, a custom server, running the agent on Ollama
 - [Use your ChatGPT plan](chatgpt-plan.md): run tasks without an API key
 - [Cloud voice](live-voice.md): talk to the agent while it works (experimental)
@@ -21,7 +26,7 @@ New here? Start with the [quick start](../README.md#quick-start).
 
 ## Connect and extend
 
-- [MCP](mcp.md): use openSkydive from Claude Code, Codex, Cursor and other clients
+- [MCP](mcp.md): use OpenHandrail from Claude Code, Codex, Cursor and other clients
 - [Agent architecture](architecture.md): cascaded and end-to-end streaming, how each works and what we measured
 - [The agent](jiuwen-agent.md): the current agent (v2) and the classic one (v1)
 - [The local click model](local-model.md): `locate` and `watch_and_click`

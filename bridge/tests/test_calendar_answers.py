@@ -3,8 +3,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
-from openskydive_bridge.commands import answers
-from openskydive_bridge.instant import answer
+from openhandrail_bridge.commands import answers
+from openhandrail_bridge.instant import answer
 from tests.test_local_answers import Told
 
 

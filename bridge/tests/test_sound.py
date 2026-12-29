@@ -7,14 +7,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import commands, computer_sound, local_agent
-from openskydive_bridge.arbiter import Arbiter
-from openskydive_bridge.commands.sound import Level, NoSound, number, stayed
-from openskydive_bridge.computer_sound import LinuxSound
-from openskydive_bridge.instant import answer, match, sound_change
-from openskydive_bridge.local_agent import SoundAgent
-from openskydive_bridge.protocol import Command
-from openskydive_bridge.scope import OneApp
+from openhandrail_bridge import commands, computer_sound, local_agent
+from openhandrail_bridge.arbiter import Arbiter
+from openhandrail_bridge.commands.sound import Level, NoSound, number, stayed
+from openhandrail_bridge.computer_sound import LinuxSound
+from openhandrail_bridge.instant import answer, match, sound_change
+from openhandrail_bridge.local_agent import SoundAgent
+from openhandrail_bridge.protocol import Command
+from openhandrail_bridge.scope import OneApp
 from tests.test_instant import _wait_for
 from tests.test_local_answers import Told, _on_a_mac, clock  # noqa: F401 - the fixture is used here too
 
@@ -226,7 +226,7 @@ async def test_what_is_for_the_model_leaves_the_sound_alone(words, held):
 @pytest.mark.parametrize("refuses", ("setting", "silently"))
 async def test_a_change_that_did_not_happen_is_a_failure_and_not_tried_by_the_model(refuses):
     told = await Told(sound=FakeSound(refuses=refuses)).says("volume 80")
-    assert told.said == ["openSkydive could not finish this command: Set the volume."] and told.planner.queries == [] and "failed" in told.kinds
+    assert told.said == ["OpenHandrail could not finish this command: Set the volume."] and told.planner.queries == [] and "failed" in told.kinds
     assert told.detail == "something may have changed; check the app"
 
 

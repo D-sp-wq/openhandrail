@@ -12,9 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import code_loop
-from openskydive_bridge.arbiter import Arbiter, pause_button
-from openskydive_bridge.real_agent import RealAgent
+from openhandrail_bridge import code_loop
+from openhandrail_bridge.arbiter import Arbiter, pause_button
+from openhandrail_bridge.real_agent import RealAgent
 
 pytest.importorskip("computer_use_agent.connection")
 

@@ -3,8 +3,8 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from openskydive_bridge import mac_automation as mac, mac_player
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge import mac_automation as mac, mac_player
+from openhandrail_bridge.protocol import Command
 from tests.test_local_answers import Told, _wait_for
 from tests.test_show_app import LISTING
 

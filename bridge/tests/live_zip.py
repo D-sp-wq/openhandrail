@@ -6,9 +6,9 @@ from zipfile import ZipFile
 
 import pytest
 
-from openskydive_bridge.computer_folders import download_revealer
-from openskydive_bridge.computer_media import settled
-from openskydive_bridge.selected_zip import for_platform
+from openhandrail_bridge.computer_folders import download_revealer
+from openhandrail_bridge.computer_media import settled
+from openhandrail_bridge.selected_zip import for_platform
 from tests.live_folders import _check_selection, _require_hosted, request_selection, selection_sample
 from tests.test_local_answers import Told
 

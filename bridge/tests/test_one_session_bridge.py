@@ -1,9 +1,9 @@
 """One Gemini Live session in the whole bridge: who gets it, and a spoken task through cloud voice and DeepAgent."""
 
 
-from openskydive_bridge import __main__ as bridge_main
-from openskydive_bridge.live_gemini import GeminiLive
-from openskydive_bridge.one_session import MARK, OneSession, SessionBrain, SessionVoice
+from openhandrail_bridge import __main__ as bridge_main
+from openhandrail_bridge.live_gemini import GeminiLive
+from openhandrail_bridge.one_session import MARK, OneSession, SessionBrain, SessionVoice
 
 from .fake_gemini_live import Call, gemini, speech
 from .jiuwen_stand_ins import Connection
@@ -15,7 +15,7 @@ FIRST, WHOLE = "Open Calculator, and", "Open Calculator, and add 5 and 6."
 
 
 def _set(monkeypatch, **env):
-    for name in ("OPENSKYDIVE_BRAIN", "OPENSKYDIVE_AGENT", "GEMINI_API_KEY", "DASHSCOPE_API_KEY", "OPENAI_API_KEY"):
+    for name in ("OPENHANDRAIL_BRAIN", "OPENHANDRAIL_AGENT", "GEMINI_API_KEY", "DASHSCOPE_API_KEY", "OPENAI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -30,7 +30,7 @@ def _voice(args, session):
 
 
 def test_the_voice_and_the_brain_get_the_same_session(monkeypatch):
-    _set(monkeypatch, OPENSKYDIVE_BRAIN="gemini-live", GEMINI_API_KEY=KEY)
+    _set(monkeypatch, OPENHANDRAIL_BRAIN="gemini-live", GEMINI_API_KEY=KEY)
     session = bridge_main._one_session(_args())
     assert isinstance(_voice(_args(), session), SessionVoice)
     brain = bridge_main._agent(_args(), session, None)._shared_wire()
@@ -38,15 +38,15 @@ def test_the_voice_and_the_brain_get_the_same_session(monkeypatch):
 
 
 def test_every_other_choice_leaves_the_voice_on_a_connection_of_its_own(monkeypatch):
-    for argv, env in (((), {}), ((), {"OPENSKYDIVE_BRAIN": "qwen-omni"}), ((), {"OPENSKYDIVE_BRAIN": "gemini"}),
-                      (("--private-app", "Mail"), {"OPENSKYDIVE_BRAIN": "gemini-live"}),
-                      ((), {"OPENSKYDIVE_BRAIN": "gemini-live", "OPENSKYDIVE_AGENT": "classic"})):
+    for argv, env in (((), {}), ((), {"OPENHANDRAIL_BRAIN": "qwen-omni"}), ((), {"OPENHANDRAIL_BRAIN": "gemini"}),
+                      (("--private-app", "Mail"), {"OPENHANDRAIL_BRAIN": "gemini-live"}),
+                      ((), {"OPENHANDRAIL_BRAIN": "gemini-live", "OPENHANDRAIL_AGENT": "classic"})):
         _set(monkeypatch, GEMINI_API_KEY=KEY, **env)
         assert bridge_main._one_session(_args(*argv)) is None
         assert type(_voice(_args(*argv), None)) is GeminiLive
-    _set(monkeypatch, OPENSKYDIVE_BRAIN="gemini-live")
+    _set(monkeypatch, OPENHANDRAIL_BRAIN="gemini-live")
     assert bridge_main._one_session(_args()) is None  # no key: the task says what to do
-    _set(monkeypatch, OPENSKYDIVE_BRAIN="gemini-live", GEMINI_API_KEY=KEY)
+    _set(monkeypatch, OPENHANDRAIL_BRAIN="gemini-live", GEMINI_API_KEY=KEY)
     assert bridge_main._one_session(_args("--fake")) is None
 
 
@@ -83,11 +83,11 @@ class Hands:
 
 
 async def test_one_session_hears_the_sentence_and_does_the_task(needs_computer_use):  # noqa: F811
-    from openskydive_bridge.jiuwen_agent import JiuwenAgent
+    from openhandrail_bridge.jiuwen_agent import JiuwenAgent
 
     model, connection = Hands(), Connection(desk())
     async with gemini(model) as server:
-        env = {"OPENSKYDIVE_BRAIN": "gemini-live", "OPENSKYDIVE_RUN_LOGS": "off", "OPENSKYDIVE_LOCATE": "off",
+        env = {"OPENHANDRAIL_BRAIN": "gemini-live", "OPENHANDRAIL_RUN_LOGS": "off", "OPENHANDRAIL_LOCATE": "off",
                "GEMINI_API_KEY": KEY}
         session = OneSession(env, server.url)
         agent = JiuwenAgent(env, session.brain)

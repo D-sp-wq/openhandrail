@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from openskydive_bridge import explorer_selection, selected_zip as archive
+from openhandrail_bridge import explorer_selection, selected_zip as archive
 from tests.test_local_answers import Told
 
 
@@ -90,7 +90,9 @@ def test_refuse_an_unsafe_selection(chosen: Path, kind: str) -> None:
         return 45, entry
 
     assert not archive.archiver(chosen.parent, select)("", lambda: True)
-    assert not list(chosen.parent.glob("*.zip"))
+    # On Windows *.zip also matches the original docs.ZIP. Check its contents and reject any new archive.
+    archives = {p.name: p.read_bytes() for p in chosen.parent.iterdir() if p.suffix.lower() == ".zip"}
+    assert archives == ({"docs.ZIP": b"example"} if kind == "already-zip" else {})
 
 
 def test_a_competing_archive_wins(chosen: Path) -> None:

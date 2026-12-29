@@ -1,5 +1,5 @@
 //! What cloud voice needs before it can be turned on: a key for the picked provider and two local speech models.
-//! The bridge's Python knows where the models go and fetches them (`openskydive_bridge.voice_models`).
+//! The bridge's Python knows where the models go and fetches them (`openhandrail_bridge.voice_models`).
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -40,7 +40,7 @@ pub fn needs(source: VoiceSource) -> &'static [&'static str] {
     }
 }
 
-/// Whether the person gave openSkydive this voice's key: pasted here, or in use for tasks. One that is only in the
+/// Whether the person gave OpenHandrail this voice's key: pasted here, or in use for tasks. One that is only in the
 /// shell may be there for another tool.
 fn given(source: VoiceSource, settings: &Settings, vault: &dyn KeyVault) -> bool {
     let task_key = key_variable(&settings.model.provider);

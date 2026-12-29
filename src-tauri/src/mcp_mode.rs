@@ -234,16 +234,16 @@ mod tests {
 
     #[test]
     fn a_windows_path_with_spaces_is_quoted_for_every_client() {
-        let executable = r"C:\Users\A B\AppData\Local\openSkydive\openskydive.exe";
+        let executable = r"C:\Users\A B\AppData\Local\OpenHandrail\OpenHandrail.exe";
         assert_eq!(
             config_text(executable, true),
             "\
 Claude Code:
-claude mcp add openhandrail -- \"C:\\Users\\A B\\AppData\\Local\\openSkydive\\openskydive.exe\" --mcp
+claude mcp add openhandrail -- \"C:\\Users\\A B\\AppData\\Local\\OpenHandrail\\OpenHandrail.exe\" --mcp
 
 Codex (config.toml):
 [mcp_servers.openhandrail]
-command = 'C:\\Users\\A B\\AppData\\Local\\openSkydive\\openskydive.exe'
+command = 'C:\\Users\\A B\\AppData\\Local\\OpenHandrail\\OpenHandrail.exe'
 args = [\"--mcp\"]
 tool_timeout_sec = 600
 
@@ -251,7 +251,7 @@ Cursor (mcp.json):
 {
   \"mcpServers\": {
     \"openhandrail\": {
-      \"command\": \"C:\\\\Users\\\\A B\\\\AppData\\\\Local\\\\openSkydive\\\\openskydive.exe\",
+      \"command\": \"C:\\\\Users\\\\A B\\\\AppData\\\\Local\\\\OpenHandrail\\\\OpenHandrail.exe\",
       \"args\": [\"--mcp\"]
     }
   }
@@ -262,23 +262,23 @@ Cursor (mcp.json):
 
     #[test]
     fn a_windows_path_with_a_single_quote_uses_a_toml_basic_string() {
-        let text = config_text(r"C:\Users\O'Brien\openSkydive\openskydive.exe", true);
-        assert!(text.contains(r#"command = "C:\\Users\\O'Brien\\openSkydive\\openskydive.exe""#), "{text}");
+        let text = config_text(r"C:\Users\O'Brien\OpenHandrail\OpenHandrail.exe", true);
+        assert!(text.contains(r#"command = "C:\\Users\\O'Brien\\OpenHandrail\\OpenHandrail.exe""#), "{text}");
     }
 
     #[test]
     fn a_unix_path_with_spaces_and_a_single_quote_is_quoted_for_every_client() {
-        let text = config_text("/Users/A B/it's/openskydive", false);
-        assert!(text.contains("claude mcp add openhandrail -- '/Users/A B/it'\\''s/openskydive' --mcp"), "{text}");
-        assert!(text.contains("command = \"/Users/A B/it's/openskydive\""), "{text}");
-        assert!(text.contains("\"command\": \"/Users/A B/it's/openskydive\""), "{text}");
+        let text = config_text("/Users/A B/it's/openhandrail", false);
+        assert!(text.contains("claude mcp add openhandrail -- '/Users/A B/it'\\''s/openhandrail' --mcp"), "{text}");
+        assert!(text.contains("command = \"/Users/A B/it's/openhandrail\""), "{text}");
+        assert!(text.contains("\"command\": \"/Users/A B/it's/openhandrail\""), "{text}");
     }
 
     #[test]
     fn a_plain_unix_path_needs_no_shell_quotes() {
-        let text = config_text("/usr/bin/openskydive", false);
-        assert!(text.contains("claude mcp add openhandrail -- /usr/bin/openskydive --mcp"), "{text}");
-        assert!(text.contains("command = \"/usr/bin/openskydive\""), "{text}");
+        let text = config_text("/usr/bin/openhandrail", false);
+        assert!(text.contains("claude mcp add openhandrail -- /usr/bin/openhandrail --mcp"), "{text}");
+        assert!(text.contains("command = \"/usr/bin/openhandrail\""), "{text}");
     }
 
     #[test]

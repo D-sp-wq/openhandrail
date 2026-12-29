@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import instant
-from openskydive_bridge.instant import Target, build_step, match
-from openskydive_bridge.scope import EveryApp, OneApp
+from openhandrail_bridge import instant
+from openhandrail_bridge.instant import Target, build_step, match
+from openhandrail_bridge.scope import EveryApp, OneApp
 from tests.test_commands import listed
 
 TITLE = "Docs über Küche - Google Chrome"

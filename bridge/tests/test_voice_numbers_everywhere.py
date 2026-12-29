@@ -5,10 +5,10 @@ import re
 
 import pytest
 
-from openskydive_bridge import live_gemini
-from openskydive_bridge.live_asr_chat import API_BASE_VARIABLE, CHAT_MODEL_VARIABLE, AsrChatLive
-from openskydive_bridge.live_openrouter import OpenRouterRealtime, Words
-from openskydive_bridge.voice_numbers import ask_whole, find_hearing_conflict, find_request_conflict, one_form
+from openhandrail_bridge import live_gemini
+from openhandrail_bridge.live_asr_chat import API_BASE_VARIABLE, CHAT_MODEL_VARIABLE, AsrChatLive
+from openhandrail_bridge.live_openrouter import OpenRouterRealtime, Words
+from openhandrail_bridge.voice_numbers import ask_whole, find_hearing_conflict, find_request_conflict, one_form
 
 from . import test_live_openai_realtime as realtime_socket
 from .test_live_asr_chat import ScriptedAsr, _chat_response, _intent, _mock_transport

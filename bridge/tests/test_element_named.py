@@ -2,10 +2,10 @@
 
 import pytest
 
-from openskydive_bridge.authorizer import MENU_CLOSES
-from openskydive_bridge.element_labels import ElementLabels
-from openskydive_bridge.gate import needs_confirmation
-from openskydive_bridge.task_outcome import TaskOutcome
+from openhandrail_bridge.authorizer import MENU_CLOSES
+from openhandrail_bridge.element_labels import ElementLabels
+from openhandrail_bridge.gate import needs_confirmation
+from openhandrail_bridge.task_outcome import TaskOutcome
 
 from .test_always_ask import authorizer_for
 from .test_session import Overlay, Scripted

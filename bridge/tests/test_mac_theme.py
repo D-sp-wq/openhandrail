@@ -8,13 +8,13 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import mac_automation as mac
-from openskydive_bridge import local_agent
-from openskydive_bridge.agent_port import Authorize, OnEvent
-from openskydive_bridge.authorizer import Authorizer
-from openskydive_bridge.computer_appearance import appearance_control
-from openskydive_bridge.hands_off import HandsOff
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge import mac_automation as mac
+from openhandrail_bridge import local_agent
+from openhandrail_bridge.agent_port import Authorize, OnEvent
+from openhandrail_bridge.authorizer import Authorizer
+from openhandrail_bridge.computer_appearance import appearance_control
+from openhandrail_bridge.hands_off import HandsOff
+from openhandrail_bridge.protocol import Command
 from tests.test_instant import RecordingPlanner
 from tests.test_local_answers import Told, _wait_for
 

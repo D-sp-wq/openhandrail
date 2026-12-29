@@ -6,11 +6,11 @@ import json
 
 import pytest
 
-from openskydive_bridge.live_asr_chat import API_BASE_VARIABLE, CHAT_MODEL_VARIABLE, AsrChatLive
-from openskydive_bridge.live_port import LiveEvent
-from openskydive_bridge.live_voice import CLARIFY_EN, CLARIFY_ZH
-from openskydive_bridge.messages import Message
-from openskydive_bridge.voice_numbers import read_back
+from openhandrail_bridge.live_asr_chat import API_BASE_VARIABLE, CHAT_MODEL_VARIABLE, AsrChatLive
+from openhandrail_bridge.live_port import LiveEvent
+from openhandrail_bridge.live_voice import CLARIFY_EN, CLARIFY_ZH
+from openhandrail_bridge.messages import Message
+from openhandrail_bridge.voice_numbers import read_back
 
 from .test_live_asr_chat import ScriptedAsr, _chat_response, _mock_transport
 from .test_live_voice import App, call, ear

@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from openskydive_bridge import screen_stream
-from openskydive_bridge.computer_capture import capture_for
-from openskydive_bridge.local_agent import ANSWERS_WITHIN_S
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge import screen_stream
+from openhandrail_bridge.computer_capture import capture_for
+from openhandrail_bridge.local_agent import ANSWERS_WITHIN_S
+from openhandrail_bridge.protocol import Command
 from tests.test_instant import _wait_for
 from tests.live_desktop import hosted, pictures, prompts
 from tests.test_local_answers import Told

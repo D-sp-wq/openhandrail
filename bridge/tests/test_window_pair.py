@@ -2,8 +2,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import app_switch, foreground, window_pair, window_tile
-from openskydive_bridge.scope import OneApp
+from openhandrail_bridge import app_switch, foreground, window_pair, window_tile
+from openhandrail_bridge.scope import OneApp
 from tests.test_local_answers import Told
 
 EDITOR, FOLDER = (7, 21), (8, 33)

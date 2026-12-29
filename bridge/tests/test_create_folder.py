@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from openskydive_bridge import computer_folders, local_agent
-from openskydive_bridge.protocol import Command
-from openskydive_bridge.scope import OneApp
+from openhandrail_bridge import computer_folders, local_agent
+from openhandrail_bridge.protocol import Command
+from openhandrail_bridge.scope import OneApp
 from tests import live_folders
 from tests.test_instant import _wait_for
 from tests.test_local_answers import Told

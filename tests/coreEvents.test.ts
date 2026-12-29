@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { initialState, reduce, type OverlayState } from "../src/core/overlayState";
 import { parseEvent } from "../src/core/protocol";
 import { messageWords, saidWords } from "../src/ui/ownWords";
-import messages from "../bridge/openskydive_bridge/messages.json";
+import messages from "../bridge/openhandrail_bridge/messages.json";
 import english from "../src/i18n/en.json";
 import { textIn } from "../src/i18n";
 

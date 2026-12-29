@@ -8,12 +8,12 @@ from typing import Protocol
 
 import pytest
 
-from openskydive_bridge import driver_patches, explorer_selection
-from openskydive_bridge.agent_port import Authorize
-from openskydive_bridge.computer_media import settled
-from openskydive_bridge.foreground import WindowsFront
-from openskydive_bridge.open_first import only_answer
-from openskydive_bridge.real_desktop import ComputerUseDesktop
+from openhandrail_bridge import driver_patches, explorer_selection
+from openhandrail_bridge.agent_port import Authorize
+from openhandrail_bridge.computer_media import settled
+from openhandrail_bridge.foreground import WindowsFront
+from openhandrail_bridge.open_first import only_answer
+from openhandrail_bridge.real_desktop import ComputerUseDesktop
 from tests.live_desktop import hosted
 from tests.test_open_first import act, agent_with, authorizing
 

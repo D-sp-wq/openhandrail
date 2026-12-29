@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 #[cfg(unix)]
 mod common;
 
-const APP: &str = env!("CARGO_BIN_EXE_openskydive");
+const APP: &str = env!("CARGO_BIN_EXE_openhandrail");
 
 /// What the stand-in does: a shell script, and on Windows, whose Python is an .exe, the C# of its `Main`.
 struct Does {
@@ -48,7 +48,7 @@ fn app(bridge: &Path, arguments: &[&str]) -> Command {
     let mut command = Command::new(APP);
     command
         .args(arguments)
-        .env("OPENSKYDIVE_BRIDGE_DIR", bridge)
+        .env("OPENHANDRAIL_BRIDGE_DIR", bridge)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
     command
@@ -73,7 +73,7 @@ fn the_app_becomes_the_mcp_server_on_the_callers_pipes() {
     let started = format!("{} {}", child.id(), bridge.path().canonicalize().unwrap().display());
     #[cfg(windows)]
     let started = bridge.path().canonicalize().unwrap().display().to_string().replace(r"\\?\", "");
-    assert_eq!(first.trim(), format!("{started} -m openskydive_bridge.mcp_server --tools drive"));
+    assert_eq!(first.trim(), format!("{started} -m openhandrail_bridge.mcp_server --tools drive"));
     assert_eq!(second.trim(), r#"got {"jsonrpc":"2.0"}"#);
     assert!(child.wait().unwrap().success());
 }

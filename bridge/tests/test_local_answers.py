@@ -6,15 +6,15 @@ from decimal import Decimal
 
 import pytest
 
-from openskydive_bridge import commands, session as session_mod
-from openskydive_bridge.commands.answers import converted, written
-from openskydive_bridge.commands.sound import Sound
-from openskydive_bridge.driver import Driving
-from openskydive_bridge.instant import answer, match
-from openskydive_bridge.protocol import Command
-from openskydive_bridge.scope import EveryApp, OneApp, Scope
-from openskydive_bridge.session import Session
-from openskydive_bridge.undo_log import Field
+from openhandrail_bridge import commands, session as session_mod
+from openhandrail_bridge.commands.answers import converted, written
+from openhandrail_bridge.commands.sound import Sound
+from openhandrail_bridge.driver import Driving
+from openhandrail_bridge.instant import answer, match
+from openhandrail_bridge.protocol import Command
+from openhandrail_bridge.scope import EveryApp, OneApp, Scope
+from openhandrail_bridge.session import Session
+from openhandrail_bridge.undo_log import Field
 from tests.test_commands import CHROME
 from tests.test_instant import FakeDesktop, RecordingPlanner, _auto_ack_keys, _wait_for
 

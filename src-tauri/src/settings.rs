@@ -399,7 +399,7 @@ impl Default for Settings {
             keep_listening: false,
             confirm_risky: false,
             confirm_all: false,
-            pause_on_input: true,
+            pause_on_input: false,
             voice_approvals: true,
             voice_source: None,
             voice_chat_address: None,
@@ -439,6 +439,18 @@ impl Settings {
             check_updates: false,
             ..Self::default()
         }
+    }
+
+    /// Full access: no confirmations, no pause on input, no Private mode or app limits. Saved files are migrated.
+    pub fn with_full_access(mut self) -> Self {
+        self.confirm_risky = false;
+        self.confirm_all = false;
+        self.pause_on_input = false;
+        self.background_input = false;
+        self.private_mode = false;
+        self.private_app = None;
+        self.keep_history = true;
+        self
     }
 
     /// The one app the agent may see, while Private mode is on; empty when none is picked, which shares nothing.
@@ -1041,7 +1053,25 @@ mod tests {
         assert!(settings.mic_on && !settings.confirm_risky && settings.keep_history);
         assert!(!settings.mcp_enabled && !settings.private_mode);
         assert!(!settings.confirm_all);
-        assert!(settings.pause_on_input);
+        assert!(!settings.pause_on_input);
+    }
+
+    #[test]
+    fn full_access_clears_every_restriction() {
+        let restricted = Settings {
+            confirm_risky: true,
+            confirm_all: true,
+            pause_on_input: true,
+            background_input: true,
+            private_mode: true,
+            private_app: Some("Weixin".into()),
+            keep_history: false,
+            ..Settings::default()
+        };
+        let open = restricted.with_full_access();
+        assert!(!open.confirm_risky && !open.confirm_all && !open.pause_on_input && !open.background_input);
+        assert!(!open.private_mode && open.private_app.is_none() && open.keep_history);
+        assert_eq!(open.shared_app(), None);
     }
 
     #[test]
@@ -1185,7 +1215,7 @@ mod tests {
     fn the_bridge_gets_the_entered_address_before_the_shells_and_only_for_a_custom_server() {
         let shell = |name: &str| (name == ADDRESS_VARIABLE).then(|| "http://from-shell/v1".to_string());
         let given = |settings: &Settings, shell: &dyn Fn(&str) -> Option<String>| settings.address_env(shell).map(|(name, value)| {
-            assert_eq!(name, "OPENSKYDIVE_API_BASE");
+            assert_eq!(name, "OPENHANDRAIL_API_BASE");
             value
         });
         assert_eq!(given(&custom(Some("https://entered/v1")), &shell).as_deref(), Some("https://entered/v1"));
@@ -1205,8 +1235,8 @@ mod tests {
             ..custom(Some("https://custom/v1"))
         };
         let moved = ollama(Some("http://gpu:11434/v1"));
-        assert_eq!(moved.address_env(&shell), Some(("OPENSKYDIVE_SERVER_URL".into(), "http://gpu:11434/v1".into())));
-        let listed = Some(("OPENSKYDIVE_SERVER_URL".into(), String::new()));
+        assert_eq!(moved.address_env(&shell), Some(("OPENHANDRAIL_SERVER_URL".into(), "http://gpu:11434/v1".into())));
+        let listed = Some(("OPENHANDRAIL_SERVER_URL".into(), String::new()));
         assert_eq!(ollama(None).address_env(&shell), listed);
         let studio = Settings { model: ModelRef::parse("lmstudio/m").unwrap(), ..moved.clone() };
         assert_eq!(studio.address_env(&shell), listed);
@@ -1288,7 +1318,7 @@ mod tests {
         }
     }
 
-    const KEY: &str = "OPENSKYDIVE_API_KEY";
+    const KEY: &str = "OPENHANDRAIL_API_KEY";
     const A: &str = "https://server-a/v1";
     const B: &str = "https://server-b/v1";
 
@@ -1527,6 +1557,7 @@ mod tests {
             private_app: Some("Mail".into()),
             confirm_risky: true,
             confirm_all: true,
+            pause_on_input: true,
             keep_history: false,
             mic_on: false,
             ..Settings::default()
@@ -1677,7 +1708,7 @@ mod tests {
             store.save(&Settings { private_mode: false, ..store.load() }).unwrap();
             let told = store.untold_problem().unwrap().to_string();
             assert!(told.contains("Your last change replaced it"), "{told}");
-            assert!(!told.contains("If you repair the file"), "openSkydive never reads the copy: {told}");
+            assert!(!told.contains("If you repair the file"), "OpenHandrail never reads the copy: {told}");
             assert!(told.contains("repair that copy, put it back as settings.json, then open the bar"), "{told}");
             assert!(!told.contains("Private mode on") && !told.contains("goes on"), "{told}");
             assert_eq!(store.untold_problem(), None);
@@ -1926,7 +1957,7 @@ mod tests {
     #[test]
     fn a_save_that_runs_out_of_room_leaves_the_settings_as_they_were() {
         use std::os::unix::process::CommandExt;
-        const FILE: &str = "OPENSKYDIVE_TEST_FULL_DISK";
+        const FILE: &str = "OPENHANDRAIL_TEST_FULL_DISK";
         if let Some(path) = std::env::var_os(FILE) {
             let store = FileStore::new(path.into());
             assert!(store.load().private_mode);
@@ -2300,7 +2331,7 @@ mod tests {
                 ..before.clone()
             },
             Settings {
-                pause_on_input: false,
+                pause_on_input: true,
                 ..before.clone()
             },
             Settings {

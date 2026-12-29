@@ -7,13 +7,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import read_ahead as ahead_module
-from openskydive_bridge.code_loop import Worker
-from openskydive_bridge.driver import run_step
-from openskydive_bridge.element_labels import ElementLabels, tree_labels
-from openskydive_bridge.read_ahead import LONG, GivenUp, aside, read_ahead, read_answers_ahead, while_wanted
-from openskydive_bridge.secret_fields import SecretFields
-from openskydive_bridge.task_outcome import app_blocker
+from openhandrail_bridge import read_ahead as ahead_module
+from openhandrail_bridge.code_loop import Worker
+from openhandrail_bridge.driver import run_step
+from openhandrail_bridge.element_labels import ElementLabels, tree_labels
+from openhandrail_bridge.read_ahead import LONG, GivenUp, aside, read_ahead, read_answers_ahead, while_wanted
+from openhandrail_bridge.secret_fields import SecretFields
+from openhandrail_bridge.task_outcome import app_blocker
 
 from .test_element_labels import TOO_MUCH
 from .test_session import CLICK, Overlay, Scripted
@@ -161,7 +161,7 @@ async def test_what_was_read_ahead_is_what_a_plain_read_gives(monkeypatch):
     await read_ahead(TREE)
     known, made = ahead_module._ahead
     assert known == TREE and made
-    monkeypatch.setattr("openskydive_bridge.element_labels.elements_on", lambda line: pytest.fail("read a second time"))
+    monkeypatch.setattr("openhandrail_bridge.element_labels.elements_on", lambda line: pytest.fail("read a second time"))
     after = ElementLabels()
     after.saw(TREE)
     code = "app.element(3).click()"
@@ -173,7 +173,7 @@ async def test_what_was_read_ahead_is_what_a_plain_read_gives(monkeypatch):
 async def test_the_fields_for_a_password_are_read_ahead_too(monkeypatch):
     page = TREE + "\t5 secure text field Password\n"
     await read_ahead(page)
-    monkeypatch.setattr("openskydive_bridge.secret_fields.shows_a_secret", lambda text: pytest.fail("read a second time"))
+    monkeypatch.setattr("openhandrail_bridge.secret_fields.shows_a_secret", lambda text: pytest.fail("read a second time"))
     fields = SecretFields(lambda number: ())
     fields.saw(page)
     assert fields._pages["mail"].secret == {"0"}

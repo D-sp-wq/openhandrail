@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import app_switch, instant, x11
+from openhandrail_bridge import app_switch, instant, x11
 from tests.test_local_answers import Told
 
 
@@ -52,7 +52,7 @@ def desktop(monkeypatch: pytest.MonkeyPatch) -> Desktop:
     display = Desktop()
     monkeypatch.setattr(x11, "session_problem", lambda: None)
     monkeypatch.setattr(x11, "open_display", lambda: display)
-    monkeypatch.setattr(instant, "_linux_program", {101: "mousepad", 102: "thunar", 103: "thunar", 104: "openSkydive"}.get)
+    monkeypatch.setattr(instant, "_linux_program", {101: "mousepad", 102: "thunar", 103: "thunar", 104: "OpenHandrail"}.get)
     monkeypatch.setattr(os, "access", lambda path, mode: True)
     return display
 
@@ -105,7 +105,7 @@ def test_unavailable_or_ambiguous_window_goes_to_the_planner(kind: str, desktop:
     activate.assert_not_called()
 
 
-@pytest.mark.parametrize("name", ["Documents", "Thun", "openSkydive"])
+@pytest.mark.parametrize("name", ["Documents", "Thun", "OpenHandrail"])
 def test_titles_and_partial_names_do_not_match(name: str, desktop: Desktop, activate: Mock) -> None:
     assert resolve(name) is None
     activate.assert_not_called()

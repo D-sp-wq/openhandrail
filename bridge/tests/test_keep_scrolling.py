@@ -8,16 +8,16 @@ from unittest.mock import AsyncMock
 import pytest
 from PIL import Image
 
-from openskydive_bridge import driver_patches
-from openskydive_bridge.arbiter import VOICE_SOFT
-from openskydive_bridge.authorizer import INTERRUPTED
-from openskydive_bridge.code_loop import Cut, WhenReady, limited
+from openhandrail_bridge import driver_patches
+from openhandrail_bridge.arbiter import VOICE_SOFT
+from openhandrail_bridge.authorizer import INTERRUPTED
+from openhandrail_bridge.code_loop import Cut, WhenReady, limited
 from tests.test_always_ask import CLICK, authorizer_for
-from openskydive_bridge.commands import scroll
-from openskydive_bridge.instant import InstantStep, Target, build_step, match
-from openskydive_bridge.instant_agent import InstantAgent
-from openskydive_bridge.protocol import Command
-from openskydive_bridge.scope import EveryApp, OneApp
+from openhandrail_bridge.commands import scroll
+from openhandrail_bridge.instant import InstantStep, Target, build_step, match
+from openhandrail_bridge.instant_agent import InstantAgent
+from openhandrail_bridge.protocol import Command
+from openhandrail_bridge.scope import EveryApp, OneApp
 from tests.test_instant import _wait_for
 from tests.test_scroll_commands import CHROME, Browser, Conversation, Desktop, EDGE, GONE, IN_THE_PAGE
 

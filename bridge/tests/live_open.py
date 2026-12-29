@@ -5,10 +5,10 @@ import sys
 
 import pytest
 
-from openskydive_bridge import app_hide, app_switch, foreground
-from openskydive_bridge.computer_media import settled
-from openskydive_bridge.open_first import only_answer
-from openskydive_bridge.real_desktop import ComputerUseDesktop
+from openhandrail_bridge import app_hide, app_switch, foreground
+from openhandrail_bridge.computer_media import settled
+from openhandrail_bridge.open_first import only_answer
+from openhandrail_bridge.real_desktop import ComputerUseDesktop
 from tests.live_desktop import hosted
 from tests.live_windows_places import Driver, Folders, first_request
 from tests.live_windows_switch import active_app
@@ -36,7 +36,7 @@ def in_front(app: str) -> bool:
 def category(given: tuple[dict, dict] | None) -> str:
     if given is None:
         return "no reply"
-    reply = given[1]["content"].partition("\n(openSkydive made this call")[0].casefold()
+    reply = given[1]["content"].partition("\n(OpenHandrail made this call")[0].casefold()
     reasons = ("no foreground", "timeout", "accessibility", "no window", "not running", "not found",
                "unavailable", "stale", "permission", "could not", "behind", "did not finish")
     return next((reason for reason in reasons if reason in reply), "unknown")

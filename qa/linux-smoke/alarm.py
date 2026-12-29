@@ -9,13 +9,13 @@ from pathlib import Path
 from PIL import ImageGrab
 
 from isolated_x11 import require_test_display
-from openskydive_bridge.timer_file import Entry, Schedule, load
+from openhandrail_bridge.timer_file import Entry, Schedule, load
 from second_start import Desk, STARTS_S, ring, wait_for
 
 
 def alarm_window(x: ring.X) -> int | None:
     for window in x.subtree(x.root):
-        if x.name(window) == "openSkydive alarm" and x.attrs(window)[0]:
+        if x.name(window) == "OpenHandrail alarm" and x.attrs(window)[0]:
             return window
     return None
 

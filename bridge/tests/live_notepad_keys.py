@@ -1,4 +1,4 @@
-"""Does a shortcut that openSkydive approved reach Notepad whole, or not at all, and never a console? Windows only. No model, no key.
+"""Does a shortcut that OpenHandrail approved reach Notepad whole, or not at all, and never a console? Windows only. No model, no key.
 
   bridge\\.venv\\Scripts\\python.exe bridge\\tests\\live_notepad_keys.py
 
@@ -23,8 +23,8 @@ from pathlib import Path
 
 BRIDGE = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(BRIDGE), str(BRIDGE.parent / "qa" / "live")]
-from openskydive_bridge.foreground import WindowsFront, WindowsShow, shortcut_window  # noqa: E402
-from openskydive_bridge.runs_commands import CommandInput, command_apps_reader  # noqa: E402
+from openhandrail_bridge.foreground import WindowsFront, WindowsShow, shortcut_window  # noqa: E402
+from openhandrail_bridge.runs_commands import CommandInput, command_apps_reader  # noqa: E402
 from win_clipboard import held_key  # noqa: E402
 
 BEGINS, TYPED = "begin ", "x"
@@ -365,7 +365,7 @@ def _windows(computer, name: str) -> list:
 
 def main() -> int:
     user32, show = ctypes.WinDLL("user32"), WindowsShow()
-    folder = Path(tempfile.mkdtemp(prefix="openskydive-notepad-"))
+    folder = Path(tempfile.mkdtemp(prefix="openhandrail-notepad-"))
     computer = import_module("computer_use").Computer()
     notes: dict[str, Notepad] = {}
 
@@ -376,7 +376,7 @@ def main() -> int:
 
     try:
         for name in ("note", "other"):
-            notes[name] = Notepad(folder / f"openskydive-{name}.txt", computer, user32)
+            notes[name] = Notepad(folder / f"openhandrail-{name}.txt", computer, user32)
         keys = Keys(user32)
         failed = try_all(notes, bring, keys)
         failed += in_a_console(computer, keys)

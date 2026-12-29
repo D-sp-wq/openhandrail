@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from openskydive_bridge.computer_capture import windows_screenshots
-from openskydive_bridge.computer_folders import download_revealer, folder_creator, folder_opener
-from openskydive_bridge.computer_media import settled
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge.computer_capture import windows_screenshots
+from openhandrail_bridge.computer_folders import download_revealer, folder_creator, folder_opener
+from openhandrail_bridge.computer_media import settled
+from openhandrail_bridge.protocol import Command
 from tests.test_local_answers import Told
 
 _FINDER = 'tell application "Finder" to get POSIX path of (target of front Finder window as alias)'

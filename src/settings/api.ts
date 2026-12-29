@@ -92,7 +92,7 @@ export interface KeyStatus {
   found: boolean;
   /** Where the key is; an environment variable wins over a saved key. Null without a key. */
   source: "environment" | "keychain" | null;
-  /** Whether OPENSKYDIVE_API_BASE gives an address for a provider without one of its own. */
+  /** Whether OPENHANDRAIL_API_BASE gives an address for a provider without one of its own. */
   addressFound: boolean;
 }
 

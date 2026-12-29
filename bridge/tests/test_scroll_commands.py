@@ -9,13 +9,13 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from openskydive_bridge import driver_patches, session as session_mod
-from openskydive_bridge.gate import keys_to_front, takes_over_input
-from openskydive_bridge.instant import Target, _only_to_the_app, build_step, match, plan
-from openskydive_bridge.page_focus import PageFocus
-from openskydive_bridge.page_wheel import page_moved, picture_in
-from openskydive_bridge.protocol import Command, Event
-from openskydive_bridge.scope import EveryApp, OneApp
+from openhandrail_bridge import driver_patches, session as session_mod
+from openhandrail_bridge.gate import keys_to_front, takes_over_input
+from openhandrail_bridge.instant import Target, _only_to_the_app, build_step, match, plan
+from openhandrail_bridge.page_focus import PageFocus
+from openhandrail_bridge.page_wheel import page_moved, picture_in
+from openhandrail_bridge.protocol import Command, Event
+from openhandrail_bridge.scope import EveryApp, OneApp
 
 from .test_instant import FakeDesktop, RecordingPlanner, _chrome_session, _wait_for
 
@@ -99,8 +99,8 @@ class Desktop(FakeDesktop):
         super().__init__()
         self.browser = browser
 
-    async def call(self, title: str, code: str, *, real_keys: str | None = None) -> dict:
-        await super().call(title, code, real_keys=real_keys)
+    async def call(self, title: str, code: str, *, real_keys: str | None = None, front_keys: bool = False) -> dict:
+        await super().call(title, code, real_keys=real_keys, front_keys=front_keys)
         said, error = io.StringIO(), ""
         with contextlib.redirect_stdout(said):
             try:
@@ -192,7 +192,7 @@ async def test_only_a_turn_that_was_surely_not_sent_is_made_again_and_only_once(
     end = await said.say("scroll down")
     assert (len(browser.scrolled), browser.lists, end.type, len(said.planner.queries)) == (turns, turns, ended, asked)
     if ended == "failed":
-        assert end.fields["reason"] == "openSkydive could not finish this command: Scroll down."
+        assert end.fields["reason"] == "OpenHandrail could not finish this command: Scroll down."
     await said.session.close()
 
 
@@ -390,8 +390,8 @@ def broken() -> int:
     *((focus_of(kind), False) for kind in (SLIDER, EDIT, SPINNER, LIST_ITEM, COMBO_BOX, PANE, None)), (broken, False),
 ), ids=("page", "page, late", "button", "check box", "link", "radio", "slider", "text", "number", "list", "closed list", "window", "unknown", "broken"))
 async def test_windows_presses_home_and_end_only_when_they_scroll_the_page(monkeypatch, words, key, focus, pressed):
-    monkeypatch.setattr("openskydive_bridge.page_focus.LOOKS_FOR_S", 0.2)
-    monkeypatch.setattr("openskydive_bridge.page_focus.LOOKS_EVERY_S", 0.001)
+    monkeypatch.setattr("openhandrail_bridge.page_focus.LOOKS_FOR_S", 0.2)
+    monkeypatch.setattr("openhandrail_bridge.page_focus.LOOKS_EVERY_S", 0.001)
     said = Conversation(monkeypatch, "win32", FakeDesktop(), instant_focus=PageFocus(focus))
     done = await said.say(words)
     assert done.type == "done"

@@ -8,11 +8,11 @@ from array import array
 
 import pytest
 
-from openskydive_bridge import local_words
-from openskydive_bridge.live_asr_chat import API_BASE_VARIABLE, CHAT_MODEL_VARIABLE, AsrChatLive
-from openskydive_bridge.live_port import LiveEvent
-from openskydive_bridge.live_voice import CUT_CHAIN_S, HANDOVER_GAP_S, START_MISSED_EN, START_MISSED_ZH, UNDELIVERED_EN, says_again
-from openskydive_bridge.speech_detect import SpeechDetector
+from openhandrail_bridge import local_words
+from openhandrail_bridge.live_asr_chat import API_BASE_VARIABLE, CHAT_MODEL_VARIABLE, AsrChatLive
+from openhandrail_bridge.live_port import LiveEvent
+from openhandrail_bridge.live_voice import CUT_CHAIN_S, HANDOVER_GAP_S, START_MISSED_EN, START_MISSED_ZH, UNDELIVERED_EN, says_again
+from openhandrail_bridge.speech_detect import SpeechDetector
 
 from .test_live_asr_chat import ScriptedAsr, _chat_response, _mock_transport
 from .test_live_voice import SLOW, App, FakeBackend, Steerable, _silero_stand_in, ear

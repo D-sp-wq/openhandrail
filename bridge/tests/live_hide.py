@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from openskydive_bridge.app_hide import for_platform
-from openskydive_bridge.app_switch import MacTarget, lookup
-from openskydive_bridge.computer_media import settled
-from openskydive_bridge.foreground import MacForeground
+from openhandrail_bridge.app_hide import for_platform
+from openhandrail_bridge.app_switch import MacTarget, lookup
+from openhandrail_bridge.computer_media import settled
+from openhandrail_bridge.foreground import MacForeground
 from tests.live_desktop import hosted
 from tests.live_switch import prepare_apps, request_switch
 from tests.test_local_answers import Told

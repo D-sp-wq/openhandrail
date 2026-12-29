@@ -10,9 +10,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import app_switch, foreground, mac_activation
-from openskydive_bridge.app_switch import MacTarget
-from openskydive_bridge.arbiter import Action, Signal
+from openhandrail_bridge import app_switch, foreground, mac_activation
+from openhandrail_bridge.app_switch import MacTarget
+from openhandrail_bridge.arbiter import Action, Signal
 from tests.test_local_answers import Told
 from tests.test_show_app import LISTING, authorizer_for
 
@@ -221,6 +221,6 @@ def test_the_real_script_runs_and_finds_no_window_of_an_app_that_is_not_running(
     caplog.set_level("INFO")
     bundle = tmp_path / "Not Running.app"
     (bundle / "Contents").mkdir(parents=True)
-    (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "dev.openskydive.test.not-running"}))
+    (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "dev.openhandrail.test.not-running"}))
     assert not mac_activation._activated(str(bundle), 1.0, 10.0, lambda: True)
     assert "itself: no window" in caplog.text  # the script's own answer

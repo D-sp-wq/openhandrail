@@ -8,9 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import live_brain, live_gemini, one_session
-from openskydive_bridge.live_port import INSTRUCTIONS, INTENT, INTENT_TOOL, INTENTS
-from openskydive_bridge.one_session import MARK, ConnectionClosed, OneSession
+from openhandrail_bridge import live_brain, live_gemini, one_session
+from openhandrail_bridge.live_port import INSTRUCTIONS, INTENT, INTENT_TOOL, INTENTS
+from openhandrail_bridge.one_session import MARK, ConnectionClosed, OneSession
 
 from .fake_gemini_live import NOISE, Call, Say, Session, gemini, speech
 from .test_live_brain import SYSTEM, TOOLS, png, result
@@ -237,7 +237,7 @@ async def test_the_setup_and_every_later_rule_have_both_sets_of_tools():
 
 
 async def test_my_language_goes_with_the_shared_setup_when_the_voice_opens_it():
-    from openskydive_bridge.languages import LANGUAGES
+    from openhandrail_bridge.languages import LANGUAGES
 
     async with gemini(Model()) as server:
         ear = Ear(session_on(server))
@@ -555,7 +555,7 @@ async def _to_the_end(monkeypatch, *late, words="I have done it", then=(), delay
     told, ran, history = [], [], [SYSTEM, {"role": "user", "content": "Open the form and fill in Ann"}]
     async with gemini(model) as server:
         session = session_on(server)
-        brain = live_brain.LiveBrain({"OPENSKYDIVE_BRAIN": "gemini-live", "GEMINI_API_KEY": "k"}, wire=session.brain, start=False)
+        brain = live_brain.LiveBrain({"OPENHANDRAIL_BRAIN": "gemini-live", "GEMINI_API_KEY": "k"}, wire=session.brain, start=False)
         for n in range(5):
             reply = await asyncio.wait_for(brain.ask(history, TOOLS), 40)
             if not reply.calls:
@@ -739,7 +739,7 @@ async def test_a_finish_sent_twice_is_answered_once_also_when_its_reply_was_ende
 
 @pytest.mark.parametrize("model, part", [(None, 1.0), ("gemini-live-1", 0.05)])
 async def test_the_chosen_model_is_asked_for_and_its_cache_is_priced(model, part):
-    env = {} if model is None else {"OPENSKYDIVE_LIVE_MODEL": model}
+    env = {} if model is None else {"OPENHANDRAIL_LIVE_MODEL": model}
     async with gemini(Model([Call("click")], voice=[[Say("Hello.")]])) as server:
         server.usage = {"promptTokenCount": 3000, "cachedContentTokenCount": 2000}
         session = session_on(server, **env)
@@ -800,7 +800,7 @@ def _long_typed_task(monkeypatch, connect):
 
     async def moves(server):
         session = session_on(server)
-        brain = live_brain.LiveBrain({"OPENSKYDIVE_BRAIN": "gemini-live", "GEMINI_API_KEY": "k"}, wire=session.brain, start=False)
+        brain = live_brain.LiveBrain({"OPENHANDRAIL_BRAIN": "gemini-live", "GEMINI_API_KEY": "k"}, wire=session.brain, start=False)
         first = await brain.ask(history, TOOLS)
         history.extend(result(first.calls[0]["id"], "Action [dispatched]: #1 Window 0 / click.\nTree: full\n0 window Form\n\t3 button Save", png(100, 50)))
         brain._wire.reopen_at = 500
@@ -1409,7 +1409,7 @@ async def test_a_task_stopped_in_the_middle_of_a_reply_leaves_the_line_in_order(
 
 
 async def test_nothing_said_seen_or_secret_is_logged_or_raised(caplog):
-    caplog.set_level(logging.DEBUG, logger="openskydive_bridge")
+    caplog.set_level(logging.DEBUG, logger="openhandrail_bridge")
     model = Model([Call("start_task", {"text": "secret page"})])
     async with gemini(model) as server:
         session = session_on(server)
@@ -1501,7 +1501,7 @@ async def test_a_slow_answer_that_has_begun_is_waited_for(monkeypatch):
 
 async def test_a_typed_task_goes_to_the_server_the_setting_names():
     async with gemini(lambda turn: [Call("finish", {"answer": "done"})]) as server:
-        session = OneSession({"GEMINI_API_KEY": KEY, "OPENSKYDIVE_GEMINI_URL": server.url})
+        session = OneSession({"GEMINI_API_KEY": KEY, "OPENHANDRAIL_GEMINI_URL": server.url})
         brain = session.brain()
         await brain.open("Follow the task.", ())
         await brain.text("Open the settings.")
@@ -1514,7 +1514,7 @@ async def test_a_typed_task_goes_to_the_server_the_setting_names():
 
 @pytest.mark.parametrize("asked, used", [(None, 50_000), ("40000", 40_000), ("5", 20_000), ("900000", 100_000), ("many", 50_000)])
 def test_where_the_brain_starts_again_can_be_lowered(asked, used):
-    env = {"GEMINI_API_KEY": KEY, **({} if asked is None else {"OPENSKYDIVE_LIVE_REOPEN_AT": asked})}
+    env = {"GEMINI_API_KEY": KEY, **({} if asked is None else {"OPENHANDRAIL_LIVE_REOPEN_AT": asked})}
     assert OneSession(env).brain().reopen_at == used
 
 
@@ -1522,7 +1522,7 @@ def test_where_the_brain_starts_again_can_be_lowered(asked, used):
 async def test_a_connection_that_begins_long_is_not_left_after_a_step(setting, first, used):
     async with gemini(lambda turn: [Call("look", {"app": 1})]) as server:
         server.usage = {"promptTokenCount": first}
-        brain = await hands_on(session_on(server, **({} if setting is None else {"OPENSKYDIVE_LIVE_REOPEN_AT": setting})))
+        brain = await hands_on(session_on(server, **({} if setting is None else {"OPENHANDRAIL_LIVE_REOPEN_AT": setting})))
         for _ in range(2):
             await ask(brain)
             assert brain.reopen_at == used

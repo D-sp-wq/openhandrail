@@ -1,5 +1,5 @@
 // The interface's text. en.json names every text of the pages, and the bridge's messages.json its own; locales.json lists the languages, and the core reads that list too.
-import messages from "../../bridge/openskydive_bridge/messages.json";
+import messages from "../../bridge/openhandrail_bridge/messages.json";
 import pages from "./en.json";
 import languages from "./locales.json";
 import zhCN from "./zh-CN.json";

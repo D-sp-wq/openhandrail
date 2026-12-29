@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from openskydive_bridge.open_first import typed
+from openhandrail_bridge.open_first import typed
 from tests import live_windows_places as trial
 
 

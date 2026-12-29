@@ -2,10 +2,10 @@
 
 import asyncio
 
-from openskydive_bridge.arbiter import voice_pause, voice_soft_hold
-from openskydive_bridge.live_port import LiveEvent
-from openskydive_bridge.live_voice import _Turn
-from openskydive_bridge.speech_detect import SpeechDetector
+from openhandrail_bridge.arbiter import voice_pause, voice_soft_hold
+from openhandrail_bridge.live_port import LiveEvent
+from openhandrail_bridge.live_voice import _Turn
+from openhandrail_bridge.speech_detect import SpeechDetector
 
 from .test_live_voice import App
 from .test_local_words import FakeSpotter

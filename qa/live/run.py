@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live QA suite for openSkydive: click benchmark, Calculator task, form page task.
+"""Live QA suite for OpenHandrail: click benchmark, Calculator task, form page task.
 
   python3 qa/live/run.py                         # preflight, then every task, then the summary
   python3 qa/live/run.py --preflight-only        # only check the preconditions
@@ -18,9 +18,9 @@ MODEL_CACHE = Path.home() / ".cache/huggingface/hub/models--microsoft--GUI-Actor
 NO_AX = "accessibility permission unavailable"
 # The fast agent and the click benchmark live in agent/ (PR #6). On a checkout without it they are skipped,
 # with this reason, and only the default agent's calc and form tasks run.
-FAST = (REPO / "agent" / "openskydive").is_dir()
+FAST = (REPO / "agent" / "openhandrail").is_dir()
 NO_FAST = "this checkout has no agent/ (the fast agent and the click benchmark are not part of it)"
-# The bridge has no fast agent (it stops on OPENSKYDIVE_AGENT=fast): calc and form run only on its own agents.
+# The bridge has no fast agent (it stops on OPENHANDRAIL_AGENT=fast): calc and form run only on its own agents.
 NO_FAST_TASKS = "calc and form run on the bridge's agents (default, default:anthropic, jiuwen), not on the fast agent"
 
 PROBE = r"""
@@ -35,9 +35,9 @@ with Computer() as c:
     ps = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout
     out["driver"] = sorted({l.split(".app/")[0] + ".app" for l in ps.splitlines() if l.startswith("/") and "python" not in l and "Jiuwen CUA.app/Contents/" in l})
 try:
-    import openskydive as source  # the fast agent, where agent/ is installed
+    import openhandrail as source  # the fast agent, where agent/ is installed
 except ImportError:
-    import openskydive_bridge as source
+    import openhandrail_bridge as source
 out["source_file"] = source.__file__
 print("PROBE " + json.dumps(out))
 """ % NO_AX
@@ -111,7 +111,7 @@ def preflight(a, need_cloud, need_click, need_fast=False):
             problems.append(f"{name}: the desktop driver has no Screen Recording permission (the default agent then works "
                             f"blind from the tree); grant Screen Recording to: {', '.join(p['driver'])}")
     if need_fast or need_click:
-        for app, perm in (("SkydiveCapture.app", "Screen Recording"), ("SkydiveInput.app", "Input Monitoring")):
+        for app, perm in (("HandrailCapture.app", "Screen Recording"), ("HandrailInput.app", "Input Monitoring")):
             path = REPO / "agent/native/dist" / app
             if not path.exists():
                 problems.append(f"{path} is not built (cd agent && native/build.sh); the fast agent needs it")
@@ -131,20 +131,20 @@ def free_port():
 
 def agent_env(agent, model, port):
     key = os.environ["ANTHROPIC_API_KEY"]
-    env = driver_env({"OPENSKYDIVE_MODEL": model})
-    for k in ("OPENSKYDIVE_AGENT", "OPENSKYDIVE_API_BASE", "OPENSKYDIVE_API_KEY", "ANTHROPIC_BASE_URL", "OPENROUTER_API_KEY",
+    env = driver_env({"OPENHANDRAIL_MODEL": model})
+    for k in ("OPENHANDRAIL_AGENT", "OPENHANDRAIL_API_BASE", "OPENHANDRAIL_API_KEY", "ANTHROPIC_BASE_URL", "OPENROUTER_API_KEY",
               "QA_ANTHROPIC_BASE"):
         env.pop(k, None)
     # "default" is the agent the baseline was recorded with: computer-use's own, the classic agent since the jiuwen
     # agent became the bridge's default. "jiuwen" is that default.
     if agent == "default:anthropic":  # the classic agent with provider anthropic (its Anthropic client, prompt caching)
-        env.update(OPENSKYDIVE_AGENT="classic", OPENSKYDIVE_PROVIDER="anthropic", ANTHROPIC_API_KEY=key,
+        env.update(OPENHANDRAIL_AGENT="classic", OPENHANDRAIL_PROVIDER="anthropic", ANTHROPIC_API_KEY=key,
                    QA_ANTHROPIC_BASE=f"http://127.0.0.1:{port}")
     elif agent in ("default", "jiuwen"):  # OpenAI-compatible endpoint, through the recording proxy
-        env.update(OPENSKYDIVE_AGENT="classic" if agent == "default" else "jiuwen", OPENSKYDIVE_PROVIDER="custom",
-                   OPENSKYDIVE_API_BASE=f"http://127.0.0.1:{port}/v1/", OPENSKYDIVE_API_KEY=key)
+        env.update(OPENHANDRAIL_AGENT="classic" if agent == "default" else "jiuwen", OPENHANDRAIL_PROVIDER="custom",
+                   OPENHANDRAIL_API_BASE=f"http://127.0.0.1:{port}/v1/", OPENHANDRAIL_API_KEY=key)
     else:
-        # The PR #6 fast agent lives in agent/, not in this bridge, which stops on OPENSKYDIVE_AGENT=fast.
+        # The PR #6 fast agent lives in agent/, not in this bridge, which stops on OPENHANDRAIL_AGENT=fast.
         raise SystemExit(f"agent {agent!r}: {NO_FAST_TASKS}")
     return env
 
@@ -157,7 +157,7 @@ def run_click(a, out):
     for i, seed in enumerate(seeds):
         label = f"qa-click-r{i}-s{seed}"
         print(f"### click run {i} seed {seed} {time.strftime('%FT%TZ', time.gmtime())}", flush=True)
-        cmd = [str(Path(a.agent_python).parent / "openskydive"), "run", "click", "--engine", a.engine, "--grid", "16",
+        cmd = [str(Path(a.agent_python).parent / "openhandrail"), "run", "click", "--engine", a.engine, "--grid", "16",
                "--duration", str(a.click_duration), "--seed", str(seed), "--label", label, "--out", str(d)]
         with open(d / f"{label}.log", "w") as log:
             rc = subprocess.run(cmd, cwd=REPO / "agent", env=driver_env(), stdout=log, stderr=subprocess.STDOUT).returncode
@@ -206,7 +206,7 @@ def main():
     ap.add_argument("--confirm", choices=["allow", "skip", "off"], default="allow",
                     help="calc/form: how the suite answers the bridge's questions (see bridge_task.py)")
     ap.add_argument("--diag", action="store_true", help="calc/form: log the pause check's decisions and every input "
-                    "event (agent/native/dist/SkydiveInput.app) next to each run; product code is unchanged")
+                    "event (agent/native/dist/HandrailInput.app) next to each run; product code is unchanged")
     a = ap.parse_args()
     tasks = a.tasks.split(","); agents = a.agents.split(",")
     unknown = [t for t in tasks if t not in ("click", "calc", "form")] + [x for x in agents if x not in ("default", "default:anthropic", "jiuwen", "fast")]

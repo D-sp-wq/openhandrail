@@ -171,7 +171,7 @@ mod tests {
 
     /// Runs `test` on a thread of its own, whose windows are on a desktop that is never shown.
     fn unseen(name: &str, test: impl FnOnce(&App<Wry>) + Send + 'static) {
-        let name: Vec<u16> = format!("openSkydive-test-{}-{name}\0", std::process::id()).encode_utf16().collect();
+        let name: Vec<u16> = format!("OpenHandrail-test-{}-{name}\0", std::process::id()).encode_utf16().collect();
         let run = move || {
             // SAFETY: the name ends in 0, the other pointers may be null, and this thread has no window yet.
             let desktop = unsafe { CreateDesktopW(name.as_ptr(), std::ptr::null(), std::ptr::null(), 0, GENERIC_ALL, std::ptr::null()) };

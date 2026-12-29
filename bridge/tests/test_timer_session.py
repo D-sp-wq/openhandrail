@@ -6,12 +6,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import __main__, timer_file
-from openskydive_bridge.arbiter import voice_soft_hold
-from openskydive_bridge.commands.timers import Request
-from openskydive_bridge.live_port import LiveEvent
-from openskydive_bridge.live_voice import follows
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge import __main__, timer_file
+from openhandrail_bridge.arbiter import voice_soft_hold
+from openhandrail_bridge.commands.timers import Request
+from openhandrail_bridge.live_port import LiveEvent
+from openhandrail_bridge.live_voice import follows
+from openhandrail_bridge.protocol import Command
 from tests.test_instant import _said, _wait_for
 from tests.test_live_voice import App, call
 from tests.test_local_answers import Told
@@ -108,7 +108,7 @@ async def test_steering_only_sends_ordinary_instructions(available: bool, tmp_pa
     agent = Steerable([READ, CLICK], step_delay=0.02)
     overlay = Overlay(agent)
     path = tmp_path / "timers.json"
-    __main__._timers(overlay.session, {"OPENSKYDIVE_TIMERS_FILE": str(path) if available else ""})
+    __main__._timers(overlay.session, {"OPENHANDRAIL_TIMERS_FILE": str(path) if available else ""})
     callback = Mock(return_value=True)
     monkeypatch.setattr(overlay.session, "_voice_steer_sent", callback)
     await overlay.start()
@@ -198,7 +198,7 @@ async def test_recap_preserves_ordinary_requests() -> None:
 @pytest.mark.parametrize("words", [REMIND, "十分钟后提醒我" + SECRET, "set a timer for five minutes"])
 async def test_an_unavailable_desktop_schedule_keeps_requests_local(words: str) -> None:
     trial = Told()
-    __main__._timers(trial.session, {"OPENSKYDIVE_TIMERS_FILE": ""})
+    __main__._timers(trial.session, {"OPENHANDRAIL_TIMERS_FILE": ""})
     await trial.says(words, "describe the active page")
     assert trial.kinds.count("failed") == 1
     assert len(trial.planner.queries) == 1 and "describe the active page" in trial.planner.queries[0]
@@ -213,7 +213,7 @@ async def test_only_a_configured_desktop_enables_the_route(tmp_path: Path) -> No
     await absent.says("set a timer for five minutes")
     assert len(absent.planner.queries) == 1
     trial = Told()
-    __main__._timers(trial.session, {"OPENSKYDIVE_TIMERS_FILE": str(path)})
+    __main__._timers(trial.session, {"OPENHANDRAIL_TIMERS_FILE": str(path)})
     await trial.says("set a timer for five minutes")
     assert path.exists() and not trial.planner.queries
 

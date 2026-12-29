@@ -5,15 +5,15 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import app_hide, app_switch, screen_stream
-from openskydive_bridge.scope import OneApp
+from openhandrail_bridge import app_hide, app_switch, screen_stream
+from openhandrail_bridge.scope import OneApp
 from tests.test_local_answers import Told
 from tests.test_switch_app import NOTES
 
 
 @pytest.fixture(autouse=True)
 def packaged(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    helper = tmp_path / "OpenSkydiveScreenStream"
+    helper = tmp_path / "OpenHandrailScreenStream"
     helper.touch()
     monkeypatch.setattr(screen_stream, "bundled_helper", lambda: helper)
     monkeypatch.setenv(screen_stream.ENV, "/tmp/test-override")

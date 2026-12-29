@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from openskydive_bridge import instant, session
-from openskydive_bridge.controls import Control, on_the_page
-from openskydive_bridge.gate import keys_to_front, takes_over_input
-from openskydive_bridge.instant import Target, plan
-from openskydive_bridge.scope import EveryApp, OneApp
+from openhandrail_bridge import instant, session
+from openhandrail_bridge.controls import Control, on_the_page
+from openhandrail_bridge.gate import keys_to_front, takes_over_input
+from openhandrail_bridge.instant import Target, plan
+from openhandrail_bridge.scope import EveryApp, OneApp
 from tests.test_press_by_name import FRONT, Shop, said
 
 TREES = {path.stem: path.read_text(encoding="utf-8") for path in (Path(__file__).parent / "fixtures" / "reveal").glob("*.txt")}
@@ -19,7 +19,7 @@ PAGE = "Region: 2 document Shop"
 FAR, NEAR = "\t4 text Delivery dates, Offscreen: true", "\t4 text Delivery dates"
 ACTIONS = {"darwin": "AXScrollToVisible", "win32": "ScrollItem.ScrollIntoView"}
 IN_VIEW = "“Delivery dates” is in view."
-ASKED = "Asked the browser to scroll to “Delivery dates”. openSkydive did not confirm that it is in view."
+ASKED = "Asked the browser to scroll to “Delivery dates”. OpenHandrail did not confirm that it is in view."
 
 
 @pytest.fixture(params=sorted(ACTIONS))
@@ -174,7 +174,7 @@ async def test_a_request_in_chinese_is_answered_in_chinese(monkeypatch: pytest.M
     row = "\t4 text 运费说明, Offscreen: true"
     assert (await said("滚动到运费说明", Page(row), front=lambda: CHROME))[0] == "“运费说明”已在可见区域。"
     hidden = await said("滚动到运费说明", Page(row, scrolls=False), front=lambda: CHROME)
-    assert hidden[0] == "已请求浏览器滚动到“运费说明”，但 openSkydive 未能确认它已显示。"
+    assert hidden[0] == "已请求浏览器滚动到“运费说明”，但 OpenHandrail 未能确认它已显示。"
 
 
 @pytest.mark.asyncio
@@ -233,7 +233,7 @@ async def test_an_action_that_may_have_run_is_not_run_again(system: str) -> None
 
     desktop.call = loses
     summary, _, planned = await said("scroll to Delivery dates", desktop, front=lambda: CHROME)
-    assert summary == "openSkydive cannot tell whether the browser scrolled to “Delivery dates”. Look at the page before you try again." and not planned
+    assert summary == "OpenHandrail cannot tell whether the browser scrolled to “Delivery dates”. Look at the page before you try again." and not planned
 
 
 @pytest.mark.asyncio

@@ -8,9 +8,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import computer_sleep
-from openskydive_bridge.computer_media import MediaError
-from openskydive_bridge.computer_sleep import for_platform
+from openhandrail_bridge import computer_sleep
+from openhandrail_bridge.computer_media import MediaError
+from openhandrail_bridge.computer_sleep import for_platform
 
 LOGIND = ("busctl", "call", "--system", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
 

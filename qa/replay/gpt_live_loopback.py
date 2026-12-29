@@ -27,13 +27,13 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bridge"))
 
-from openskydive_bridge.live_openai import GPTLive  # noqa: E402
-from openskydive_bridge.fake_agent import FakeAgent
-from openskydive_bridge.live_voice import LiveVoice
-from openskydive_bridge.protocol import Command
-from openskydive_bridge.scope import EveryApp
-from openskydive_bridge.session import Session
-from openskydive_bridge.speech_detect import SpeechDetector
+from openhandrail_bridge.live_openai import GPTLive  # noqa: E402
+from openhandrail_bridge.fake_agent import FakeAgent
+from openhandrail_bridge.live_voice import LiveVoice
+from openhandrail_bridge.protocol import Command
+from openhandrail_bridge.scope import EveryApp
+from openhandrail_bridge.session import Session
+from openhandrail_bridge.speech_detect import SpeechDetector
 
 
 def local_ice(servers):

@@ -7,8 +7,8 @@ import asyncio
 
 import pytest
 
-from openskydive_bridge import live_voice
-from openskydive_bridge.live_port import LiveEvent
+from openhandrail_bridge import live_voice
+from openhandrail_bridge.live_port import LiveEvent
 
 from .test_live_voice import SLOW, App, Steerable, _Clock, call
 

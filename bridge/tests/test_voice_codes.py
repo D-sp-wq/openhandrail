@@ -4,12 +4,12 @@ import json
 
 import pytest
 
-from openskydive_bridge import protocol, voice_check, voice_refusal
-from openskydive_bridge.live_port import ServerError
-from openskydive_bridge.messages import Message, says
-from openskydive_bridge.redact import Redactor
-from openskydive_bridge.protocol import parse_command
-from openskydive_bridge.session import device_failure
+from openhandrail_bridge import protocol, voice_check, voice_refusal
+from openhandrail_bridge.live_port import ServerError
+from openhandrail_bridge.messages import Message, says
+from openhandrail_bridge.redact import Redactor
+from openhandrail_bridge.protocol import parse_command
+from openhandrail_bridge.session import device_failure
 
 from .test_live_voice import App
 
@@ -48,7 +48,7 @@ def test_a_reason_within_the_failed_connection_goes_with_its_own_code():
     ("darwin", " The device\nwent away. ", False, "deviceFailed", {"why": "The device went away"}),
 ])
 def test_a_device_that_stopped_says_why(monkeypatch, platform, reason, denied, code, values):
-    monkeypatch.setattr("openskydive_bridge.session.PLATFORM", platform)
+    monkeypatch.setattr("openhandrail_bridge.session.PLATFORM", platform)
     said = device_failure(reason, denied)
     assert says({"reason": said}) == {"reason": {"code": f"voiceOff.{code}", "values": values}}
 

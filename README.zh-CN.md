@@ -1,82 +1,61 @@
 <p align="center">
-  <img src="brand/banner.svg" width="840" alt="OpenHandrail. 话音刚落，桌面就动。">
+  <img src="brand/banner.svg" width="840" alt="云螭 · OpenHandrail 和桌宠小螭">
 </p>
 
-# OpenHandrail
+# 云螭 · OpenHandrail
 
-[English](README.md) · **简体中文**
+[English](README.md) · **简体中文** · [桌宠指南](docs/mascot.md) · [升级与验证记录](docs/upgrade-report.zh-CN.md)
 
-**OpenHandrail 是一款面向 Windows、macOS 和 Linux 的桌面电脑操作智能体。** 说出或输入一个任务，它会查看屏幕，并在你的应用里点击、打字完成任务。支持任意具备视觉与工具调用能力的模型——云端服务商、本地 Ollama 或 LM Studio，也可以被 Claude Code、Codex、Cursor 等 MCP 客户端驱动。
+云螭 · OpenHandrail 是我们自己的桌面助手项目。说出或输入任务后，可以先看计划，跟着屏幕提示自己操作，也可以让助手直接执行。桌宠小螭会用姿态提示任务进展。
 
-安全层始终生效：高风险操作先征求确认，**连按两次 Esc** 立即停止任务，触碰鼠标或键盘会自动暂停，**隐私模式** 可屏蔽指定应用。
+**只想看看小螭？** 在本地用浏览器打开 [brand/xiaochi.html](brand/xiaochi.html)，即可切换 14 种姿态。无需安装、联网或提供密钥。
 
-## 快速开始（Windows）
+![小螭的部分动作](docs/images/xiaochi-poses.png)
 
-1. 从桌面或开始菜单启动 **OpenHandrail**（实际安装目录为 `%LOCALAPPDATA%\openSkydive\openskydive.exe`，目录名保留内部标识以兼容更新与既有配置）。
-2. 按 **Alt + Space** 打开命令面板，输入或说出任务后点 **Run**。
-3. 在托盘菜单 **Setup and keys…** 里选择运行任务的模型：
+## 第一次使用
 
-   | 提供方 | 推荐模型 | 密钥 |
-   | --- | --- | --- |
-   | OpenRouter | `qwen/qwen4-35b-a3b` | OpenRouter API Key |
-   | OpenAI | `gpt-6.1-terra` | OpenAI API Key |
-   | Ollama | `qwen3.5:9b`（先执行 `ollama pull qwen3.5:9b`） | 无需 |
-   | LM Studio / 其他服务 | 填写服务端真实模型 ID | 需要时填写 |
+1. 按下方说明构建 Windows 版本。仓库原有安装包不包含本次改动，当前版本尚未配置签名发布渠道，手动和自动更新均已停用。
+2. 单击小螭或按 **Alt + 空格** 打开面板。先在模型设置中选用演示模式，熟悉任务流程。快捷键冲突时，可在设置中修改。
+3. 准备一个没有私人信息的测试窗口。实际执行需要完整的代理运行环境，以及同时支持图像输入和工具调用的模型。可使用本机 Ollama、LM Studio，或者配置兼容服务的地址与模型 ID。使用国内服务时，请逐一核对模型能力、费用和数据处理方式。
+4. 先用模拟运行查看计划。模拟运行不会代你点击或键入，但仍可能读取屏幕、请求模型。云端服务可能收到任务文本、屏幕内容或语音并产生费用。
+5. 任务默认以**完全访问**运行：不限制应用范围，不弹出确认，代码不做额外限制。仍可先选**模拟运行**或**指引模式**预览助手准备怎么做。如果选择本机 Ollama 模型且服务未启动，OpenHandrail 会自动拉起本地 Ollama。
 
-   模型必须支持图片输入和工具调用。首次设置窗口中的 **Demo** 无需模型即可播放一段脚本任务，适合先验证浮层是否正常。
-4. 用安装目录下的可执行文件自检：
+**紧急停止请连按两次 Esc。** 也可从托盘暂停或恢复。移动鼠标或使用键盘不会让任务暂停。桌宠保持静音，麦克风和语音回复需在设置中单独管理。
 
-   ```powershell
-   & "$env:LOCALAPPDATA\openSkydive\openskydive.exe" --doctor --json
-   ```
+## 本地构建
 
-   返回 `healthy: true` 表示面板与智能体运行时已就绪。未安装 PyTorch/GPU 时只会对可选本地加速模型给出 `warn`，不影响正常任务。
-
-## 安全试用
-
-- 请在无隐私数据的测试窗口中使用；云端模型可能收到屏幕内容并按请求计费。
-- **Dry run** 仅预览步骤，不实际点击或输入。
-- **连按两次 Esc** 停止任务；托盘菜单可暂停/恢复。
-- 模型、权限与语音设置都在托盘的 **Setup and keys…** 中维护。
-
-## 仓库结构
-
-| 路径 | 内容 |
-| --- | --- |
-| `src/` | 浮层界面——React + TypeScript + Vite（毛玻璃面板、设置、语音、引导） |
-| `src-tauri/` | 桌面外壳——Tauri v2（Rust）：窗口、托盘、快捷键、更新、桥接进程托管 |
-| `bridge/openskydive_bridge/` | Python 智能体桥接（截屏、输入驱动、门控/暂停安全层、MCP） |
-| `protocol/` | 界面、外壳与桥接之间共享的事件夹具 |
-| `tests/` | Vitest 测试套件（87 个文件，2863 个用例） |
-| `docs/` | 随上游代码库保留的技术文档 |
-| `scripts/` | 构建、打包与智能体运行时安装脚本 |
-| `brand/`、`assets/` | 标志、横幅与文档图片 |
-
-内部标识（`openskydive_bridge`、`OPENSKYDIVE_*` 环境变量、`openskydive.exe` 文件名、`dev.thinkflowlab.openskydive` 数据目录）有意保留，以保证应用、更新器和已有设置兼容；所有用户可见品牌均为 **OpenHandrail**。
-
-## 配置与数据位置
-
-| 项目 | 位置 |
-| --- | --- |
-| 设置文件 | `%APPDATA%\dev.thinkflowlab.openskydive\settings.json` |
-| 运行日志 | `%APPDATA%\dev.thinkflowlab.openskydive\runs\*.jsonl` |
-| 已安装程序 | `%LOCALAPPDATA%\openSkydive\` |
-| 桌面 / 开始菜单快捷方式 | `OpenHandrail.lnk` |
-
-常用设置项：`uiLanguage`（`en` / `zh-CN`）、`model.provider` + `model.model`、`mode`、`privateMode`、`confirmRisky`、`shortcuts`。
-
-## 开发与构建
-
-依赖：Node.js 20+、npm。重新构建桌面外壳还需要 Rust 工具链、MSVC Build Tools（C++ 工作负载 + Windows SDK）、WebView2（Windows 11 自带）以及 .NET Framework 4.8。
+Windows 环境建议使用 Node.js 24、npm、Rust MSVC 工具链、Windows SDK、WebView2 和 .NET Framework 4.8。完整代理环境另需 Git、uv 和 Python 3.12。请先阅读安装脚本，它会下载依赖并为固定版本的 computer-use 应用补丁。
 
 ```powershell
-npm ci               # 安装前端依赖
-npm run typecheck    # tsc --noEmit
-npm test             # vitest run
-npm run build        # 类型检查 + Vite 构建，产物在 dist/
-npm run tauri build  # 重新构建桌面 exe/安装包（需要 Rust + MSVC）
+npm ci
+npm run typecheck
+npm test
+npm run build
+# 实际执行任务前安装代理环境
+.\scripts\setup-agent.ps1
+npm run tauri -- build --no-bundle --ci
 ```
 
-在源码仓库中使用完整 Python 智能体运行时，需先执行一次 `scripts/setup-agent.ps1`；Windows 安装版已在 `%LOCALAPPDATA%\openSkydive\bridge` 内置可用桥接。
+产物 `src-tauri\target\release\OpenHandrail.exe` 供当前源码目录使用，不能作为独立安装包分发。要用临时配置试用演示流程，请先关闭已运行的实例，再在新 PowerShell 窗口里执行以下命令。关闭窗口后环境变量即失效。
 
-打包细节见 [docs/building.md](docs/building.md)，贡献规范见 `AGENTS.md` 与 `CONTRIBUTING.md`。请勿削弱安全层（`gate.py`、`arbiter.py`、`hands_off.py`、`scope.py`）。
+```powershell
+$env:OPENHANDRAIL_HOME = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+$env:OPENHANDRAIL_FAKE = '1'
+.\src-tauri\target\release\OpenHandrail.exe
+```
+
+## 数据和兼容性
+
+Windows 默认配置为 `%APPDATA%\org.openhandrail.desktop\settings.json`。开发用的 `OPENHANDRAIL_HOME` 可重定向配置和数据目录。项目已全部统一为 OpenHandrail 自有标识：应用标识与凭据服务名 `org.openhandrail.desktop`、Python 包 `openhandrail_bridge`、`OPENHANDRAIL_*` 环境变量、安装目录 `%LOCALAPPDATA%\Programs\OpenHandrail` 和 `openhandrail-screen-stream` 辅助程序。旧配置在启动时会自动迁移为完全访问，旧的语音费用账本会在部署时复制到新数据目录。请勿提交密钥、个人配置或运行记录。
+
+## 源码导航
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/` | TypeScript、原生 DOM、CSS、Vite，包含面板、设置和任务确认 |
+| `src-tauri/` | Tauri 2、Rust，管理窗口、托盘、快捷键和代理进程 |
+| `bridge/openhandrail_bridge/` | Python、openJiuwen，处理任务、授权、输入、屏幕和 MCP |
+| `brand/`、`src/mascot/` | 品牌图形、离线预览、桌宠造型和状态 |
+| `protocol/`、`tests/`、`scripts/` | 协议样例、前端测试、构建和环境脚本 |
+
+更多内容见[架构](docs/architecture.md)、[隐私说明](docs/privacy.md)和[贡献指南](CONTRIBUTING.md)。

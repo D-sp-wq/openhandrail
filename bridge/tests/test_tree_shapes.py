@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from openskydive_bridge.element_labels import same_element, tree_labels
-from openskydive_bridge.gate import risky_element
-from openskydive_bridge.tree_lines import elements_on
+from openhandrail_bridge.element_labels import same_element, tree_labels
+from openhandrail_bridge.gate import risky_element
+from openhandrail_bridge.tree_lines import elements_on
 
 from .test_tree_lines import FORMS, HEAD, INSIDE
 

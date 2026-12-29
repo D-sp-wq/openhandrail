@@ -5,12 +5,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import session as session_mod
-from openskydive_bridge.commands.again import asks_again
-from openskydive_bridge.commands.media import MediaError
-from openskydive_bridge.instant import Target
-from openskydive_bridge.protocol import Command
-from openskydive_bridge.undo_log import Field
+from openhandrail_bridge import session as session_mod
+from openhandrail_bridge.commands.again import asks_again
+from openhandrail_bridge.commands.media import MediaError
+from openhandrail_bridge.instant import Target
+from openhandrail_bridge.protocol import Command
+from openhandrail_bridge.undo_log import Field
 from tests.test_local_answers import Told, _wait_for
 
 

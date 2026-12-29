@@ -5,12 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge.code_loop import NOT_CLEARED_TOLD, Worker
-from openskydive_bridge.fake_agent import DEMO_SCRIPT, FakeAgent
-from openskydive_bridge.instant import abort_message
-from openskydive_bridge.mapping import MAX_TITLE, EventMapper, fit_title
-from openskydive_bridge.messages import Message, says
-from openskydive_bridge.run import Run
+from openhandrail_bridge.code_loop import NOT_CLEARED_TOLD, Worker
+from openhandrail_bridge.fake_agent import DEMO_SCRIPT, FakeAgent
+from openhandrail_bridge.instant import abort_message
+from openhandrail_bridge.mapping import MAX_TITLE, EventMapper, fit_title
+from openhandrail_bridge.messages import Message, says
+from openhandrail_bridge.run import Run
 
 from .test_session import Overlay
 

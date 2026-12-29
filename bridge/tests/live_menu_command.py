@@ -4,7 +4,7 @@
 
 A small window tells Windows that its Save button has the shortcut Ctrl+S, and another one Ctrl+Alt+S, as WPF programs do. The driver can press such a button without
 a key. In front it must not, for a step as well as for a key that the code works out. A window at the back, and a driver that may not use
-the keyboard (OPENSKYDIVE_BACKGROUND_INPUT=1), keep it. It takes the front.
+the keyboard (OPENHANDRAIL_BACKGROUND_INPUT=1), keep it. It takes the front.
 """
 
 import subprocess
@@ -18,7 +18,7 @@ from pathlib import Path
 if __package__ is None:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from openskydive_bridge.foreground import WindowsShow  # noqa: E402
+from openhandrail_bridge.foreground import WindowsShow  # noqa: E402
 from tests.live_notepad_keys import until  # noqa: E402
 
 PROGRAM = """param($title, $file)
@@ -72,10 +72,10 @@ def pressed(computer, title: str, chord: str) -> str:
 
 
 def main() -> int:
-    folder = Path(tempfile.mkdtemp(prefix="openskydive-menu-"))
+    folder = Path(tempfile.mkdtemp(prefix="openhandrail-menu-"))
     script, saves = folder / "program.ps1", folder / "saves.txt"
     script.write_text(PROGRAM, encoding="utf-8")
-    titles = {name: f"openSkydive {name}" for name in ("save", "other")}
+    titles = {name: f"OpenHandrail {name}" for name in ("save", "other")}
     programs = [subprocess.Popen(["powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(script), title, str(saves)],
                                  creationflags=subprocess.CREATE_NO_WINDOW) for title in titles.values()]
     computers = {keyboard: import_module("computer_use").Computer(allow_global_input=keyboard) for keyboard in (True, False)}

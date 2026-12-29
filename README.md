@@ -1,95 +1,63 @@
 <p align="center">
-  <img src="brand/banner.svg" width="840" alt="OpenHandrail. Command your desktop as fast as you can say it.">
+  <img src="brand/banner.svg" width="840" alt="云螭 · OpenHandrail with Xiaochi, a jade dragon">
 </p>
 
-# OpenHandrail
+# 云螭 · OpenHandrail
 
-**English** · [简体中文](README.zh-CN.md)
+**English** · [简体中文](README.zh-CN.md) · [Companion guide](docs/mascot.md) · [Engineering notes](docs/upgrade-report.zh-CN.md)
 
-**OpenHandrail is a desktop computer-use agent for Windows, macOS and Linux.** Say or type a task and the
-agent looks at your screen, then clicks and types through your apps to finish it. It works with any
-vision + tool-calling model — a cloud provider, a local Ollama or LM Studio server — and MCP clients such as
-Claude Code, Codex or Cursor can drive it too.
+云螭 · OpenHandrail is our own desktop assistant project.
+Describe a task by voice or text. The assistant can inspect your screen, suggest a plan, guide you through a task or interact with your applications. Xiaochi, a Chinese dragon, shows the current task state. Open [the offline animation gallery](brand/xiaochi.html) locally to try all 14 poses without running the assistant.
 
-The agent runs through a hard safety layer: risky steps ask first, **Esc twice** stops any task, touching the
-mouse or keyboard pauses it, and **Private mode** keeps chosen apps off limits.
+## Quick start
 
-## Quick start (Windows)
+1. For Windows, use the [source build](#development). The native target also supports macOS and Linux. This revision has been built on Windows.
+2. Click Xiaochi or press **Alt + Space** on Windows. Choose **Demo** in model settings to see a scripted task. Use a test window with no personal data.
+3. For real tasks, set up the Python runtime and choose a model with both vision and tool calling. Check your exact model's capabilities. Local Ollama or LM Studio and compatible remote endpoints are supported. A remote provider may receive screen content, task text or audio and may charge for requests.
+4. Tasks run in **Full access** by default: every app is in scope, steps are not gated by confirmations, and code restrictions are off. You can still start with **Dry run** or **Guide** to preview what the agent would do.
 
-1. Launch **OpenHandrail** from the Desktop or the Start menu (the installed binary lives in
-   `%LOCALAPPDATA%\openSkydive\openskydive.exe`; the folder keeps its internal name for update compatibility).
-2. Press **Alt + Space** to open the command panel. Type or speak a task and press **Run**.
-3. Pick what runs your tasks in the tray menu under **Setup and keys…**:
+**Press Esc twice to stop a task.** The tray also offers pause and resume. Moving the mouse or typing does not pause the agent. If the selected model is local Ollama, OpenHandrail starts the Ollama server automatically when it is not running.
 
-   | Provider | Suggested model | Key |
-   | --- | --- | --- |
-   | OpenRouter | `qwen/qwen4-35b-a3b` | OpenRouter API key |
-   | OpenAI | `gpt-6.1-terra` | OpenAI API key |
-   | Ollama | `qwen3.5:9b` (`ollama pull qwen3.5:9b`) | none |
-   | LM Studio / other server | the exact model ID your server exposes | only if needed |
+## Download
 
-   The model must accept images and call tools. **Demo** in the setup window plays a scripted task without a
-   model call, which is handy for checking the overlay.
-4. Run `--doctor --json` on the installed exe to self-check the runtime:
+This checkout has no configured signed release channel. Automatic and manual update checks are disabled. A local build requires the matching source tree and runtime. The older installers in the repository do not contain this revision.
 
-   ```powershell
-   & "$env:LOCALAPPDATA\openSkydive\openskydive.exe" --doctor --json
-   ```
+### Historical upstream installers only
 
-   `healthy: true` means the panel and agent runtime are ready. The optional fast local model is only reported
-   as a warning when PyTorch/GPU are absent and does not block tasks.
+The upstream [SHA256SUMS](https://github.com/openhandrail/openhandrail/releases/latest/download/SHA256SUMS) applies only to the matching upstream release. Never use it to verify a Yunchi build. For an upstream file you already trust, compare the exact filename and digest from the same release. The hexadecimal comparison ignores case.
 
-## Try it safely
-
-- Use a test window without private data; cloud models can receive screen content and charge for requests.
-- **Dry run** previews the steps without clicking or typing.
-- **Esc twice** stops a task; the tray menu pauses or resumes.
-
-## What is in this repository
-
-| Path | Contents |
+| System | Run in the directory containing the file and checksum list |
 | --- | --- |
-| `src/` | Overlay UI — React + TypeScript + Vite (glass panel, settings, voice, onboarding) |
-| `src-tauri/` | Desktop shell — Tauri v2 (Rust) window, tray, shortcuts, updater, sidecar supervision |
-| `bridge/openskydive_bridge/` | Python agent bridge (screen capture, input driver, gate/pause safety, MCP) |
-| `protocol/` | Event fixtures shared between UI, shell and bridge |
-| `tests/` | Vitest suite (87 files, 2863 tests) |
-| `docs/` | Technical guides carried over from the upstream codebase |
-| `scripts/` | Build, packaging and agent-runtime setup scripts |
-| `brand/`, `assets/` | Logos, banners and documentation images |
-
-Internal identifiers (`openskydive_bridge`, `OPENSKYDIVE_*` env vars, the `openskydive.exe` binary name and the
-`dev.thinkflowlab.openskydive` data folder) are kept on purpose so the app, its updater and existing settings
-stay compatible. User-visible branding is **OpenHandrail**.
-
-## Configuration and data
-
-| Item | Location |
-| --- | --- |
-| Settings | `%APPDATA%\dev.thinkflowlab.openskydive\settings.json` |
-| Run logs | `%APPDATA%\dev.thinkflowlab.openskydive\runs\*.jsonl` |
-| Installed app | `%LOCALAPPDATA%\openSkydive\` |
-| Desktop / Start menu shortcuts | `OpenHandrail.lnk` |
-
-Useful settings keys: `uiLanguage` (`en` / `zh-CN`), `model.provider` + `model.model`, `mode`, `privateMode`,
-`confirmRisky`, `shortcuts`.
+| Windows PowerShell | `Get-FileHash OpenHandrail-Windows-setup.exe -Algorithm SHA256` |
+| Linux | `sha256sum -c --ignore-missing SHA256SUMS` |
+| macOS | `shasum -a 256 -c --ignore-missing SHA256SUMS` |
 
 ## Development
 
-Requirements: Node.js 20+, npm. Rebuilding the desktop shell additionally needs the Rust toolchain, MSVC Build
-Tools (C++ workload + Windows SDK), WebView2 (bundled with Windows 11) and .NET Framework 4.8.
+On Windows use Node.js 24 with npm, Rust with MSVC, the Windows SDK, WebView2 and .NET Framework 4.8. The agent setup needs Git, uv and Python 3.12. Review the setup script before running it. It downloads dependencies and applies the pinned computer-use patches.
 
 ```powershell
-npm ci               # install frontend dependencies
-npm run typecheck    # tsc --noEmit
-npm test             # vitest run
-npm run build        # typecheck + vite build into dist/
-npm run tauri build  # rebuild the desktop exe/installer (needs Rust + MSVC)
+npm ci
+npm run typecheck
+npm test
+npm run build
+# Optional for the web UI, required for actual agent tasks
+.\scripts\setup-agent.ps1
+npm run tauri -- build --no-bundle --ci
 ```
 
-For the full Python agent runtime in a source checkout, run `scripts/setup-agent.ps1` once; the Windows
-installer already bundles a ready bridge under `%LOCALAPPDATA%\openSkydive\bridge`.
+The resulting `src-tauri\target\release\OpenHandrail.exe` is a development checkout build. See [the Chinese guide](README.zh-CN.md#本地构建) for a separate demo profile.
 
-See [docs/building.md](docs/building.md) for packaging details and `AGENTS.md` / `CONTRIBUTING.md` for
-contribution rules. The safety layer (`gate.py`, `arbiter.py`, `hands_off.py`, `scope.py`) must not be
-weakened.
+| Directory | Role |
+| --- | --- |
+| `src/` | TypeScript, DOM, CSS and Vite. Task panel, settings, approval UI and pet |
+| `src-tauri/` | Tauri 2 and Rust. Native windows, tray, hotkeys, settings and bridge lifecycle |
+| `bridge/openhandrail_bridge/` | Python and openJiuwen integration, authorization, capture, input and MCP |
+| `protocol/`, `tests/`, `scripts/` | Shared event examples, UI tests, setup, packaging and verification |
+| `brand/`, `src/mascot/` | Brand assets, gallery, dragon drawing and state transitions |
+
+## Configuration and privacy
+
+Windows stores settings and data in `%APPDATA%\org.openhandrail.desktop` by default. `OPENHANDRAIL_HOME` redirects those folders for development. Everything now uses OpenHandrail's own identifiers: the app ID and credential service `org.openhandrail.desktop`, the `openhandrail_bridge` Python package, the `OPENHANDRAIL_*` environment variables and the `%LOCALAPPDATA%\OpenHandrail` install folder. Existing settings are migrated to full access on start. The old Cloud voice ledger is copied into the new data folder during deployment. Never commit keys or personal run logs.
+
+See [privacy](docs/privacy.md), [architecture](docs/architecture.md) and [contribution guidelines](CONTRIBUTING.md). Some inherited guides describe upstream releases and are labeled accordingly.

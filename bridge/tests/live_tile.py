@@ -5,9 +5,9 @@ import sys
 
 import pytest
 
-from openskydive_bridge import foreground, window_size, window_tile
-from openskydive_bridge.app_switch import Resolver
-from openskydive_bridge.computer_media import settled
+from openhandrail_bridge import foreground, window_size, window_tile
+from openhandrail_bridge.app_switch import Resolver
+from openhandrail_bridge.computer_media import settled
 from tests.live_desktop import hosted
 from tests.live_switch import request_switch
 from tests.test_local_answers import Told

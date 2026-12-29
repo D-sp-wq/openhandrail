@@ -1,6 +1,7 @@
 """Only an explicit request can save a screen image to the screenshots folder."""
 
 import ctypes
+import sys
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -11,10 +12,10 @@ import pytest
 from PIL import Image, features
 from tests.test_local_answers import Told
 
-from openskydive_bridge import computer_capture
-from openskydive_bridge.computer_capture import capture_for, save_screen
-from openskydive_bridge.instant import wants_screenshot
-from openskydive_bridge.scope import OneApp
+from openhandrail_bridge import computer_capture
+from openhandrail_bridge.computer_capture import capture_for, save_screen
+from openhandrail_bridge.instant import wants_screenshot
+from openhandrail_bridge.scope import OneApp
 
 
 @pytest.mark.parametrize("words", ["take a screenshot", "screen shot", "截图", "截个屏", "take a screenshot of my whole screen"])
@@ -116,6 +117,9 @@ def test_windows_resolves_the_users_screenshots_folder(tmp_path: Path, monkeypat
 
 @pytest.mark.parametrize("name", ["Bilder", "Pictures ", " Images "])
 def test_x11_uses_the_configured_pictures_directory(tmp_path: Path, monkeypatch, name: str) -> None:
+    # Preserve trailing spaces in X11 names even on a Windows test host.
+    if sys.platform == "win32" and name.endswith(" "):
+        tmp_path = Path("//?/" + tmp_path.as_posix())
     pictures = tmp_path / name
     read = Mock(return_value=Image.new("RGB", (4, 3)))
     monkeypatch.setattr(computer_capture.ImageGrab, "grab", read)
@@ -127,7 +131,9 @@ def test_x11_uses_the_configured_pictures_directory(tmp_path: Path, monkeypatch,
     with pytest.raises(PermissionError):
         capture(lambda: False)
     read.assert_not_called()
-    assert capture(lambda: True).parent == pictures / "Screenshots"
+    saved = capture(lambda: True)
+    assert saved.parent == pictures / "Screenshots"
+    assert saved.is_file()
     read.assert_called_once_with(all_screens=True, xdisplay=":1")
     resolve.assert_called_once_with(["xdg-user-dir", "PICTURES"], check=True, capture_output=True, text=True, timeout=2)
 

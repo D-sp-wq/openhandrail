@@ -5,10 +5,10 @@ import asyncio
 
 import pytest
 
-from openskydive_bridge.live_qwen import TaskRules
-from openskydive_bridge.live_voice import NUMBERS_EN, NUMBERS_ZH, _Number
-from openskydive_bridge.request_language import LATIN, language_of
-from openskydive_bridge.voice_numbers import ask_whole
+from openhandrail_bridge.live_qwen import TaskRules
+from openhandrail_bridge.live_voice import NUMBERS_EN, NUMBERS_ZH, _Number
+from openhandrail_bridge.request_language import LATIN, language_of
+from openhandrail_bridge.voice_numbers import ask_whole
 
 from .test_live_voice import SLOW, App, FakeBackend, LiveEvent, Steerable, ear
 from .test_local_words import FakeSpotter

@@ -3,12 +3,12 @@ import asyncio
 
 import pytest
 
-from openskydive_bridge import session as session_module
-from openskydive_bridge.driver import Driving
-from openskydive_bridge.instant import ABORT_PREFIX, MARKER_SENT, Target
-from openskydive_bridge.session import Session
-from openskydive_bridge.scope import EveryApp
-from openskydive_bridge.undo_log import Field, Why
+from openhandrail_bridge import session as session_module
+from openhandrail_bridge.driver import Driving
+from openhandrail_bridge.instant import ABORT_PREFIX, MARKER_SENT, Target
+from openhandrail_bridge.session import Session
+from openhandrail_bridge.scope import EveryApp
+from openhandrail_bridge.undo_log import Field, Why
 from tests.test_instant import FakeDesktop, _auto_ack_keys, _wait_for
 from tests.test_session import CLICK, Overlay, Scripted, command, plays
 

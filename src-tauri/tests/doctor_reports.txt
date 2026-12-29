@@ -106,14 +106,14 @@ OpenHandrail setup check
 ok       Accessibility: on for the agent's helper, Jiuwen CUA
 ok       Screen Recording: on for the agent's helper, Jiuwen CUA
 ok       Model: custom/some/model
-ok       Model key: OPENSKYDIVE_API_KEY not set for this server, and custom works without one
+ok       Model key: OPENHANDRAIL_API_KEY not set for this server, and custom works without one
 ok       Agent runtime: ready
 ok       Fast local model: on (locate and watch_and_click; the model loads at its first use).
 
 Everything OpenHandrail needs is in place.
 
 Add --ping to send the model one short request.
-{"checks":[{"fix":null,"name":"accessibility_permission","status":"ok","text":"Accessibility: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"screen_recording_permission","status":"ok","text":"Screen Recording: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"model","status":"ok","text":"Model: custom/some/model"},{"fix":null,"name":"model_key","status":"ok","text":"Model key: OPENSKYDIVE_API_KEY not set for this server, and custom works without one"},{"fix":null,"name":"agent_runtime","status":"ok","text":"Agent runtime: ready"},{"fix":null,"name":"local_model","status":"ok","text":"Fast local model: on (locate and watch_and_click; the model loads at its first use)."}],"healthy":true}
+{"checks":[{"fix":null,"name":"accessibility_permission","status":"ok","text":"Accessibility: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"screen_recording_permission","status":"ok","text":"Screen Recording: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"model","status":"ok","text":"Model: custom/some/model"},{"fix":null,"name":"model_key","status":"ok","text":"Model key: OPENHANDRAIL_API_KEY not set for this server, and custom works without one"},{"fix":null,"name":"agent_runtime","status":"ok","text":"Agent runtime: ready"},{"fix":null,"name":"local_model","status":"ok","text":"Fast local model: on (locate and watch_and_click; the model loads at its first use)."}],"healthy":true}
 
 OpenHandrail setup check
 ok       Accessibility: on for the agent's helper, Jiuwen CUA
@@ -234,8 +234,8 @@ warn     Fast local model: locate is on; watch_and_click is off: run scripts/x.
 warn     Model reply: not tried until the model and its key are set
 
 To fix:
-1. The command above is for a checkout. For the installed app, see https://github.com/ThinkFlowLab/openSkydive/blob/main/docs/local-model.md#with-the-installed-app
-{"checks":[{"fix":null,"name":"accessibility_permission","status":"ok","text":"Accessibility: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"screen_recording_permission","status":"ok","text":"Screen Recording: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"model","status":"ok","text":"Model: openrouter/some/model"},{"fix":null,"name":"model_key","status":"ok","text":"Model key: OPENROUTER_API_KEY found in the keychain"},{"fix":null,"name":"agent_runtime","status":"ok","text":"Agent runtime: ready"},{"fix":"The command above is for a checkout. For the installed app, see https://github.com/ThinkFlowLab/openSkydive/blob/main/docs/local-model.md#with-the-installed-app","name":"local_model","status":"warn","text":"Fast local model: locate is on; watch_and_click is off: run scripts/x."},{"fix":null,"name":"model_reply","status":"warn","text":"Model reply: not tried until the model and its key are set"}],"healthy":true}
+1. The command above is for a checkout. For the installed app, see https://github.com/openhandrail/openhandrail/blob/main/docs/local-model.md#with-the-installed-app
+{"checks":[{"fix":null,"name":"accessibility_permission","status":"ok","text":"Accessibility: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"screen_recording_permission","status":"ok","text":"Screen Recording: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"model","status":"ok","text":"Model: openrouter/some/model"},{"fix":null,"name":"model_key","status":"ok","text":"Model key: OPENROUTER_API_KEY found in the keychain"},{"fix":null,"name":"agent_runtime","status":"ok","text":"Agent runtime: ready"},{"fix":"The command above is for a checkout. For the installed app, see https://github.com/openhandrail/openhandrail/blob/main/docs/local-model.md#with-the-installed-app","name":"local_model","status":"warn","text":"Fast local model: locate is on; watch_and_click is off: run scripts/x."},{"fix":null,"name":"model_reply","status":"warn","text":"Model reply: not tried until the model and its key are set"}],"healthy":true}
 
 OpenHandrail setup check
 ok       Accessibility: on for the agent's helper, Jiuwen CUA
@@ -247,8 +247,8 @@ warn     Fast local model: off: no reason given.
 warn     Model reply: not tried until the model and its key are set
 
 To fix:
-1. To turn on the fast local model, see https://github.com/ThinkFlowLab/openSkydive/blob/main/docs/local-model.md#with-the-installed-app
-{"checks":[{"fix":null,"name":"accessibility_permission","status":"ok","text":"Accessibility: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"screen_recording_permission","status":"ok","text":"Screen Recording: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"model","status":"ok","text":"Model: openrouter/some/model"},{"fix":null,"name":"model_key","status":"ok","text":"Model key: OPENROUTER_API_KEY found in the keychain"},{"fix":null,"name":"agent_runtime","status":"ok","text":"Agent runtime: ready"},{"fix":"To turn on the fast local model, see https://github.com/ThinkFlowLab/openSkydive/blob/main/docs/local-model.md#with-the-installed-app","name":"local_model","status":"warn","text":"Fast local model: off: no reason given."},{"fix":null,"name":"model_reply","status":"warn","text":"Model reply: not tried until the model and its key are set"}],"healthy":true}
+1. To turn on the fast local model, see https://github.com/openhandrail/openhandrail/blob/main/docs/local-model.md#with-the-installed-app
+{"checks":[{"fix":null,"name":"accessibility_permission","status":"ok","text":"Accessibility: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"screen_recording_permission","status":"ok","text":"Screen Recording: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"model","status":"ok","text":"Model: openrouter/some/model"},{"fix":null,"name":"model_key","status":"ok","text":"Model key: OPENROUTER_API_KEY found in the keychain"},{"fix":null,"name":"agent_runtime","status":"ok","text":"Agent runtime: ready"},{"fix":"To turn on the fast local model, see https://github.com/openhandrail/openhandrail/blob/main/docs/local-model.md#with-the-installed-app","name":"local_model","status":"warn","text":"Fast local model: off: no reason given."},{"fix":null,"name":"model_reply","status":"warn","text":"Model reply: not tried until the model and its key are set"}],"healthy":true}
 
 OpenHandrail setup check
 ok       Accessibility: on for the agent's helper, Jiuwen CUA
@@ -260,6 +260,6 @@ warn     Fast local model: not used: classic.
 warn     Model reply: not tried until the model and its key are set
 
 To fix:
-1. To turn on the fast local model, see https://github.com/ThinkFlowLab/openSkydive/blob/main/docs/local-model.md#with-the-installed-app
-{"checks":[{"fix":null,"name":"accessibility_permission","status":"ok","text":"Accessibility: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"screen_recording_permission","status":"ok","text":"Screen Recording: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"model","status":"ok","text":"Model: openrouter/some/model"},{"fix":null,"name":"model_key","status":"ok","text":"Model key: OPENROUTER_API_KEY found in the keychain"},{"fix":null,"name":"agent_runtime","status":"ok","text":"Agent runtime: ready"},{"fix":"To turn on the fast local model, see https://github.com/ThinkFlowLab/openSkydive/blob/main/docs/local-model.md#with-the-installed-app","name":"local_model","status":"warn","text":"Fast local model: not used: classic."},{"fix":null,"name":"model_reply","status":"warn","text":"Model reply: not tried until the model and its key are set"}],"healthy":true}
+1. To turn on the fast local model, see https://github.com/openhandrail/openhandrail/blob/main/docs/local-model.md#with-the-installed-app
+{"checks":[{"fix":null,"name":"accessibility_permission","status":"ok","text":"Accessibility: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"screen_recording_permission","status":"ok","text":"Screen Recording: on for the agent's helper, Jiuwen CUA"},{"fix":null,"name":"model","status":"ok","text":"Model: openrouter/some/model"},{"fix":null,"name":"model_key","status":"ok","text":"Model key: OPENROUTER_API_KEY found in the keychain"},{"fix":null,"name":"agent_runtime","status":"ok","text":"Agent runtime: ready"},{"fix":"To turn on the fast local model, see https://github.com/openhandrail/openhandrail/blob/main/docs/local-model.md#with-the-installed-app","name":"local_model","status":"warn","text":"Fast local model: not used: classic."},{"fix":null,"name":"model_reply","status":"warn","text":"Model reply: not tried until the model and its key are set"}],"healthy":true}
 

@@ -4,10 +4,10 @@ from dataclasses import replace
 
 import pytest
 
-from openskydive_bridge.agent_port import OnEvent
-from openskydive_bridge.authorizer import INTERRUPTED, Authorizer
-from openskydive_bridge.instant import Target
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge.agent_port import OnEvent
+from openhandrail_bridge.authorizer import INTERRUPTED, Authorizer
+from openhandrail_bridge.instant import Target
+from openhandrail_bridge.protocol import Command
 from tests.test_scroll_commands import CHROME, Browser, Conversation, Desktop, _wait_for
 
 

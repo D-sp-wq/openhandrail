@@ -28,5 +28,5 @@
 ; runtime stays: a person may have added PyTorch to it. Tauri checks for a running app only after this hook.
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
-  RMDir /r "$INSTDIR\bridge\openskydive_bridge"
+  RMDir /r "$INSTDIR\bridge\openhandrail_bridge"
 !macroend

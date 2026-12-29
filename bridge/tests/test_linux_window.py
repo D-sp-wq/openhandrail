@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import instant, linux_window, window_size, x11
+from openhandrail_bridge import instant, linux_window, window_size, x11
 from tests.test_local_answers import Told
 
 EDITOR, NOTES, BAR, ROOT = 21, 22, 23, 1
@@ -83,7 +83,7 @@ def manager(monkeypatch: pytest.MonkeyPatch) -> Manager:
 
     monkeypatch.setattr(x11, "open_display", opened)
     monkeypatch.setattr(x11, "session_problem", lambda: None)
-    monkeypatch.setattr(instant, "_linux_program", {501: "editor", 502: "notes", 503: "openskydive"}.get)
+    monkeypatch.setattr(instant, "_linux_program", {501: "editor", 502: "notes", 503: "openhandrail"}.get)
     monkeypatch.setattr(linux_window, "settled", lambda look: look())
     return manager
 
@@ -212,7 +212,7 @@ def test_what_the_next_window_passes_over(manager: Manager, reason: str) -> None
         case "elsewhere":
             manager.of[BAR]["_NET_WM_DESKTOP"] = [1]
         case "ours":
-            manager.of[BAR]["WM_CLASS"] = ["openskydive", "OpenSkydive"]
+            manager.of[BAR]["WM_CLASS"] = ["openhandrail", "OpenHandrail"]
         case "every desktop":
             manager.of[BAR]["_NET_WM_DESKTOP"] = [0xFFFFFFFF]
         case "no desktop":

@@ -44,7 +44,7 @@ def report(checkout: Path, pin: str, newest: str, patches: "list[Path]") -> str:
     listed = "\n".join(commits[:MOST_COMMITS]).replace("~~~", "")
     rest = commits[MOST_COMMITS:]
     more = [f"and {len(rest)} more", ""] if rest else []
-    lines = [f"The driver's develop branch is at `{newest}`. openSkydive uses `{pin}`.", "",
+    lines = [f"The driver's develop branch is at `{newest}`. OpenHandrail uses `{pin}`.", "",
              f"{applies} of {len(found)} patches apply. A patch after a conflicting one can fail only because of it.", ""]
     for state, title in (("upstream has it", "Delete: upstream has the change"), ("conflict", "Make again or delete")):
         named = [(name, why) for name, (is_, why) in found.items() if is_ == state]

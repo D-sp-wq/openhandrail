@@ -1,6 +1,6 @@
 import pytest
 
-from openskydive_bridge.scope import EveryApp, OneApp
+from openhandrail_bridge.scope import EveryApp, OneApp
 
 MAIL = OneApp("Mail")
 

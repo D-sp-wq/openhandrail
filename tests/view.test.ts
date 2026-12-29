@@ -34,7 +34,7 @@ const button = (name: string): HTMLButtonElement => {
 
 beforeEach(() => {
   localStorage.clear();
-  localStorage.setItem("openskydive.taskDone", "true");
+  localStorage.setItem("openhandrail.taskDone", "true");
   document.body.innerHTML = '<div id="root"></div>';
   root = document.getElementById("root") as HTMLElement;
   intents = [];

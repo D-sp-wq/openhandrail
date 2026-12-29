@@ -1,23 +1,23 @@
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 
-use openskydive_lib::timers::{Kind, Timer, TimersFile, When};
+use openhandrail_lib::timers::{Kind, Timer, TimersFile, When};
 
 #[test]
-#[ignore = "requires the bridge virtualenv in OPENSKYDIVE_TEST_PYTHON"]
+#[ignore = "requires the bridge virtualenv in OPENHANDRAIL_TEST_PYTHON"]
 fn a_bridge_reminder_waits_for_the_desktop_write() {
     let dir = tempfile::tempdir().unwrap();
     let file = TimersFile::new(dir.path().join("timers.json"));
     let python =
-        std::env::var_os("OPENSKYDIVE_TEST_PYTHON").expect("Set OPENSKYDIVE_TEST_PYTHON to the bridge interpreter");
+        std::env::var_os("OPENHANDRAIL_TEST_PYTHON").expect("Set OPENHANDRAIL_TEST_PYTHON to the bridge interpreter");
     let script = r#"
 import sys
 from datetime import datetime
 from pathlib import Path
 
-from openskydive_bridge.commands.timers import parse
-from openskydive_bridge.timer_file import execute
-from openskydive_bridge.voice_models import _hold
+from openhandrail_bridge.commands.timers import parse
+from openhandrail_bridge.timer_file import execute
+from openhandrail_bridge.voice_models import _hold
 
 path = Path(sys.argv[1])
 with path.with_suffix(".lock").open("a+b") as lock:

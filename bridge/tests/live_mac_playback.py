@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from openskydive_bridge import mac_automation as mac, mac_player
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge import mac_automation as mac, mac_player
+from openhandrail_bridge.protocol import Command
 from tests.live_desktop import hosted
 from tests.live_media import signal
 from tests.test_local_answers import _wait_for

@@ -10,7 +10,7 @@ use crate::said::Said;
 
 /// This fork has no verified release repository and signing key yet. Never poll the upstream feed.
 pub const CHANNEL_CONFIGURED: bool = false;
-pub const LATEST_RELEASE: &str = "https://api.github.com/repos/ThinkFlowLab/openSkydive/releases/latest";
+pub const LATEST_RELEASE: &str = "https://api.github.com/repos/openhandrail/openhandrail/releases/latest";
 /// How often a check is due, and how often the watcher wakes to see whether one is.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
@@ -23,7 +23,7 @@ pub const DAILY: Timing = Timing {
     every: Duration::from_secs(86_400),
     tick: Duration::from_secs(3_600),
 };
-pub(crate) const LINK_PREFIX: &str = "https://github.com/ThinkFlowLab/openSkydive/";
+pub(crate) const LINK_PREFIX: &str = "https://github.com/openhandrail/openhandrail/";
 const MANIFEST: &str = "latest.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -66,9 +66,9 @@ impl Os {
     /// The installer's name on a release, as `.github/workflows/build.yml` uploads it.
     pub fn asset_name(self) -> &'static str {
         match self {
-            Os::MacOs => "openSkydive-macOS.dmg",
-            Os::Windows => "openSkydive-Windows-setup.exe",
-            Os::Linux => "openSkydive-Linux.deb",
+            Os::MacOs => "OpenHandrail-macOS.dmg",
+            Os::Windows => "OpenHandrail-Windows-setup.exe",
+            Os::Linux => "OpenHandrail-Linux.deb",
         }
     }
 }
@@ -360,7 +360,7 @@ impl Fetch for Curl {
         let mut command = Command::new("curl");
         command
             .args(["--silent", "--show-error", "--location", "--max-time", "20"])
-            .args(["--user-agent", "openSkydive-update-check"])
+            .args(["--user-agent", "OpenHandrail-update-check"])
             .args(["--header", "Accept: application/vnd.github+json"])
             .args(["--write-out", "\n%{http_code}", url])
             .stdin(Stdio::null());

@@ -17,10 +17,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge.gate import Decision, Gate
-from openskydive_bridge.point_check import MARK, check_code, content_of, new_mark, parse, text_at, text_checker
-from openskydive_bridge.scope import OneApp
-from openskydive_bridge.window_frames import RULERS, Frame
+from openhandrail_bridge.gate import Decision, Gate
+from openhandrail_bridge.point_check import MARK, check_code, content_of, new_mark, parse, text_at, text_checker
+from openhandrail_bridge.scope import OneApp
+from openhandrail_bridge.window_frames import RULERS, Frame
 
 TOKEN = MARK + "0123456789abcdef0123456789abcdef"
 

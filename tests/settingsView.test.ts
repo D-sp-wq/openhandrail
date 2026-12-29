@@ -461,7 +461,7 @@ describe("models", () => {
     api.localModel = {
       status: "warn",
       text: "Fast local model: off: PyTorch is not installed (torch missing).",
-      fix: "To turn on the fast local model, see https://github.com/ThinkFlowLab/OpenHandrail/blob/main/docs/local-model.md#with-the-installed-app",
+      fix: "To turn on the fast local model, see https://github.com/openhandrail/openhandrail/blob/main/docs/local-model.md#with-the-installed-app",
       tested: true,
     };
     await open("models");
@@ -592,11 +592,11 @@ describe("models", () => {
       };
       await open("models");
       const servers = (): (string | null)[] => [...root.querySelectorAll(".saved-model .hint")].map((each) => each.textContent);
-      expect(servers()).toEqual(["https://server-b/v1", "https://server-a/v1", "https://server-a/v1", "OPENSKYDIVE_API_BASE"]);
+      expect(servers()).toEqual(["https://server-b/v1", "https://server-a/v1", "https://server-a/v1", "OPENHANDRAIL_API_BASE"]);
       await press("Use Custom server · model-a (https://server-a/v1)");
       expect(api.saved.at(-1)).toMatchObject({ model: { provider: "custom", model: "model-a" }, customAddress: "https://server-a/v1" });
       expect(names()[0]).toBe("Custom server · model-a");
-      await press("Use Custom server · model-c (OPENSKYDIVE_API_BASE)");
+      await press("Use Custom server · model-c (OPENHANDRAIL_API_BASE)");
       expect(api.saved.at(-1)).toMatchObject({ model: { provider: "custom", model: "model-c" }, customAddress: null });
       await press("Remove Custom server · model-b (https://server-a/v1)");
       expect(api.saved.at(-1)?.savedModels).toEqual([custom("model-a", "https://server-a/v1"), custom("model-b", "https://server-b/v1"), custom("model-c")]);

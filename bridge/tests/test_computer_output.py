@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import computer_output, computer_sound
-from openskydive_bridge.computer_output import for_platform
+from openhandrail_bridge import computer_output, computer_sound
+from openhandrail_bridge.computer_output import for_platform
 
 
 def port(name: str, kind: str, availability: str = "available") -> dict[str, str]:

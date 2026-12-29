@@ -10,19 +10,19 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from openskydive_bridge import __main__ as bridge_main, live_asr_chat, local_words, realtime_backend, speech_detect
-from openskydive_bridge.fake_agent import FakeAgent
-from openskydive_bridge.live_asr_chat import (
+from openhandrail_bridge import __main__ as bridge_main, live_asr_chat, local_words, realtime_backend, speech_detect
+from openhandrail_bridge.fake_agent import FakeAgent
+from openhandrail_bridge.live_asr_chat import (
     API_BASE_VARIABLE, CHAT_MODEL_VARIABLE, CONTEXT_HEAD, DEFAULT_CHAT_MODEL, KEY_VARIABLE,
     MAX_IMAGE_BYTES, UNPRICED_REMOTE_USD, VISION_VARIABLE, AsrChatLive, available, chat_completions_url, cost_usd, normalize_api_base,
 )
-from openskydive_bridge.live_port import INSTRUCTIONS, INTENT_TOOL, ONE_HEARING, LiveEvent
-from openskydive_bridge.live_qwen import PROGRESS_NOTE
-from openskydive_bridge.live_voice import LiveVoice, VoiceHands
-from openskydive_bridge.protocol import Command
-from openskydive_bridge.redact import Redactor
-from openskydive_bridge.scope import EveryApp
-from openskydive_bridge.session import Session
+from openhandrail_bridge.live_port import INSTRUCTIONS, INTENT_TOOL, ONE_HEARING, LiveEvent
+from openhandrail_bridge.live_qwen import PROGRESS_NOTE
+from openhandrail_bridge.live_voice import LiveVoice, VoiceHands
+from openhandrail_bridge.protocol import Command
+from openhandrail_bridge.redact import Redactor
+from openhandrail_bridge.scope import EveryApp
+from openhandrail_bridge.session import Session
 
 from .test_live_voice import _silero_stand_in
 from .test_local_words import FakeSpotter
@@ -94,7 +94,7 @@ def test_normalize_api_base_rejects_unsafe_urls(bad):
 
 def test_available_and_explicit_configuration_never_fall_back_to_agent_vars():
     # Desktop agent variables must never enable or configure asr-chat.
-    assert not available({"OPENSKYDIVE_API_BASE": "https://api.deepseek.com", "OPENSKYDIVE_API_KEY": "k-agent"})
+    assert not available({"OPENHANDRAIL_API_BASE": "https://api.deepseek.com", "OPENHANDRAIL_API_KEY": "k-agent"})
     assert not available({API_BASE_VARIABLE: "https://api.deepseek.com"})  # remote requires dedicated key
     assert available({API_BASE_VARIABLE: "https://api.deepseek.com", KEY_VARIABLE: "k-live"})
     assert available({API_BASE_VARIABLE: "http://127.0.0.1:11434/v1", CHAT_MODEL_VARIABLE: "local-vlm"})  # loopback needs no key
@@ -104,16 +104,16 @@ def test_explicit_backend_selection_in_factory_and_bridge_main(monkeypatch, tmp_
     env = {
         API_BASE_VARIABLE: "https://api.deepseek.com",
         KEY_VARIABLE: "k-live-secret",
-        "OPENSKYDIVE_MCP_FILE": str(tmp_path / "mcp.json"),
+        "OPENHANDRAIL_MCP_FILE": str(tmp_path / "mcp.json"),
     }
     assert realtime_backend.create_backend(env, provider="asr-chat").name == "asr-chat"
-    assert realtime_backend.create_backend({**env, "OPENSKYDIVE_LIVE_BACKEND": "asr-chat"}).name == "asr-chat"
+    assert realtime_backend.create_backend({**env, "OPENHANDRAIL_LIVE_BACKEND": "asr-chat"}).name == "asr-chat"
 
     monkeypatch.setattr(bridge_main, "os", SimpleNamespace(environ=env))
-    # Without OPENSKYDIVE_LIVE_BACKEND=asr-chat, asr-chat is NOT registered or picked automatically.
+    # Without OPENHANDRAIL_LIVE_BACKEND=asr-chat, asr-chat is NOT registered or picked automatically.
     assert bridge_main._live_voice(SimpleNamespace(fake=False), None) is None
 
-    env["OPENSKYDIVE_LIVE_BACKEND"] = "asr-chat"
+    env["OPENHANDRAIL_LIVE_BACKEND"] = "asr-chat"
     monkeypatch.setattr(speech_detect, "default_detector", _silero_stand_in)
     monkeypatch.setattr(local_words, "available", lambda: True)
     monkeypatch.setattr(local_words, "default_spotter", FakeSpotter)
@@ -286,7 +286,7 @@ async def test_integration_with_live_voice_and_session_and_spoken_over_fifo():
 
 
 async def test_session_set_live_voice_refuses_asr_chat_when_not_configured(monkeypatch, tmp_path):
-    env = {"GEMINI_API_KEY": "k-gem", "OPENSKYDIVE_MCP_FILE": str(tmp_path / "mcp.json")}
+    env = {"GEMINI_API_KEY": "k-gem", "OPENHANDRAIL_MCP_FILE": str(tmp_path / "mcp.json")}
     monkeypatch.setattr(bridge_main, "os", SimpleNamespace(environ=env))
     monkeypatch.setattr(speech_detect, "default_detector", _silero_stand_in)
     monkeypatch.setattr(local_words, "available", lambda: True)
@@ -732,8 +732,8 @@ async def test_a_local_servers_words_never_go_through_a_proxy(monkeypatch):
 
 
 async def test_a_yes_never_answers_the_card(monkeypatch, tmp_path):
-    env = {**LOCAL_CHAT, "OPENSKYDIVE_LIVE_BACKEND": "asr-chat",
-           "OPENSKYDIVE_MCP_FILE": str(tmp_path / "mcp.json")}
+    env = {**LOCAL_CHAT, "OPENHANDRAIL_LIVE_BACKEND": "asr-chat",
+           "OPENHANDRAIL_MCP_FILE": str(tmp_path / "mcp.json")}
     monkeypatch.setattr(bridge_main, "os", SimpleNamespace(environ=env))
     monkeypatch.setattr(speech_detect, "default_detector", _silero_stand_in)
     monkeypatch.setattr(local_words, "available", lambda: True)

@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge.aimed_agent import _linux_read
-from openskydive_bridge.instant import plan
-from openskydive_bridge.scope import EveryApp
+from openhandrail_bridge.aimed_agent import _linux_read
+from openhandrail_bridge.instant import plan
+from openhandrail_bridge.scope import EveryApp
 from .test_instant_linux import CHROME, HI, OTHER, LinuxApp, tree_of
 
 headers = pytest.importorskip("computer_use.interaction.read.presentation.headers")

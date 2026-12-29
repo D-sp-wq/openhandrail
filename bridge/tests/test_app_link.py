@@ -5,30 +5,53 @@ from pathlib import Path, PureWindowsPath
 
 import pytest
 
-from openskydive_bridge.app_link import AppLink, AppRefused, AppUnavailable, Endpoint, is_event, is_reply, mcp_file, read_endpoint
+from openhandrail_bridge.app_link import AppLink, AppRefused, AppUnavailable, Endpoint, is_event, is_reply, mcp_file, read_endpoint, voice_ledger_file
 
 from .fake_app import TOKEN, FakeApp, until
 
 HOME = Path("/Users/mara")
 
 
+def test_desktop_identity_and_endpoint_match_the_shell(tmp_path):
+    from openhandrail_bridge import foreground
+    config = Path(__file__).resolve().parents[2] / "src-tauri" / "tauri.conf.json"
+    identifier = json.loads(config.read_text(encoding="utf-8"))["identifier"]
+    assert foreground.OWN_BUNDLE_ID == identifier
+    assert mcp_file({}, "linux", HOME).parent.name == identifier
+    env = {"OPENHANDRAIL_HOME": str(tmp_path)}
+    assert mcp_file(env, "win32", HOME) == tmp_path / "mcp.json"
+    env["OPENHANDRAIL_MCP_FILE"] = str(tmp_path / "custom.json")
+    assert mcp_file(env, "win32", HOME) == tmp_path / "custom.json"
+
+
 def test_the_file_is_wherever_the_environment_says():
-    assert mcp_file({"OPENSKYDIVE_MCP_FILE": "/tmp/x/mcp.json"}, "darwin", HOME) == Path("/tmp/x/mcp.json")
+    assert mcp_file({"OPENHANDRAIL_MCP_FILE": "/tmp/x/mcp.json"}, "darwin", HOME) == Path("/tmp/x/mcp.json")
 
 
 def test_on_a_mac_the_file_is_in_application_support():
-    assert mcp_file({}, "darwin", HOME) == HOME / "Library/Application Support/dev.thinkflowlab.openskydive/mcp.json"
+    assert mcp_file({}, "darwin", HOME) == HOME / "Library/Application Support/org.openhandrail.desktop/mcp.json"
 
 
 def test_on_windows_the_file_is_in_appdata():
     env = {"APPDATA": r"C:\Users\mara\AppData\Roaming"}
     found = mcp_file(env, "win32", Path(r"C:\Users\mara"))
-    assert PureWindowsPath(found) == PureWindowsPath(r"C:\Users\mara\AppData\Roaming\dev.thinkflowlab.openskydive\mcp.json")
+    assert PureWindowsPath(found) == PureWindowsPath(r"C:\Users\mara\AppData\Roaming\org.openhandrail.desktop\mcp.json")
 
 
 def test_on_linux_the_file_is_in_the_data_home():
-    assert mcp_file({}, "linux", HOME) == HOME / ".local/share/dev.thinkflowlab.openskydive/mcp.json"
-    assert mcp_file({"XDG_DATA_HOME": "/data"}, "linux", HOME) == Path("/data/dev.thinkflowlab.openskydive/mcp.json")
+    assert mcp_file({}, "linux", HOME) == HOME / ".local/share/org.openhandrail.desktop/mcp.json"
+    assert mcp_file({"XDG_DATA_HOME": "/data"}, "linux", HOME) == Path("/data/org.openhandrail.desktop/mcp.json")
+
+
+def test_the_cloud_voice_ledger_stays_in_the_earlier_app_folder():
+    """An upgrade keeps the spend the hourly cap already counts; an explicit MCP file still places the ledger beside it."""
+    assert voice_ledger_file({}, "darwin", HOME) == \
+        HOME / "Library/Application Support/org.openhandrail.desktop/live-voice-spend.jsonl"
+    assert voice_ledger_file({"APPDATA": r"C:\Users\mara\AppData\Roaming"}, "win32", Path(r"C:\Users\mara")) == \
+        Path(r"C:\Users\mara\AppData\Roaming\org.openhandrail.desktop\live-voice-spend.jsonl")
+    assert voice_ledger_file({}, "linux", HOME) == HOME / ".local/share/org.openhandrail.desktop/live-voice-spend.jsonl"
+    assert voice_ledger_file({"OPENHANDRAIL_MCP_FILE": "/tmp/x/mcp.json"}, "darwin", HOME) == \
+        Path("/tmp/x/live-voice-spend.jsonl")
 
 
 def test_the_file_gives_the_port_and_token(tmp_path):
@@ -55,7 +78,7 @@ def test_a_file_that_cannot_be_used_means_the_app_is_not_available(tmp_path, con
 
 
 def test_the_error_says_what_the_user_can_do():
-    assert str(AppUnavailable()) == "openSkydive is not running, or MCP is off in Settings → Privacy and safety"
+    assert str(AppUnavailable()) == "OpenHandrail is not running, or MCP is off in Settings → Privacy and safety"
 
 
 def test_the_token_is_never_shown_when_an_endpoint_is_printed():
@@ -85,7 +108,7 @@ async def test_a_wrong_token_is_a_refusal_that_says_what_to_do():
         with pytest.raises(AppRefused) as error:
             await AppLink.open(Endpoint(app.port, "wrong"))
         assert str(error.value) == (
-            "openSkydive refused the connection; restart it or turn MCP off and on again in Settings"
+            "OpenHandrail refused the connection; restart it or turn MCP off and on again in Settings"
         )
 
 

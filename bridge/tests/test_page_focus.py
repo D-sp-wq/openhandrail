@@ -5,7 +5,7 @@ from ctypes import CFUNCTYPE, POINTER, c_int, c_int16, c_long, c_void_p, cast
 
 import pytest
 
-from openskydive_bridge import page_focus
+from openhandrail_bridge import page_focus
 
 FAILED = -2147467259
 

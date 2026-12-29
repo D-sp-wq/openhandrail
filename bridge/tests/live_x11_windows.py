@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from openskydive_bridge import instant, window_size
-from openskydive_bridge.computer_media import settled
+from openhandrail_bridge import instant, window_size
+from openhandrail_bridge.computer_media import settled
 from tests.live_desktop import hosted
 from tests.live_switch import request_switch
 from tests.live_x11_switch import active

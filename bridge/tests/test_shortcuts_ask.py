@@ -4,15 +4,15 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from openskydive_bridge import authorizer, chords, driver_patches
-from openskydive_bridge.arbiter import pause_button
-from openskydive_bridge.chords import RISKY_CHORDS
-from openskydive_bridge.confirmation import allow_for
-from openskydive_bridge.gate import Gate
-from openskydive_bridge.fake_agent import DemoDesktop
-from openskydive_bridge.messages import Message
-from openskydive_bridge.real_agent import Call
-from openskydive_bridge.scope import EveryApp, OneApp
+from openhandrail_bridge import authorizer, chords, driver_patches
+from openhandrail_bridge.arbiter import pause_button
+from openhandrail_bridge.chords import RISKY_CHORDS
+from openhandrail_bridge.confirmation import allow_for
+from openhandrail_bridge.gate import Gate
+from openhandrail_bridge.fake_agent import DemoDesktop
+from openhandrail_bridge.messages import Message
+from openhandrail_bridge.real_agent import Call
+from openhandrail_bridge.scope import EveryApp, OneApp
 
 from .driven_tasks import DrivenTasks
 from .test_driving import Driven, READ

@@ -1,6 +1,8 @@
-[← openSkydive](../README.md) · [All guides](README.md)
+[← 云螭 · OpenHandrail](../README.md) · [All guides](README.md)
 
-# Use openSkydive
+# Use OpenHandrail
+
+This guide retains upstream engine terminology. New profiles start in Safe mode. Existing profiles keep their saved choices.
 
 ## Modes
 
@@ -36,7 +38,7 @@ its clicks and keys. Two things pause it in the middle of the step too:
   missed, and so may the wheel of some mice. A touchscreen, and input sent by a program such as a remote-control server
   or an on-screen keyboard, may not count. On Windows, macOS and Wayland keys, clicks and the wheel do not count here.
 
-If you keep going, it pauses once that step ends in any case; to stop it at once, press **Esc Esc**. For this openSkydive
+If you keep going, it pauses once that step ends in any case; to stop it at once, press **Esc Esc**. For this OpenHandrail
 looks at where the pointer is and, on X11 and macOS, at when your keyboard and mouse buttons were last used, never at which key, and writes neither down.
 Turn it off in Settings → Privacy and safety.
 
@@ -53,31 +55,31 @@ notes change no confirmation. *Never send notes* keeps them stored and sends non
 
 Pick one in Settings → Privacy and safety. A choice you saved before stays as it was.
 
-- **Normal mode** (the default) does what you asked without asking again, also when it sends, pays, moves a file to
+- **Normal mode** does what you asked without asking again, also when it sends, pays, moves a file to
   the Trash or the Recycle Bin, or **runs a command in a terminal or the Run dialog**. It still asks before it deletes
   something for good, before it pays when you did not say both how much and to whom, and before it types a password. On
   Windows it also asks once before the agent presses a shortcut with Ctrl or Alt, such as Ctrl+S, on your keyboard in the
   app in front; Background and Private mode do not. It presses none in a terminal, a developer tool with a terminal pane open, a remote desktop, a
-  virtual machine, a Windows prompt for a password or a permission, or a program it cannot identify. openSkydive knows the shortcuts
+  virtual machine, a Windows prompt for a password or a permission, or a program it cannot identify. OpenHandrail knows the shortcuts
   that delete files for good, such as Shift+Delete. For the rest it asks the task's own model: once about the task, while
   the agent plans its first step, and, unless the answer is that the task would never do either, again before each step
   that clicks or types. A payment goes without a question only when the amount, with its currency, and the whole name of
-  the payee stand in your last words and in the window it works in, which openSkydive reads once more right before, and
+  the payee stand in your last words and in the window it works in, which OpenHandrail reads once more right before, and
   the step does nothing but that one click or key. A name with letters or another word right beside it may be part of a
   longer one, so it asks then too: "Pay $50 to Ben" is clear to it, "Send Ben $50" is not. Asking is what it falls back
   on: no answer means it asks you, and so does a step whose effect cannot be seen, because its code cannot be read or
   because it clicks a point or presses a key in an app whose text is not known or too long to send. When something was
-  clicked or typed in a window since it was read, openSkydive reads it again before it judges the next step there, and
+  clicked or typed in a window since it was read, OpenHandrail reads it again before it judges the next step there, and
   asks you when that fails. The model can still miss one. With no model to ask, as with a brain that runs over a live
-  connection, openSkydive asks as in Safe mode.
+  connection, OpenHandrail asks as in Safe mode.
 - **Safe mode** asks as well before a step that looks like sending, deleting or paying, before input that may run a
   command unless the agent says it is harmless, before a step that takes over the real mouse and keyboard, and each time
   repeated clicking starts.
 
-**Passwords** are treated the same in both modes. Before it types a password to sign in with, openSkydive reads the
+**Passwords** are treated the same in both modes. Before it types a password to sign in with, OpenHandrail reads the
 window, asks with the names of the app and the field but without the password, and reads the window again after your yes.
 Every other field for a password or a code is yours to type, also when you gave the text in your request: a code, a PIN, a
-payment password, a new password, a password in a window of the system that openSkydive knows, and one in a window that
+payment password, a new password, a password in a window of the system that OpenHandrail knows, and one in a window that
 cannot be read whole or that has a button for sending, deleting or paying. The agent then asks you to type it, and to say
 when to go on. A step that does more than type the password into one named field is not run. A field that is not marked as
 one, and whose name does not say so, may not be recognized.
@@ -85,15 +87,15 @@ one, and whose name does not say so, may not be recognized.
 Known problem: in a web page the password may not arrive in the field, although you agreed and the step was sent. Look at
 the field before you sign in, and type the password yourself if it is empty.
 
-Before it first types into an app that it has not seen yet, openSkydive reads the window for such a field,
+Before it first types into an app that it has not seen yet, OpenHandrail reads the window for such a field,
 unless the step names a field that it knows. An app that is not open yet is opened in one step and typed into in the next.
 
 A task that [another agent](mcp.md) hands over follows the same choice. For one that it drives itself, your
 model judges each step in the same way, but your own words are not known: every step judged to pay is asked about. In
-Private mode those steps are not sent to your model, and openSkydive asks as in Safe mode.
+Private mode those steps are not sent to your model, and OpenHandrail asks as in Safe mode.
 
 When an app itself asks whether to save your changes or replace a file, and you did not say which, the agent is told to
-leave that window to you, in both modes. openSkydive also refuses a press on such a button when it recognizes the
+leave that window to you, in both modes. OpenHandrail also refuses a press on such a button when it recognizes the
 question on screen. It does not recognize one answered with a key or by a click at a point, and does not check the steps of a task that
 another agent drives.
 
@@ -103,25 +105,25 @@ Private mode holds.
 
 ### How sure is "asks first"?
 
-This is about Safe mode, except where it says otherwise. For most apps, openSkydive judges whether a step is risky
+This is about Safe mode, except where it says otherwise. For most apps, OpenHandrail judges whether a step is risky
 from the words the agent uses to describe it and from the keys it presses. This catches most risky steps and misses some. Overwriting a file and closing without saving count as risky; a button that says
 only Replace does not, as in find and replace. For a hard guarantee, turn on Settings → Privacy and safety → *Ask before
 every click or keystroke*. With it on, every step that changes anything waits for you. On macOS and Windows, a save,
 submit or send that an edit request does not name asks as well.
 
-In both modes, “Close Calculator” or “关闭计算器” permits one direct close of that app. openSkydive asks
+In both modes, “Close Calculator” or “关闭计算器” permits one direct close of that app. OpenHandrail asks
 before closing a different window, repeating the close or closing a window it cannot match to your request.
 The setting to ask before every step still applies.
 
-In Safe mode, openSkydive also asks before each step that uses a shortcut in
-[`RISKY_CHORDS`](../bridge/openskydive_bridge/chords.py). Examples include Ctrl+Enter to send, Cmd+W to close a tab,
+In Safe mode, OpenHandrail also asks before each step that uses a shortcut in
+[`RISKY_CHORDS`](../bridge/openhandrail_bridge/chords.py). Examples include Ctrl+Enter to send, Cmd+W to close a tab,
 Alt+F4 to close a window and Shift+Delete to delete. The question names the shortcut and warns if it may run more than
 once. You may also see a question when Ctrl+Enter would insert a new line in your app. Normal mode asks only about those
 that delete for good: Shift+Delete, Shift+Backspace, and the shortcuts that empty the Trash.
 
 If the model computes a restricted shortcut during a step, driver patch 0071 blocks it unless you approved that shortcut
 for the step. In Normal mode that holds for the shortcuts that delete for good. The agent can request approval by spelling
-out the shortcut in a separate step. With an earlier driver, Safe mode asks before a step whose keys openSkydive cannot
+out the shortcut in a separate step. With an earlier driver, Safe mode asks before a step whose keys OpenHandrail cannot
 identify.
 
 Some shortcuts depend on the app or the menu. The shortcut check excludes Ctrl+D, Win+L, Ctrl+Shift+H, Cmd+Shift+H and
@@ -129,7 +131,7 @@ sequences such as Alt+F followed by C, and it counts Cmd+Option+Backspace only w
 Other checks can still ask about these steps.
 
 A click at a point, as on a page drawn as one picture, has no button name to go by. Before a step that clicks at a point,
-openSkydive reads the text there, or up to 24 pixels beside it, on your computer. It asks when that text names something
+OpenHandrail reads the text there, or up to 24 pixels beside it, on your computer. It asks when that text names something
 risky, such as a price. It does not ask in these cases:
 
 - The text cannot be read. On Linux this needs the `local-ocr` extra.
@@ -141,14 +143,14 @@ risky, such as a price. It does not ask in these cases:
 
 Input to an app that runs what it is given as a command does not depend on those words. In Normal mode it is not asked
 about, unless it may delete for good or make such a payment. In Safe mode, unless the agent says that the
-command is harmless and the question could show all of it, openSkydive asks before each step that types, pastes, drops something or presses a button there: in terminals (an editor counts
+command is harmless and the question could show all of it, OpenHandrail asks before each step that types, pastes, drops something or presses a button there: in terminals (an editor counts
 while its terminal pane is open), Script Editor and Automator on macOS, and the Run dialog and PowerShell ISE on
 Windows. The question shows the whole typed command, and **Allow** stays greyed out until all of it was on screen. For text from
 the clipboard, a dropped file or a Run button, it says that it cannot show what would run. It does not ask again for the
 Enter right after a typed command that you allowed, in the same place, nor for the later clicks of repeated clicking
 that you agreed to.
 
-Which app a step means, openSkydive finds out by itself. It lists the apps again when the step gives a number of an
+Which app a step means, OpenHandrail finds out by itself. It lists the apps again when the step gives a number of an
 earlier list, and reads an app that is not in any list, which opens it if it is closed. On Windows it waits only for
 what the step names; the other open apps are read in the background. It does not ask you what it cannot tell. The step
 is not run, and the agent is told why, when the code names no app, when text is typed after a click or a shortcut of
@@ -156,8 +158,8 @@ the same step that may open a terminal pane or an address bar, when an app canno
 another app, and when Windows does not say within ten seconds what the app is. Plain text without a line break is
 typed after a click, as it runs nothing by itself. An app that the step had to open first gets its input in the next
 step if it may start a command line. After three steps in a row that were not run, the agent is told to stop trying and
-say which one was not done; if the task ends without it, openSkydive says so itself. A pause also ends these reads at
-once. openSkydive does ask when reading the open apps fails, and when an open app is not in any list while a terminal
+say which one was not done; if the task ends without it, OpenHandrail says so itself. A pause also ends these reads at
+once. OpenHandrail does ask when reading the open apps fails, and when an open app is not in any list while a terminal
 is open.
 
 On Windows, a program that has a console but shows only a window of its own does not count as an open terminal while
@@ -165,7 +167,7 @@ the input goes elsewhere. In a plan, Ctrl+C, Ctrl+Z, Ctrl+N, Ctrl+Shift+N, Ctrl+
 except in a terminal; other shortcuts that may do more than edit or move still are.
 
 On Linux, several lines are pasted into a terminal only when the question showed all of them and you allowed it. Some
-terminal programs run each line as soon as it arrives, and openSkydive cannot stop that midway; the question says so.
+terminal programs run each line as soon as it arrives, and OpenHandrail cannot stop that midway; the question says so.
 
 In Safe mode on Windows and Linux, search boxes and launchers ask only about what is typed or pasted into them. File Explorer on
 Windows does so while its address bar, one of its menus or one of its dialogs is open. Otherwise it asks only
@@ -223,7 +225,7 @@ off by default and leaves your confirmation settings unchanged.
 On Windows, Ctrl+Shift+Space opens the panel too, until you set your own key. Use it if another app has taken Alt+Space.
 
 If another app has the key that opens the bar, the panel and Settings → Shortcuts say so, and name the other key that works,
-if there is one. If another app has Esc, the bar says *Esc Esc is off* while a task runs: use **Stop**. openSkydive asks
+if there is one. If another app has Esc, the bar says *Esc Esc is off* while a task runs: use **Stop**. OpenHandrail asks
 the system for the open key as it starts and when you change it, and for Esc as a task starts.
 
 The bar's buttons are icons with no keys printed on them. Point at one to see its name, and its key if pressing it does
@@ -267,10 +269,10 @@ Double-click an empty part to send it back. When a step uses the shared mouse, i
 up to 3 seconds; the bar's own buttons cannot be clicked meanwhile. **Esc Esc** still stops the task, unless that step
 presses keys itself.
 
-**Settings → Appearance → Show mascot** (on by default): Glide the owl sits in the bottom-right corner and
-shows by its pose how the task is going. Click it to open the bar, or drag it anywhere on the screen; it stays there.
-Right-click it and choose **Hide until next start** to send it away until you open openSkydive again, or until you turn
-**Show mascot** off and on. While the agent clicks and types, clicks pass through it.
+**Settings → Appearance → Show mascot** shows Xiaochi, the Chinese dragon. Click to open the bar or drag to move.
+Right-click to open appearance settings or hide it until the next launch. Toggle **Show mascot** off and on to bring it back.
+Choose the size, opacity and motion level separately. Xiaochi is silent and lets clicks through while the agent acts.
+See the [illustrated guide](mascot.md) or open the [offline gallery](../brand/xiaochi.html) locally.
 
 The bar has two sizes:
 
@@ -322,7 +324,7 @@ agent starts through MCP goes without it.
 
 ## Undo that
 
-Say or type `undo that` after a task, and openSkydive puts back the text that its last request typed over. It uses no model.
+Say or type `undo that` after a task, and OpenHandrail puts back the text that its last request typed over. It uses no model.
 `undo it`, `revert that`, `take that back`, `change it back`, `put it back how it was`, `撤销`, `还原` and `改回去` do the same. Only
 the whole sentence counts: `undo that and send it` goes to the agent.
 
@@ -350,7 +352,7 @@ For an alarm, use `set an alarm for 06:30` or `设置上午六点半的闹钟`. 
 `remind me in two hours to call Mia` or `两小时后提醒我给小米打电话`. Use `list timers` or `查看计时器` for the
 deadlines. The list omits reminder text. The alarm window displays that text when the reminder is due.
 
-Keep openSkydive running to hear an alarm. After a restart, the window shows overdue entries with their
+Keep OpenHandrail running to hear an alarm. After a restart, the window shows overdue entries with their
 original times. Stop dismisses all entries on display. Snooze delays them by nine minutes.
 To delay one due alarm, use `snooze the alarm` or `闹钟稍后提醒`. If you turn the clock back while an alarm
 is on screen, use the button. The command checks the current clock.
@@ -378,7 +380,7 @@ The screen is the one with the middle of the window. With two screens, say `move
 The window takes the same share of that screen. A maximized window is restored first and stays maximized on the other screen.
 Say `put it back` or `把窗口放回原位` to undo the last move. This works while the same window is in front at the place
 where the move left it and the screens are unchanged. Otherwise the model gets the request.
-If the app keeps a size of its own, openSkydive says that the move failed.
+If the app keeps a size of its own, OpenHandrail says that the move failed.
 
 On Windows, say `Notepad left, Explorer right` or `Notepad放左边，Explorer放右边` to put two apps side by side.
 Each name needs exactly one open window, as for `switch to`, and both windows have to be on the same screen.
@@ -434,7 +436,7 @@ The command looks on the Desktop on macOS and in the Screenshots folder on Windo
 It checks common English and Chinese screenshot names with PNG or JPEG extensions. It skips links and files outside
 your home folder. It leaves the image unopened. Custom screenshot locations and names may give incomplete results.
 
-These commands run on your computer without calling a model when the window in front is a web browser openSkydive knows:
+These commands run on your computer without calling a model when the window in front is a web browser OpenHandrail knows:
 
 - **Tabs**: `next tab`, `previous tab`, `tab 3`, `the last tab`, `new tab`, `close this tab` (asks first in Safe mode), `reopen the closed tab`,
   `下一个标签页`, `切换到第三个标签页`, `新建标签页`, `关闭标签页`, `恢复标签页`. In Opera `the last tab` goes to the model, and on a Mac
@@ -447,7 +449,7 @@ These commands run on your computer without calling a model when the window in f
 - **Zoom**: `zoom in`, `zoom out`, `reset zoom`, `放大`, `缩小`, `恢复默认大小`.
 - **Text**: `select all`, `copy that`, `cut that`, `paste`, `undo`, `redo`, `全选`, `复制`, `剪切`, `粘贴`, `撤销`, `重做`.
 
-openSkydive answers these questions on your computer in all modes, including when you share one app. The panel displays the result without sending it to cloud speech. A paused question waits for Resume. Time and date answers use the clock at resume.
+OpenHandrail answers these questions on your computer in all modes, including when you share one app. The panel displays the result without sending it to cloud speech. A paused question waits for Resume. Time and date answers use the clock at resume.
 
 - Time and date examples include `what time is it?`, `what day is it?`, `现在几点了` and `今天星期几`.
 - Ask for a city’s local date and time with `what time is it in Tokyo?` or `伦敦现在几点`. The app uses a built-in list of 22 cities and the computer’s time zone database. Unknown cities go to the model.
@@ -455,7 +457,7 @@ openSkydive answers these questions on your computer in all modes, including whe
 - Arithmetic examples include `what is 12 times 7?`, `15% of 80` and `12乘以7等于多少`. Results below one in absolute value can show extra decimal places to preserve six significant digits.
 - Unit conversions include `5 miles in km`, `20 celsius in fahrenheit` and `5公里是多少英里`.
 
-The whole request must match a command. openSkydive sends ambiguous requests such as `next page`, `1,500 + 200`, `3 - 5`, `24/7` and `1920x1080` to the model. To ask for subtraction, say `what is 3 - 5` or `3 - 5 =`.
+The whole request must match a command. OpenHandrail sends ambiguous requests such as `next page`, `1,500 + 200`, `3 - 5`, `24/7` and `1920x1080` to the model. To ask for subtraction, say `what is 3 - 5` or `3 - 5 =`.
 
 On Windows or a Linux desktop with loginctl, say `lock the screen`. The bridge waits for the current session to report a lock. If the bridge cannot confirm the lock, check the screen before you leave. Background, Private mode, sharing one app and requiring confirmation for every step each disable this local command.
 
@@ -463,12 +465,12 @@ Say `take a screenshot` or `截个屏` to save a PNG. Windows and Linux with X11
 
 On macOS, Windows or GNOME, use `dark mode on` or `dark mode off` to change the desktop theme. Windows changes both the system and app settings. On GNOME, turning dark mode off restores the default preference. Apps can ignore that preference.
 
-On macOS, openSkydive explains why it needs System Events before macOS asks for Automation permission.
+On macOS, OpenHandrail explains why it needs System Events before macOS asks for Automation permission.
 If using the macOS dialog pauses the task, press Resume to continue. Stop cancels the request.
-Decline the first question to skip the request. If macOS denies access, openSkydive sends the request to your chosen model.
+Decline the first question to skip the request. If macOS denies access, OpenHandrail sends the request to your chosen model.
 You can review access in System Settings → Privacy & Security → Automation.
 
-To enable [weather forecasts](privacy.md#optional-weather-forecasts), launch the app with `OPENSKYDIVE_WEATHER=met.no`.
+To enable [weather forecasts](privacy.md#optional-weather-forecasts), launch the app with `OPENHANDRAIL_WEATHER=met.no`.
 Ask `weather in Tokyo` or `东京天气怎么样`. In Act mode, the app sends the city's approximate coordinates to MET Norway
 and shows the forecast for the displayed UTC hour. It reuses that forecast until it expires. Guide and Dry run preview the request locally.
 If MET Norway times out, the app reports that the forecast is unavailable.
@@ -477,7 +479,7 @@ The normal model settings apply when the service is off or the city is outside t
 They also apply in Background or Private mode, when sharing one app or when every step requires confirmation.
 
 On macOS, keep one player open, either Music or Spotify. Say `pause the music`, `播放音乐`, `next song` or `上一首`.
-openSkydive explains the Automation prompt for that player. Skip cancels the command.
+OpenHandrail explains the Automation prompt for that player. Skip cancels the command.
 If both players are open or neither is running, the request goes to the model.
 
 On Windows and Linux, try `pause the music`, `play music`, `next song` or `previous song`. Windows uses the current media session. Linux checks up to four MPRIS players and gives priority to the one playing. A tie stops the command.
@@ -491,29 +493,29 @@ Each command uses the output selected at the first read. The microphone stays un
 The model receives the request when you share one app, require confirmation for every step or have no readable output level. Linux needs `pactl` from `pulseaudio-utils`.
 After a model task, phrases like `turn it up` and `volume 3` can refer to that task. Use `volume to 3` to set the output directly.
 
-On macOS and Linux, use `use my headphones`, `使用耳机`, `use the speakers` or `使用扬声器` to choose the sound output. openSkydive does this when one connected output identifies itself as headphones or as speakers, and reports it after the system names that output as the default. With none, or with two, the model receives the request. On Linux this needs `pactl` 16 or later. Windows documents no way for a program to change the default output, so the model receives the request there. Private mode, Background, sharing one app or confirming every step also leaves the request to the model.
+On macOS and Linux, use `use my headphones`, `使用耳机`, `use the speakers` or `使用扬声器` to choose the sound output. OpenHandrail does this when one connected output identifies itself as headphones or as speakers, and reports it after the system names that output as the default. With none, or with two, the model receives the request. On Linux this needs `pactl` 16 or later. Windows documents no way for a program to change the default output, so the model receives the request there. Private mode, Background, sharing one app or confirming every step also leaves the request to the model.
 
 On Windows and Linux, say `make the screen brighter`, `dim the screen`, `screen brightness to 40%`, `把屏幕调亮一点` or `屏幕亮度调到40` to change the built-in screen of a laptop. Name the screen: `increase the brightness` can mean a picture or a video, so the model receives it. Brighter and dimmer move ten percentage points or to the next level the screen has. The panel shows the level that the screen reports afterwards. The lowest level is 1%, because 0 can turn the light of the screen off. The model receives the request on macOS, on a computer without a built-in screen and with more than one. Private mode, Background, sharing one app or confirming every step also leaves the request to the model.
 
 On GNOME, say `turn on do not disturb`, `turn off do not disturb`, `打开勿扰模式` or `关闭勿扰模式`. The command sets the same setting as the switch in GNOME's menu and reads it back. macOS and Windows document no way for an ordinary program to turn it on. On those systems and on other Linux desktops, the model receives the request.
 
-Say `put the computer to sleep` or `让电脑进入睡眠`. openSkydive always asks first. After a yes it reports that the computer was asked to sleep, because the system can still wait for another program. The model receives the request when Linux wants a password for it or says that a program holds it back, and on a Windows computer that has only Modern Standby. Before systemd 257, Linux does not say so for a program that you started yourself, so the computer can sleep after your yes while that program runs. `go to sleep` and `休眠` also go to the model.
+Say `put the computer to sleep` or `让电脑进入睡眠`. OpenHandrail always asks first. After a yes it reports that the computer was asked to sleep, because the system can still wait for another program. The model receives the request when Linux wants a password for it or says that a program holds it back, and on a Windows computer that has only Modern Standby. Before systemd 257, Linux does not say so for a program that you started yourself, so the computer can sleep after your yes while that program runs. `go to sleep` and `休眠` also go to the model.
 
-Say `turn wifi off`, `turn wifi on`, `关闭wifi`, `打开蓝牙` or `turn bluetooth off`. Turning one of them off always asks first: Cloud voice and the model stop working without another network connection, and a Bluetooth keyboard, mouse or headset disconnects. Turning one on asks nothing. The panel shows the state that the system reports afterwards. Windows switches both when it lets openSkydive control the radio. Linux needs NetworkManager for Wi-Fi and BlueZ for Bluetooth. macOS switches Wi-Fi for an administrator of the Mac and documents no way for Bluetooth. The model receives the request when the radio is missing, when there are two, when the system wants a password, and for questions such as `is the wifi on`.
+Say `turn wifi off`, `turn wifi on`, `关闭wifi`, `打开蓝牙` or `turn bluetooth off`. Turning one of them off always asks first: Cloud voice and the model stop working without another network connection, and a Bluetooth keyboard, mouse or headset disconnects. Turning one on asks nothing. The panel shows the state that the system reports afterwards. Windows switches both when it lets OpenHandrail control the radio. Linux needs NetworkManager for Wi-Fi and BlueZ for Bluetooth. macOS switches Wi-Fi for an administrator of the Mac and documents no way for Bluetooth. The model receives the request when the radio is missing, when there are two, when the system wants a password, and for questions such as `is the wifi on`.
 
-After a model response, `what's the date?` can refer to that response. The model receives that question. After a local answer or model response, the model also receives `copy that`, `cut`, `paste`, `undo`, `redo` and `bookmark this page`. If openSkydive can undo its last typing step, `undo` reverses that step first.
+After a model response, `what's the date?` can refer to that response. The model receives that question. After a local answer or model response, the model also receives `copy that`, `cut`, `paste`, `undo`, `redo` and `bookmark this page`. If OpenHandrail can undo its last typing step, `undo` reverses that step first.
 
 `bookmark this page` runs in Chrome, Edge, Brave, Chromium and Firefox. In Safari it goes to the model, because Safari first asks where to put the bookmark. `refresh the page`, `go back`, `go forward` and the home page do not ask, as when you press the button yourself. A page that does not warn can lose what
 you typed in a form.
 
 On Linux, instant browser commands require X11 and a window title the driver can match. Scrolling goes to the model.
 After you type a command, the bar requests focus for the last active window on this workspace. The window must still be visible and belong to the same process.
-The model receives the request in Private mode or when openSkydive cannot identify the active window. Background mode asks before sending the keys.
+The model receives the request in Private mode or when OpenHandrail cannot identify the active window. Background mode asks before sending the keys.
 
 Use `scroll left`, `scroll right`, `向左滚动` or `向右滚动` on a wide page. Each request turns the wheel sideways once: by one page on Windows, by a quarter of a page on macOS.
 
-For a single scroll on Windows and macOS, openSkydive sends a wheel turn near the right edge of the browser. Your pointer stays in place. A panel at that edge may scroll on its own. For a vertical scroll, openSkydive tries the middle once if the page stays still. It skips that turn when it detects a focused number field. A wheel turn could change its value.
-openSkydive compares pictures of the window on your computer to check for movement. A playing video can look like scrolling.
+For a single scroll on Windows and macOS, OpenHandrail sends a wheel turn near the right edge of the browser. Your pointer stays in place. A panel at that edge may scroll on its own. For a vertical scroll, OpenHandrail tries the middle once if the page stays still. It skips that turn when it detects a focused number field. A wheel turn could change its value.
+OpenHandrail compares pictures of the window on your computer to check for movement. A playing video can look like scrolling.
 
 On macOS, `scroll to the top` and `scroll to the bottom` go to the model in Firefox and browsers built from it.
 
@@ -523,10 +525,10 @@ During the task, say `faster`, `slower` or `stop` (`快点`, `慢点`, `停止`)
 A pause ends automatic scrolling. Start a new request to scroll again.
 
 On Windows and macOS, `scroll to` with a text asks the browser to bring that text into view. It clicks nothing, types nothing and leaves the focus where it is.
-Say all the words of one heading, link, button or paragraph, in quotes when they contain `and`, `&` between words, a comma, or a place such as `top` or `chapter 3`. The model receives the request when no element or several elements have exactly these words, when they are a link or button and other text on the page contains them, when openSkydive cannot read the whole window and when you ask for something else in the same sentence.
-On Windows, openSkydive then checks that the text is in view. macOS does not report this, so openSkydive says that it asked the browser. A text inside a folded part of the page can stay hidden.
+Say all the words of one heading, link, button or paragraph, in quotes when they contain `and`, `&` between words, a comma, or a place such as `top` or `chapter 3`. The model receives the request when no element or several elements have exactly these words, when they are a link or button and other text on the page contains them, when OpenHandrail cannot read the whole window and when you ask for something else in the same sentence.
+On Windows, OpenHandrail then checks that the text is in view. macOS does not report this, so OpenHandrail says that it asked the browser. A text inside a folded part of the page can stay hidden.
 
-On Windows, `scroll to the top` and `scroll to the bottom` use Home and End when the page, a button, a link, a check box or a radio button has focus. In lists, sliders, text fields and a page that is one large editor, openSkydive leaves these commands to the model.
+On Windows, `scroll to the top` and `scroll to the bottom` use Home and End when the page, a button, a link, a check box or a radio button has focus. In lists, sliders, text fields and a page that is one large editor, OpenHandrail leaves these commands to the model.
 Home and End can move playback in a media player.
 
 On a Mac keyboard without `[` and `]` keys, such as the German one, `go back` and `go forward`
@@ -534,14 +536,14 @@ go to the model.
 
 A command also runs this way when you give it after a finished task, so you can say several in a row.
 
-Before dispatching, openSkydive binds the exact target app and window to a live driver window reference and checks it again after any confirmation or pause: switching even to another window of the same browser, or encountering ambiguous windows, stops the step rather than sending the shortcut to the wrong window. If the browser or its window is not in the driver's list, or the driver says that it did not send the shortcut, the request goes to the model, on macOS too. Anything negated, questioned, compound (`next tab and reload`), typed or said while a task runs, partial speech (`early`), or aimed at a non-browser or unverified window falls back to the model.
+Before dispatching, OpenHandrail binds the exact target app and window to a live driver window reference and checks it again after any confirmation or pause: switching even to another window of the same browser, or encountering ambiguous windows, stops the step rather than sending the shortcut to the wrong window. If the browser or its window is not in the driver's list, or the driver says that it did not send the shortcut, the request goes to the model, on macOS too. Anything negated, questioned, compound (`next tab and reload`), typed or said while a task runs, partial speech (`early`), or aimed at a non-browser or unverified window falls back to the model.
 
 On Windows, Chrome and Edge show a small window of their own after `bookmark this page`, and Edge also for `find on this page`. The next command brings the browser's window back to the front first; the bookmark stays. While such a window is in front, `select all`, `copy that`, `cut that`, `paste`, `undo` and `redo` go to the model, because they can mean its text field. While a dialog waits for an answer, such as `Leave site?`, every command goes to the model.
 
-On Windows the shortcut goes through the real keyboard, because a browser in front does not take a shortcut that is sent to its window. It is pressed once, and only while that browser window is in front: if another window comes to the front just before it is sent, nothing is pressed and the request goes to the model. openSkydive allows exactly that shortcut for that one step, outside the step's code, so a step that a model writes cannot ask for it. In Private mode and with `OPENSKYDIVE_BACKGROUND_INPUT=1` these requests go to the model.
+On Windows the shortcut goes through the real keyboard, because a browser in front does not take a shortcut that is sent to its window. It is pressed once, and only while that browser window is in front: if another window comes to the front just before it is sent, nothing is pressed and the request goes to the model. OpenHandrail allows exactly that shortcut for that one step, outside the step's code, so a step that a model writes cannot ask for it. In Private mode and with `OPENHANDRAIL_BACKGROUND_INPUT=1` these requests go to the model.
 
 Windows keeps the keys of one shortcut together, so that a letter you type at the same moment stays a letter. This ends while another program watches the whole keyboard through a low-level hook, as some key remappers, game tools and input methods do. A letter typed within about a thousandth of a second of the shortcut can then join it: `x` becomes Ctrl+X. That holds for browsers and for every other program.
 
-A Windows app such as Calculator does not take Enter, Esc, the arrow keys or shortcuts that are sent to its window either. When a step of the agent presses one there while the app is in front, it goes through the real keyboard in the same way, in Private mode too: it is pressed once, after a last look that the app is still in front. For Enter, Esc and the arrow keys this changes nothing about what is asked first. A shortcut with Ctrl or Alt is asked about first, in [both modes](#normal-and-safe-mode). Letters and digits are still sent to the window. In Background mode and with `OPENSKYDIVE_BACKGROUND_INPUT=1` every key is, so such an app still does nothing with Enter or Esc there.
+A Windows app such as Calculator does not take Enter, Esc, the arrow keys or shortcuts that are sent to its window either. When a step of the agent presses one there while the app is in front, it goes through the real keyboard in the same way, in Private mode too: it is pressed once, after a last look that the app is still in front. For Enter, Esc and the arrow keys this changes nothing about what is asked first. A shortcut with Ctrl or Alt is asked about first, in [both modes](#normal-and-safe-mode). Letters and digits are still sent to the window. In Background mode and with `OPENHANDRAIL_BACKGROUND_INPUT=1` every key is, so such an app still does nothing with Enter or Esc there.
 
-Every instant command still passes through the same safety gate, Private mode, Dry run, Guide, confirmations and **Esc Esc**. In Guide it presses and scrolls nothing and tells you what to do yourself. Set `OPENSKYDIVE_INSTANT=0` to turn it off.
+Every instant command still passes through the same safety gate, Private mode, Dry run, Guide, confirmations and **Esc Esc**. In Guide it presses and scrolls nothing and tells you what to do yourself. Set `OPENHANDRAIL_INSTANT=0` to turn it off.

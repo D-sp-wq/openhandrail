@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge.protocol import Command
 from tests.test_local_answers import Told
 from tests.test_sound import FakeSound
 

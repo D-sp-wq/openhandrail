@@ -9,9 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import runs_commands_mac
-from openskydive_bridge.runs_commands import Kind, chord, command_apps_reader
-from openskydive_bridge.runs_commands_mac import MacApps, bundle, with_terminal
+from openhandrail_bridge import runs_commands_mac
+from openhandrail_bridge.runs_commands import Kind, chord, command_apps_reader
+from openhandrail_bridge.runs_commands_mac import MacApps, bundle, with_terminal
 
 SHELL = [{"CFBundleTypeRole": "Shell", "LSItemContentTypes": ["public.unix-executable"]}]
 PS = "/bin/ps"

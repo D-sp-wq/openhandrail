@@ -149,8 +149,8 @@
     "keySetNote": "{variable} is set. To replace it, paste a new key. A variable set in your shell wins.",
     "keyEnvNote": "{variable} is set on this computer and wins over a saved key. To use another key, change it there, then choose Check again.",
     "keyKeychainNote": "Saved in the system keychain. To replace it, paste a new key.",
-    "serverKeySetNote": "A key for this server is set. To replace it, paste a new key. A key in your shell counts only for the server in OPENSKYDIVE_API_BASE.",
-    "serverKeyStore": "Stored in the system keychain for this server. A key in your shell counts only for the server in OPENSKYDIVE_API_BASE.",
+    "serverKeySetNote": "A key for this server is set. To replace it, paste a new key. A key in your shell counts only for the server in OPENHANDRAIL_API_BASE.",
+    "serverKeyStore": "Stored in the system keychain for this server. A key in your shell counts only for the server in OPENHANDRAIL_API_BASE.",
     "keyStoreKeychain": "Stored in the system keychain as {variable}. A variable set in your shell wins.",
     "keyStoreKeychainShort": "It will be saved in the system keychain.",
     "keyCheckError": "Could not check the API key.",
@@ -166,7 +166,7 @@
     "starterLabel": "Try",
     "demoStarter": "Play the 4-step demo",
     "demoSavedBanner": "Demo mode · Plays a scripted walkthrough without clicking.",
-    "demoForcedBanner": "Demo mode (--demo) · Restart without --demo or unset OPENSKYDIVE_FAKE to run a real model.",
+    "demoForcedBanner": "Demo mode (--demo) · Restart without --demo or unset OPENHANDRAIL_FAKE to run a real model.",
     "switchRealModel": "Switch to real model",
     "setupNeededModel": "Missing a task model, an API key or a ChatGPT sign-in for real tasks.",
     "setupNeededPermissions": "Missing macOS permission: {names}.",
@@ -584,7 +584,7 @@
     "keyFound": "Found {variables} on this computer. Your {keyName} account is billed for its use.",
     "useKey": "Use this key",
     "serverReady": "Your chat server is set up",
-    "serverMissing": "Set your chat server up with the OPENSKYDIVE_LIVE variables in docs/live-voice.md, then start OpenHandrail again.",
+    "serverMissing": "Set your chat server up with the OPENHANDRAIL_LIVE variables in docs/live-voice.md, then start OpenHandrail again.",
     "serverFound": "Found your chat server's variables on this computer.",
     "useServer": "Use this server",
     "save": "Save",
@@ -802,6 +802,7 @@
       "needsModifier": "The open shortcut needs Ctrl, Alt, Shift or Win with the key."
     },
     "privacy": {
+      "fullAccess": "Full access is always on: steps run without confirmations, every app is in scope, the agent keeps going while you use the mouse or keyboard, and computer_use code is unrestricted. The switches below are kept for older profiles only and no longer limit tasks.",
       "asking": {
         "title": "When the agent asks",
         "normal": {

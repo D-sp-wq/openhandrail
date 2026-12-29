@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import live_voice, voice_numbers
-from openskydive_bridge.live_port import STEER, STOP, LiveEvent
-from openskydive_bridge.messages import says
+from openhandrail_bridge import live_voice, voice_numbers
+from openhandrail_bridge.live_port import STEER, STOP, LiveEvent
+from openhandrail_bridge.messages import says
 
 from .test_live_voice import App, ear
 

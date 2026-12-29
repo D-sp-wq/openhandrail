@@ -8,13 +8,13 @@ import pytest
 from PIL import Image
 
 import alarm
-from openskydive_bridge.timer_file import load
+from openhandrail_bridge.timer_file import load
 
 
 def desktop() -> Mock:
     x = Mock(root=10)
     x.subtree.return_value = {11}
-    x.name.return_value = "openSkydive alarm"
+    x.name.return_value = "OpenHandrail alarm"
     x.attrs.return_value = (True, 340, 156, 100, 200)
     x.pointer.return_value = (11, 0, 0)
     return x

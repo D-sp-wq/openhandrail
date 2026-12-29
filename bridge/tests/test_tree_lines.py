@@ -4,10 +4,10 @@ import time
 
 import pytest
 
-from openskydive_bridge.element_labels import ElementLabels, same_element, tree_labels
-from openskydive_bridge.gate import needs_confirmation
-from openskydive_bridge.plan_runner import PlanRun, Reply
-from openskydive_bridge.plan_steps import (
+from openhandrail_bridge.element_labels import ElementLabels, same_element, tree_labels
+from openhandrail_bridge.gate import needs_confirmation
+from openhandrail_bridge.plan_runner import PlanRun, Reply
+from openhandrail_bridge.plan_steps import (
     InvalidStep,
     count_shown,
     element_line,
@@ -17,7 +17,7 @@ from openskydive_bridge.plan_steps import (
     read_plan,
     words_of,
 )
-from openskydive_bridge.tree_lines import Element, elements_on, pieces_on, shared_role
+from openhandrail_bridge.tree_lines import Element, elements_on, pieces_on, shared_role
 
 from .test_plan_runner import instant, press
 from .test_plan_runner import plan as calculator_plan

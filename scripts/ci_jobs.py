@@ -18,13 +18,13 @@ NO_JOB_READS = ("docs/", "assets/", "qa/local-model/", "qa/screen_probe/", "qa/u
                 ".github/CODEOWNERS", ".github/dependabot.yml", "LICENSE", "CITATION.cff", ".gitignore")
 
 PAGE = ("src/", "public/", "brand/", "index.html", "package.json", "package-lock.json", "tsconfig.json",
-        "vite.config.ts", "bridge/openskydive_bridge/providers.json", "bridge/openskydive_bridge/messages.json")
+        "vite.config.ts", "bridge/openhandrail_bridge/providers.json", "bridge/openhandrail_bridge/messages.json")
 OVERLAY = (*PAGE, "tests/", "protocol/", "qa/overlay-webkit/",
            "qa/replay/duplex_controller.mjs")
 CORE = ("src-tauri/", "protocol/", "qa/replay/duplex_native.rs", "qa/replay/duplex_windows.rs", "src/i18n/", "scripts/",
-        "bridge/openskydive_bridge/", "bridge/pyproject.toml", "README.md", ".github/pull_request_template.md", ".github/workflows/build.yml",
+        "bridge/openhandrail_bridge/", "bridge/pyproject.toml", "README.md", ".github/pull_request_template.md", ".github/workflows/build.yml",
         "qa/update/in_app.py")
-BRIDGE_CODE = ("bridge/openskydive_bridge/", "bridge/native/", "bridge/pyproject.toml")
+BRIDGE_CODE = ("bridge/openhandrail_bridge/", "bridge/native/", "bridge/pyproject.toml")
 BRIDGE = ("bridge/", "protocol/")
 SCREEN_STREAM = (*BRIDGE, "scripts/build-screen-stream.sh", "scripts/build-exe.ps1", "scripts/build-linux.sh",
                  "scripts/check_runtime.py", "scripts/linux-packages.txt", "src-tauri/tauri.screen-stream-win.conf.json",
@@ -55,9 +55,9 @@ READS = {
                        "scripts/computer-use.ref"),
     "linux-remote-start": (*APP, *DRIVER, "bridge/tests/__init__.py", "bridge/tests/jiuwen_stand_ins.py",
                            "scripts/setup-agent.sh", "qa/linux-remote-start/", "qa/isolated_x11.py"),
-    "qa-demo": ("qa/demo/", "qa/live/", "bridge/openskydive_bridge/watch_click.py",
-                "bridge/openskydive_bridge/watch_area.py", "bridge/openskydive_bridge/agent_choice.py",
-                "bridge/openskydive_bridge/jiuwen_agent.py"),
+    "qa-demo": ("qa/demo/", "qa/live/", "bridge/openhandrail_bridge/watch_click.py",
+                "bridge/openhandrail_bridge/watch_area.py", "bridge/openhandrail_bridge/agent_choice.py",
+                "bridge/openhandrail_bridge/jiuwen_agent.py"),
     "ui-linux-smoke": (*APP, "qa/linux-smoke/", "qa/isolated_x11.py"),
     "driver-patches-macos": (*DRIVER, "scripts/ci_patch_tests.py"),
     "driver-patches": (*DRIVER, "scripts/ci_patch_tests.py", "scripts/tests/test_computer_use_patches.py", *BRIDGE_CODE,

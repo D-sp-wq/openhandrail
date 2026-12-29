@@ -12,10 +12,10 @@ from PIL import Image
 from tests.test_local_answers import Told
 from tests.test_instant import _wait_for
 
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge.protocol import Command
 
-from openskydive_bridge import computer_capture as capture
-from openskydive_bridge import screen_stream as screen
+from openhandrail_bridge import computer_capture as capture
+from openhandrail_bridge import screen_stream as screen
 
 
 @pytest.fixture
@@ -167,7 +167,7 @@ async def test_display_changes_never_save_or_retry(desktop: MagicMock, change: s
 @pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("swiftc"), reason="Needs the Mac Swift compiler")
 def test_native_startup_failure_distinguishes_denial(tmp_path: Path) -> None:
     package = Path(__file__).parents[1] / "native" / "screen-stream"
-    logic = package / "Sources" / "openskydive-screen-stream" / "CaptureFailure.swift"
+    logic = package / "Sources" / "openhandrail-screen-stream" / "CaptureFailure.swift"
     checks = package / "Tests" / "ScreenTests" / "main.swift"
     binary = tmp_path / "capture-failure"
     subprocess.run(["swiftc", logic, checks, "-o", binary], check=True, timeout=60)

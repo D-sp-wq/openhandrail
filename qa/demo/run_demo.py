@@ -9,9 +9,9 @@ qa/live (calc, form). Every configuration runs every item with the same seeds: r
 runs 1..N warm (--runs N), seed of run i = seeds[i % len(seeds)].
 
 Agents:
-  default        computer-use's own agent (OPENSKYDIVE_AGENT=classic since the jiuwen agent is the default)
-  jiuwen         OPENSKYDIVE_AGENT=jiuwen with OPENSKYDIVE_LOCATE=off (fast path: run_plan, no local model)
-  jiuwen+local   OPENSKYDIVE_AGENT=jiuwen with the local model on (locate, watch_and_click)
+  default        computer-use's own agent (OPENHANDRAIL_AGENT=classic since the jiuwen agent is the default)
+  jiuwen         OPENHANDRAIL_AGENT=jiuwen with OPENHANDRAIL_LOCATE=off (fast path: run_plan, no local model)
+  jiuwen+local   OPENHANDRAIL_AGENT=jiuwen with the local model on (locate, watch_and_click)
   fake[:B]       offline: fake_agent.mjs runs the case module's behavior (good by default; sloppy = a wrong one)
 
 The page judges itself (pages/common.js) and posts its result to server.py; the runner reads it
@@ -128,7 +128,7 @@ AGENTS_REAL = ("default", "jiuwen", "jiuwen+local")
 # bridge is set to provider openrouter and qa/live/anthropic_proxy.py replaces that provider's address with the proxy
 # (QA_OPENROUTER_BASE), so each request is the one a person's bridge sends, prompt-cache marks included. Provider
 # custom at the proxy sent none, and no call read the cache. The model id is given once, by --model, with no default.
-PROVIDER = "openrouter (the product default) through qa/demo/model_proxy.py; bridge setting OPENSKYDIVE_PROVIDER=openrouter"
+PROVIDER = "openrouter (the product default) through qa/demo/model_proxy.py; bridge setting OPENHANDRAIL_PROVIDER=openrouter"
 KEY_VARIABLE = "OPENROUTER_API_KEY"
 MODEL_INVALID = 3  # a worker's exit code when a run's calls were not answered by the model asked for
 CAPABILITY_INVALID = 4  # a worker's exit code when its configuration's tool was not offered after all
@@ -137,7 +137,7 @@ CAPABILITY_INVALID = 4  # a worker's exit code when its configuration's tool was
 # the suite starts and recorded in meta.json. The three configurations then differ by their switches alone.
 MAIN_REF = "origin/main"
 # The continuous-click tool, watch_and_click (main's #40). Per main's README and docs/local-model.md it has no switch
-# of its own: it comes with locate (OPENSKYDIVE_LOCATE=off turns both off), on macOS and Windows, with a readable
+# of its own: it comes with locate (OPENHANDRAIL_LOCATE=off turns both off), on macOS and Windows, with a readable
 # idle time and the model not on the CPU. Its area mode (region) also needs the app in front and the input by
 # kind to be readable, and a client that declares ui ["confirm_picture"] and answers `hands` busy with
 # `hands_ready` (the overlay stepping its bar aside). The probe asks main's own local_tools() with the arguments
@@ -149,15 +149,15 @@ WATCH = {
     "ui": ["confirm_picture"],
     "probe": """
 import logging, os
-from openskydive_bridge.jiuwen_local_tools import local_tools
-from openskydive_bridge.foreground import front_reader
+from openhandrail_bridge.jiuwen_local_tools import local_tools
+from openhandrail_bridge.foreground import front_reader
 lines = []
 class _Keep(logging.Handler):
     def emit(self, record):
         lines.append(record.getMessage())
-logging.getLogger("openskydive_bridge").addHandler(_Keep())
-logging.getLogger("openskydive_bridge").setLevel(logging.INFO)
-env = {k: v for k, v in os.environ.items() if k != "OPENSKYDIVE_LOCATE_PRELOAD"}  # build, do not load the model
+logging.getLogger("openhandrail_bridge").addHandler(_Keep())
+logging.getLogger("openhandrail_bridge").setLevel(logging.INFO)
+env = {k: v for k, v in os.environ.items() if k != "OPENHANDRAIL_LOCATE_PRELOAD"}  # build, do not load the model
 _none = lambda *a, **k: None
 tools, _ = local_tools(env, _none, _none, _none, step=_none, holds=lambda: 0, front=front_reader(),
                        revoke=_none, user_moved=_none, hands_busy=_none, hands_free=_none)
@@ -354,7 +354,7 @@ def run_real_worker(a) -> None:
                 seed = [int(s) for s in a.seeds.split(",")][n % len(a.seeds.split(","))]
                 t_run = time.time()
                 base = {"item": item, "agent": a.agent, "label": f"{a.agent}-{item}", "run": n, "cold": n == 0,
-                        "seed": seed, "role": spec["role"], "model": os.environ.get("OPENSKYDIVE_MODEL")}
+                        "seed": seed, "role": spec["role"], "model": os.environ.get("OPENHANDRAIL_MODEL")}
                 skip = control_skip(spec, bt)
                 if skip:
                     rec = {**base, "skipped": skip, "ok": None, "valid": False}
@@ -412,7 +412,7 @@ def watch_endings(folder: Path, known: set[Path]) -> list[dict] | None:
     """Each watch_and_click call in the bridge's run logs that are new since `known`: its `ended` code (watch_click._WHY's
     keys, such as limit_seconds or too_slow; "?" when the line has none, as on the bridge's invalid and unsafe paths)
     and its `clicks` (None when the line has none), and nothing else of it; None when no run log was written (a
-    bridge without one, or OPENSKYDIVE_RUN_LOGS=off)."""
+    bridge without one, or OPENHANDRAIL_RUN_LOGS=off)."""
     new = set(folder.glob("*.jsonl")) - known
     if not new:
         return None
@@ -629,7 +629,7 @@ def run_real_once(bt, bridge, server, item, n, seed, out, scratch, confirm) -> d
     logs_before = set(bridge.logs.glob("*.jsonl"))
     t0 = time.time()
     start = {"type": "start", "task": tag, "text": spec["text"], "mode": "act"}
-    ui = os.environ.get("OPENSKYDIVE_AGENT") == "jiuwen" and not os.environ.get("OPENSKYDIVE_LOCATE") \
+    ui = os.environ.get("OPENHANDRAIL_AGENT") == "jiuwen" and not os.environ.get("OPENHANDRAIL_LOCATE") \
         and not os.environ.get("DEMO_NO_WATCH")
     if ui:  # jiuwen+local: say this client can show the area mode's question with its picture
         start["ui"] = WATCH["ui"]
@@ -719,9 +719,9 @@ def run_real_once(bt, bridge, server, item, n, seed, out, scratch, confirm) -> d
 
 
 def knows_classic(checkout: Path) -> bool:
-    """Whether the bridge in this checkout takes OPENSKYDIVE_AGENT=classic (older ones stop on it). The name lived in
+    """Whether the bridge in this checkout takes OPENHANDRAIL_AGENT=classic (older ones stop on it). The name lived in
     jiuwen_agent.py until #175 moved it to agent_choice.py; reading only the first ran `default` as jiuwen since."""
-    package = Path(checkout) / "bridge" / "openskydive_bridge"
+    package = Path(checkout) / "bridge" / "openhandrail_bridge"
     return any((package / name).is_file() and 'CLASSIC = "classic"' in (package / name).read_text(encoding="utf-8")
                for name in ("agent_choice.py", "jiuwen_agent.py"))
 
@@ -732,26 +732,26 @@ def agent_env(agent: str, model: str, port: int | None, src: Path | None = None,
     before they were merged."""
     import run as live_run  # qa/live/run.py: driver_env (the computer-use driver's settings)
 
-    env = live_run.driver_env({"OPENSKYDIVE_MODEL": model})
-    for k in ("OPENSKYDIVE_AGENT", "OPENSKYDIVE_API_BASE", "OPENSKYDIVE_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY",
-              KEY_VARIABLE, "QA_ANTHROPIC_BASE", "QA_OPENROUTER_BASE", "OPENSKYDIVE_LOCATE", "OPENSKYDIVE_LOCATE_PRELOAD", "OPENSKYDIVE_LOCATE_BACKEND"):
+    env = live_run.driver_env({"OPENHANDRAIL_MODEL": model})
+    for k in ("OPENHANDRAIL_AGENT", "OPENHANDRAIL_API_BASE", "OPENHANDRAIL_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY",
+              KEY_VARIABLE, "QA_ANTHROPIC_BASE", "QA_OPENROUTER_BASE", "OPENHANDRAIL_LOCATE", "OPENHANDRAIL_LOCATE_PRELOAD", "OPENHANDRAIL_LOCATE_BACKEND"):
         env.pop(k, None)
     if port is not None:  # The Qwen brain uses its own relay.
-        env.update(OPENSKYDIVE_PROVIDER="openrouter", QA_OPENROUTER_BASE=f"http://127.0.0.1:{port}/api/v1",
+        env.update(OPENHANDRAIL_PROVIDER="openrouter", QA_OPENROUTER_BASE=f"http://127.0.0.1:{port}/api/v1",
                    **{KEY_VARIABLE: os.environ[KEY_VARIABLE]})
     agent = base_agent(agent)
     if agent == "default" and knows_classic(src or REPO):
         # The default agent of these results is computer-use's own, which is the classic one since the jiuwen agent
         # became the default; a bridge from before that runs it with the variable unset.
-        env["OPENSKYDIVE_AGENT"] = "classic"
+        env["OPENHANDRAIL_AGENT"] = "classic"
     if agent.startswith("jiuwen"):
-        env["OPENSKYDIVE_AGENT"] = "jiuwen"
-        env["OPENSKYDIVE_LOCATE"] = "off" if agent == "jiuwen" else ""
+        env["OPENHANDRAIL_AGENT"] = "jiuwen"
+        env["OPENHANDRAIL_LOCATE"] = "off" if agent == "jiuwen" else ""
         if agent == "jiuwen+local":
-            env.pop("OPENSKYDIVE_LOCATE")
+            env.pop("OPENHANDRAIL_LOCATE")
             # Load the model when the agent is built (about 2 s), not at the first locate (about 4.5 s more), and
             # name the backend so the run says what it used (line 2b's advice for this Mac).
-            env.update(OPENSKYDIVE_LOCATE_PRELOAD="1", OPENSKYDIVE_LOCATE_BACKEND="mlx")
+            env.update(OPENHANDRAIL_LOCATE_PRELOAD="1", OPENHANDRAIL_LOCATE_BACKEND="mlx")
             if watch and WATCH["switch"]:
                 env[WATCH["switch"]] = WATCH["value"]
             if not watch:  # --no-watch: locate alone, the client does not offer the area mode's picture either
@@ -851,8 +851,8 @@ def preflight(a, agents) -> list[str]:
     a.capabilities = {}
     for agent in agents:
         src = Path(a.src_checkouts[agent]["path"]) if agent in a.src_checkouts else REPO
-        if Path(a.bridge_python).exists():  # the model this checkout's bridge uses when OPENSKYDIVE_MODEL is unset
-            r = subprocess.run([a.bridge_python, "-c", "import openskydive_bridge.model_config as c; "
+        if Path(a.bridge_python).exists():  # the model this checkout's bridge uses when OPENHANDRAIL_MODEL is unset
+            r = subprocess.run([a.bridge_python, "-c", "import openhandrail_bridge.model_config as c; "
                                 "print(c.DEFAULT_PROVIDER, c.DEFAULT_MODEL)"], capture_output=True, text=True, cwd=src / "bridge")
             a.bridge_defaults[agent] = r.stdout.strip() or "unknown: " + r.stderr.strip()[-120:]
         if Path(a.bridge_python).exists() and os.environ.get(KEY_VARIABLE):
@@ -865,8 +865,8 @@ def preflight(a, agents) -> list[str]:
 
 # What means someone else is using the desktop right now, judged by what a process runs, not by what its command
 # line mentions (a shell or a test that only names the bridge does not count):
-#   a running bridge (python -m openskydive_bridge) and every process under it,
-#   a desk script below run by python, or the openskydive CLI's `run` (qa/live's click benchmark),
+#   a running bridge (python -m openhandrail_bridge) and every process under it,
+#   a desk script below run by python, or the openhandrail CLI's `run` (qa/live's click benchmark),
 #   the computer-use driver itself (an active driver session).
 DESK_SCRIPTS = ("qa/live/run.py", "qa/live/e2e.py", "qa/live/smoke.py", "qa/live/diag_bridge.py", "qa/live/bridge_task.py", "qa/live/spoken.py",
                 "qa/local-model/locate_bench.py", "qa/local-model/window_read.py", "qa/local-model/click_bench.py",
@@ -898,14 +898,14 @@ def desk_user(cmd: str) -> str | None:
     if not tokens:
         return None
     exe = tokens[0].rsplit("/", 1)[-1]
-    if exe == "openskydive" and len(tokens) > 1 and tokens[1] == "run":
-        return "openskydive run"
+    if exe == "openhandrail" and len(tokens) > 1 and tokens[1] == "run":
+        return "openhandrail run"
     if not _PYTHON.match(exe):
         return None  # a shell, an editor, pytest's own runner...: mentioning a name is not using the desktop
     rest = tokens[1:]
     for i, t in enumerate(rest):
         if t == "-m":
-            return "bridge" if i + 1 < len(rest) and rest[i + 1] == "openskydive_bridge" else None
+            return "bridge" if i + 1 < len(rest) and rest[i + 1] == "openhandrail_bridge" else None
         if t.startswith("-"):
             continue
         script = next((d for d in DESK_SCRIPTS if t == d or t.endswith("/" + d)), None)
@@ -1052,7 +1052,7 @@ def run_real(a, agents, items, out: Path) -> int:
         time.sleep(1.0)
         for agent in agents:
             src = Path(a.src_checkouts[agent]["path"]) if agent in a.src_checkouts else None
-            # cwd is the bridge's checkout: `python -m openskydive_bridge` imports from the working directory first
+            # cwd is the bridge's checkout: `python -m openhandrail_bridge` imports from the working directory first
             rc = subprocess.run([a.bridge_python, str(Path(__file__)), "--worker", "--agent", agent, "--items", ",".join(items),
                                  "--runs", str(a.runs), "--seeds", a.seeds, "--confirm", a.confirm, "--out", str(out)],
                                 cwd=(src or REPO) / "bridge", env=agent_env(agent, a.model, port, src, not a.no_watch)).returncode

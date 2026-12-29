@@ -5,11 +5,11 @@ use crate::keys::KeyVault;
 use crate::said::Said;
 use crate::settings::Settings;
 
-pub const BACKEND: &str = "OPENSKYDIVE_LIVE_BACKEND";
-pub const BASE: &str = "OPENSKYDIVE_LIVE_CHAT_API_BASE";
-pub const MODEL: &str = "OPENSKYDIVE_LIVE_CHAT_MODEL";
-pub const KEY: &str = "OPENSKYDIVE_LIVE_CHAT_API_KEY";
-pub const VISION: &str = "OPENSKYDIVE_LIVE_CHAT_VISION";
+pub const BACKEND: &str = "OPENHANDRAIL_LIVE_BACKEND";
+pub const BASE: &str = "OPENHANDRAIL_LIVE_CHAT_API_BASE";
+pub const MODEL: &str = "OPENHANDRAIL_LIVE_CHAT_MODEL";
+pub const KEY: &str = "OPENHANDRAIL_LIVE_CHAT_API_KEY";
+pub const VISION: &str = "OPENHANDRAIL_LIVE_CHAT_VISION";
 pub const VARIABLES: [&str; 5] = [BACKEND, BASE, MODEL, KEY, VISION];
 
 struct Server {

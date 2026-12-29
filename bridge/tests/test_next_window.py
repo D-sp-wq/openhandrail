@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import app_switch, foreground, window_size
+from openhandrail_bridge import app_switch, foreground, window_size
 from tests.test_local_answers import Told
 from tests.test_show_app import NewProcess
 from tests.test_windows_switch import Desktop
@@ -79,7 +79,7 @@ def test_other_words(words: str) -> None:
 
 @pytest.mark.parametrize("reason", ["tool", "inactive", "cloaked", "untitled", "taskbar", "own"])
 def test_what_alt_tab_leaves_out_is_passed_over(desk: Desk, reason: str) -> None:
-    desk.windows.insert(1, (44, "", {"taskbar": "Explorer", "own": "openSkydive"}.get(reason, "Panel")))
+    desk.windows.insert(1, (44, "", {"taskbar": "Explorer", "own": "OpenHandrail"}.get(reason, "Panel")))
     desk.styles[44] = {"tool": TOOL, "inactive": INACTIVE, "own": TOPMOST}.get(reason, 0)
     for where, kind in ((desk.hidden, "cloaked"), (desk.untitled, "untitled"), (desk.shell, "taskbar")):
         if reason == kind:

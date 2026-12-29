@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from openskydive_bridge.app_switch import lookup, resolve
-from openskydive_bridge.computer_media import settled
-from openskydive_bridge.foreground import MacForeground
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge.app_switch import lookup, resolve
+from openhandrail_bridge.computer_media import settled
+from openhandrail_bridge.foreground import MacForeground
+from openhandrail_bridge.protocol import Command
 from tests.live_desktop import hosted
 from tests.test_local_answers import Told
 

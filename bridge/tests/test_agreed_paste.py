@@ -10,10 +10,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import driver_patches
-from openskydive_bridge.confirmation import Confirmations
-from openskydive_bridge.real_agent import Call
-from openskydive_bridge.runs_commands import Apps, names
+from openhandrail_bridge import driver_patches
+from openhandrail_bridge.confirmation import Confirmations
+from openhandrail_bridge.real_agent import Call
+from openhandrail_bridge.runs_commands import Apps, names
 
 from .test_always_ask import authorizer_for
 from .test_terminal_input_asks import Steps, window
@@ -180,7 +180,7 @@ async def test_a_driver_without_the_patch_gets_nothing_new(kind, monkeypatch):
 
 
 async def test_a_call_of_the_model_s_with_that_argument_is_refused():
-    from openskydive_bridge.real_agent import screen
+    from openhandrail_bridge.real_agent import screen
 
     steps = Steps("text area shell", apps=LINUX)
     outcome = await screen({"title": "Paste", "code": paste(LINES), "_agreed_paste": LINES}, steps.authorize)

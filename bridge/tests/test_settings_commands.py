@@ -5,10 +5,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import session as session_mod
-from openskydive_bridge.commands.settings import requested
-from openskydive_bridge.protocol import Command
-from openskydive_bridge.scope import EveryApp, OneApp
+from openhandrail_bridge import session as session_mod
+from openhandrail_bridge.commands.settings import requested
+from openhandrail_bridge.protocol import Command
+from openhandrail_bridge.scope import EveryApp, OneApp
 from tests.test_local_answers import Told, _wait_for
 
 

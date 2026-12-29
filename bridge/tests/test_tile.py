@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import foreground, session, window_size, window_tile
+from openhandrail_bridge import foreground, session, window_size, window_tile
 from tests.test_local_answers import Told
 
 

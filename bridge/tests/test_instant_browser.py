@@ -12,8 +12,8 @@ from instant_commands import (  # noqa: E402
     BY_NAME, SIDEWAYS, STEPS, brave_steps, edge_steps, named_steps, reveal_steps, steps_for, Seen, Step, Tab, Window, faults, leaves_the_page, loads_again, lost_bookmarks, nothing, scrolling, scrolls, scrolls_a_page, shows, tabs, text, zooms,
 )
 
-from openskydive_bridge import commands, weather  # noqa: E402
-from openskydive_bridge.instant import match  # noqa: E402
+from openhandrail_bridge import commands, weather  # noqa: E402
+from openhandrail_bridge.instant import match  # noqa: E402
 
 PAGE = Tab("One", width=1000, scroll=500, bottom=4000, loaded=1.0, text="abc", values="5,50", view=600)
 START = Window(("a", "b", "c"), PAGE)
@@ -321,7 +321,7 @@ def test_accessible_named_checks_require_direct_clicks(platform, flags):
 @pytest.mark.parametrize("platform", ["linux", "win32", "darwin"])
 def test_a_far_text_must_come_into_view_and_nothing_else_may_change(platform: str) -> None:
     english, chinese, _, folded, *_ = reveal_steps(platform)
-    told = "“Delivery dates” is in view." if platform == "win32" else "openSkydive did not confirm that it is in view."
+    told = "“Delivery dates” is in view." if platform == "win32" else "OpenHandrail did not confirm that it is in view."
     shown = now(scroll=3400, texts=("Delivery dates",))
     assert not faults(english, START, START, seen(shown, said=told))
     assert faults(english, START, START, seen(shown, said="Done.")) and faults(english, START, START, seen(shown, said=told, model_calls=1))

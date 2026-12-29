@@ -5,8 +5,8 @@ import itertools
 
 import pytest
 
-from openskydive_bridge.voice_decide import grounded
-from openskydive_bridge.voice_numbers import quote_differs
+from openhandrail_bridge.voice_decide import grounded
+from openhandrail_bridge.voice_numbers import quote_differs
 
 WORDS = ("帮我", "算", "一下", "12", "乘以", "7")
 

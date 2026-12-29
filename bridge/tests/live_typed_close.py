@@ -6,11 +6,11 @@ import sys
 
 import pytest
 
-from openskydive_bridge import app_switch, close_app, foreground
-from openskydive_bridge.computer_media import settled
-from openskydive_bridge.driver import Driving
-from openskydive_bridge.protocol import Command
-from openskydive_bridge.real_desktop import ComputerUseDesktop
+from openhandrail_bridge import app_switch, close_app, foreground
+from openhandrail_bridge.computer_media import settled
+from openhandrail_bridge.driver import Driving
+from openhandrail_bridge.protocol import Command
+from openhandrail_bridge.real_desktop import ComputerUseDesktop
 from tests.live_desktop import hosted
 from tests.live_windows_switch import active_app
 from tests.test_local_answers import Told, _wait_for

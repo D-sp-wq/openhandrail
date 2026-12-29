@@ -8,13 +8,13 @@ import time
 
 import pytest
 
-from openskydive_bridge.app_bindings import Bindings
-from openskydive_bridge.authorizer import WRITE_THE_NUMBER
-from openskydive_bridge.element_check import ElementCheck
-from openskydive_bridge.gate import Gate
-from openskydive_bridge.plan_runner import Reply
-from openskydive_bridge.real_agent import Call, screen
-from openskydive_bridge.scope import EveryApp
+from openhandrail_bridge.app_bindings import Bindings
+from openhandrail_bridge.authorizer import WRITE_THE_NUMBER
+from openhandrail_bridge.element_check import ElementCheck
+from openhandrail_bridge.gate import Gate
+from openhandrail_bridge.plan_runner import Reply
+from openhandrail_bridge.real_agent import Call, screen
+from openhandrail_bridge.scope import EveryApp
 
 from .test_always_ask import authorizer_for
 

@@ -11,12 +11,12 @@ import asyncio
 import time
 from types import SimpleNamespace
 
-from openskydive_bridge import element_check
-from openskydive_bridge.authorizer import MENU_CLOSES
-from openskydive_bridge.element_check import ElementCheck, Target
-from openskydive_bridge.jiuwen_agent import JiuwenAgent, ToolkitDesktop
-from openskydive_bridge.plan_runner import Reply
-from openskydive_bridge.task_outcome import TaskOutcome
+from openhandrail_bridge import element_check
+from openhandrail_bridge.authorizer import MENU_CLOSES
+from openhandrail_bridge.element_check import ElementCheck, Target
+from openhandrail_bridge.jiuwen_agent import JiuwenAgent, ToolkitDesktop
+from openhandrail_bridge.plan_runner import Reply
+from openhandrail_bridge.task_outcome import TaskOutcome
 
 from .test_always_ask import authorizer_for
 from .test_menu_closes_on_ask import TREE, press
@@ -86,7 +86,7 @@ async def test_the_model_s_own_element_read_keeps_the_menu_and_the_result_checks
 # ---- the computer_use check's log and time limit --------------------------------------------------------------
 
 async def test_a_call_on_an_element_by_number_that_is_not_checked_is_logged_by_its_shape_only():
-    from openskydive_bridge.real_agent import screen
+    from openhandrail_bridge.real_agent import screen
 
     marks = []
     check = ElementCheck(lambda code: None, lambda n: ["button Next"], saw_element=lambda r: None, saw=lambda r: None,

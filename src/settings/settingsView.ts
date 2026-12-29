@@ -760,6 +760,7 @@ export async function createSettingsView(root: HTMLElement, api: SettingsApi, in
     async privacy(into) {
       const text = settingsText().privacy;
       into.append(
+        el("p", { class: "hint", "data-part": "full-access" }, [text.fullAccess]),
         el("h3", {}, [text.asking.title]),
         askingModes(text.asking),
         toggle(text.all, "confirmAll"),

@@ -7,11 +7,11 @@ from contextlib import closing
 
 import pytest
 
-from openskydive_bridge import x11
-from openskydive_bridge.computer_lock import lock_for
-from openskydive_bridge.computer_media import settled
-from openskydive_bridge.local_agent import ANSWERS_WITHIN_S
-from openskydive_bridge.protocol import Command
+from openhandrail_bridge import x11
+from openhandrail_bridge.computer_lock import lock_for
+from openhandrail_bridge.computer_media import settled
+from openhandrail_bridge.local_agent import ANSWERS_WITHIN_S
+from openhandrail_bridge.protocol import Command
 from tests.live_desktop import hosted, prompts
 from tests.test_instant import _wait_for
 from tests.test_local_answers import Told

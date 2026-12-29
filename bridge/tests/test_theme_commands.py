@@ -8,10 +8,10 @@ from unittest.mock import MagicMock, Mock
 import pytest
 from tests.test_local_answers import Command, Told, _wait_for
 
-from openskydive_bridge import computer_appearance, local_agent
-from openskydive_bridge.computer_appearance import appearance_control
-from openskydive_bridge.instant import appearance
-from openskydive_bridge.scope import OneApp
+from openhandrail_bridge import computer_appearance, local_agent
+from openhandrail_bridge.computer_appearance import appearance_control
+from openhandrail_bridge.instant import appearance
+from openhandrail_bridge.scope import OneApp
 
 
 @pytest.mark.parametrize("words, dark", [

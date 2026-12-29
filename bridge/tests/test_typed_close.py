@@ -3,10 +3,10 @@ from collections.abc import Callable
 
 import pytest
 
-from openskydive_bridge import close_app, session
-from openskydive_bridge.driver import Driving
-from openskydive_bridge.protocol import Command
-from openskydive_bridge.scope import EveryApp, OneApp
+from openhandrail_bridge import close_app, session
+from openhandrail_bridge.driver import Driving
+from openhandrail_bridge.protocol import Command
+from openhandrail_bridge.scope import EveryApp, OneApp
 from tests.test_close_window import Desk
 from tests.test_local_answers import Told, _wait_for
 from tests.test_mac_theme import WaitingPlanner

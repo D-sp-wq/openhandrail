@@ -20,8 +20,8 @@ from websockets.sync.server import serve  # noqa: E402
 from tests import live_path  # noqa: E402, F401 - makes qa/live importable
 import instant_browser  # noqa: E402
 import instant_pages  # noqa: E402
-from openskydive_bridge import instant  # noqa: E402
-from openskydive_bridge.runs_commands import Apps  # noqa: E402
+from openhandrail_bridge import instant  # noqa: E402
+from openhandrail_bridge.runs_commands import Apps  # noqa: E402
 from instant_commands import SIDEWAYS, STEPS, Tab, Window, scrolling  # noqa: E402
 from instant_live import Clock  # noqa: E402
 from instant_pages import DevTools, bookmarks_in, page, port_in, titles_in, window_in  # noqa: E402
@@ -291,7 +291,7 @@ class Parts:
         self.done: list[str] = []
         self.bridge_env: dict[str, str] = {}
         self.kept = kept  # bookmarks in Chrome's file once it quit
-        self.env, self.requests = {"OPENSKYDIVE_TEST_MODEL": "stand-in", "OPENSKYDIVE_RUN_LOGS": "off"}, []
+        self.env, self.requests = {"OPENHANDRAIL_TEST_MODEL": "stand-in", "OPENHANDRAIL_RUN_LOGS": "off"}, []
 
     def part(self, name: str):
         parts = self
@@ -345,7 +345,7 @@ def test_the_script_opens_everything_and_closes_it_again(monkeypatch, tmp_path, 
     assert instant_browser.main() == code
     assert parts.done == ["model", "film", "film starts", "browser ('--no-sandbox',)", "bridge", f"session {closes}", "said reset zoom",
                           "browser quits", "bridge closed", "browser closed", "model closed", "film saved as film.gif"]
-    assert parts.bridge_env == {**parts.env, "OPENSKYDIVE_RUN_LOGS": str(out.resolve() / "logs"), "OPENSKYDIVE_WEATHER": "met.no"}
+    assert parts.bridge_env == {**parts.env, "OPENHANDRAIL_RUN_LOGS": str(out.resolve() / "logs"), "OPENHANDRAIL_WEATHER": "met.no"}
     assert instant_browser.os.environ == {} and (out / "events.jsonl").exists()
     total = len(STEPS) + len(SIDEWAYS) + 2 if platform == "linux" else COUNT
     assert capsys.readouterr().out == f"warm-up: PASS  1 'reset zoom' (act) 1.00 s: Zoomed.\n{said}{total - count} of {total} commands did what they say\n"
@@ -361,10 +361,10 @@ def test_a_bridge_that_does_not_start_leaves_nothing_open(monkeypatch, tmp_path)
         raise OSError("no such program")
 
     monkeypatch.setattr(instant_browser, "Bridge", no_bridge)
-    monkeypatch.setattr(instant_browser.os, "environ", {"OPENSKYDIVE_WEATHER": "off"})
+    monkeypatch.setattr(instant_browser.os, "environ", {"OPENHANDRAIL_WEATHER": "off"})
     with pytest.raises(OSError):
         instant_browser.run(tmp_path, ())
-    assert instant_browser.os.environ == {"OPENSKYDIVE_WEATHER": "off"}
+    assert instant_browser.os.environ == {"OPENHANDRAIL_WEATHER": "off"}
     assert parts.done[-3:] == ["browser closed", "model closed", "film saved as film.gif"]
 
 
@@ -408,11 +408,13 @@ def test_selected_browser_uses_the_same_isolated_profile_in_both_windows(monkeyp
     program.touch(mode=0o755)
     monkeypatch.setenv("PATH", str(tmp_path))
     monkeypatch.setenv("ProgramFiles(x86)", str(tmp_path))
-    monkeypatch.setenv("OPENSKYDIVE_TEST_BROWSER", name)
+    monkeypatch.setenv("OPENHANDRAIL_TEST_BROWSER", name)
     chrome = FakeChrome()
     browser, _ = opened(monkeypatch, chrome)
     try:
-        assert [command[0] for command in chrome.starts] == [str(program)] * 2
+        # PATHEXT may supply .EXE for a file named .exe. Verify both the path and the file.
+        assert [Path(command[0]) for command in chrome.starts] == [program] * 2
+        assert all(program.samefile(command[0]) for command in chrome.starts)
         assert all(f"--user-data-dir={chrome.profile}" in command for command in chrome.starts)
     finally:
         browser.close()
@@ -422,7 +424,7 @@ def test_selected_browser_uses_the_same_isolated_profile_in_both_windows(monkeyp
 def test_missing_browser_stops_before_opening_a_different_browser(monkeypatch, tmp_path, name, program):
     monkeypatch.setenv("PATH", str(tmp_path))
     monkeypatch.setenv("ProgramFiles(x86)", str(tmp_path))
-    monkeypatch.setenv("OPENSKYDIVE_TEST_BROWSER", name)
+    monkeypatch.setenv("OPENHANDRAIL_TEST_BROWSER", name)
     chrome = FakeChrome()
     with pytest.raises(FileNotFoundError, match=program):
         opened(monkeypatch, chrome)

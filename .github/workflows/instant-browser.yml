@@ -42,13 +42,13 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  OPENSKYDIVE_TEST_NAMED: ${{ inputs.named }}
+  OPENHANDRAIL_TEST_NAMED: ${{ inputs.named }}
   PYTHONUTF8: "1"
 
 jobs:
   linux:
     env:
-      OPENSKYDIVE_TEST_BROWSER: ${{ inputs.brave && 'brave' || 'chrome' }}
+      OPENHANDRAIL_TEST_BROWSER: ${{ inputs.brave && 'brave' || 'chrome' }}
     if: ${{ !inputs.layouts && !inputs.edge && !inputs.candidate }}
     strategy:
       fail-fast: false
@@ -90,7 +90,7 @@ jobs:
 
   windows:
     env:
-      OPENSKYDIVE_TEST_BROWSER: ${{ inputs.edge && 'edge' || 'chrome' }}
+      OPENHANDRAIL_TEST_BROWSER: ${{ inputs.edge && 'edge' || 'chrome' }}
     if: ${{ !inputs.layouts && (!inputs.brave || inputs.edge) }}
     runs-on: windows-latest
     timeout-minutes: 25

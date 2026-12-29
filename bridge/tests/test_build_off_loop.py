@@ -11,9 +11,9 @@ import time
 
 import pytest
 
-from openskydive_bridge.jiuwen_agent import JiuwenAgent
-from openskydive_bridge.real_agent import RealAgent
-from openskydive_bridge.run_log import VARIABLE as RUN_LOGS
+from openhandrail_bridge.jiuwen_agent import JiuwenAgent
+from openhandrail_bridge.real_agent import RealAgent
+from openhandrail_bridge.run_log import VARIABLE as RUN_LOGS
 
 from .test_session import Hands, Overlay, event
 

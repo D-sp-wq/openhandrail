@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import mac_automation as mac
+from openhandrail_bridge import mac_automation as mac
 
 
 @pytest.mark.parametrize("result, consent", [

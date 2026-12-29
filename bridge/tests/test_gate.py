@@ -1,6 +1,6 @@
 import pytest
 
-from openskydive_bridge import (
+from openhandrail_bridge import (
     app_selector,
     first_look,
     open_first,
@@ -10,8 +10,8 @@ from openskydive_bridge import (
     voice_screen,
     window_frames,
 )
-from openskydive_bridge.code_check import check
-from openskydive_bridge.gate import (
+from openhandrail_bridge.code_check import check
+from openhandrail_bridge.gate import (
     points_globally,
     continues_drag,
     drags_held,
@@ -29,7 +29,7 @@ from openskydive_bridge.gate import (
     takes_over_input,
     used_global_input,
 )
-from openskydive_bridge.scope import EveryApp, OneApp
+from openhandrail_bridge.scope import EveryApp, OneApp
 
 
 @pytest.mark.parametrize(

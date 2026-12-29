@@ -7,15 +7,15 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import code_loop, driver_patches, session as session_mod
-from openskydive_bridge.driver import Driving
-from openskydive_bridge.instant import ABORT_PREFIX, MARKER_SENT, MARKER_VERIFIED, Target
-from openskydive_bridge.live_port import LiveEvent
-from openskydive_bridge.live_voice import LiveVoice
-from openskydive_bridge.messages import Message
-from openskydive_bridge.run import Run
-from openskydive_bridge.scope import EveryApp
-from openskydive_bridge.session import Session
+from openhandrail_bridge import code_loop, driver_patches, session as session_mod
+from openhandrail_bridge.driver import Driving
+from openhandrail_bridge.instant import ABORT_PREFIX, MARKER_SENT, MARKER_VERIFIED, Target
+from openhandrail_bridge.live_port import LiveEvent
+from openhandrail_bridge.live_voice import LiveVoice
+from openhandrail_bridge.messages import Message
+from openhandrail_bridge.run import Run
+from openhandrail_bridge.scope import EveryApp
+from openhandrail_bridge.session import Session
 
 from .test_instant import FailIfCalledPlanner, FakeDesktop, RecordingPlanner
 from .test_live_voice import App, call
@@ -300,7 +300,7 @@ async def test_pause_other_local_commands(words: str, decision: str, mode: str) 
         await app.session.close()
 
 
-@pytest.mark.parametrize("request_text", ["search GitHub for SkyDive", "用谷歌搜索 SkyDive"])
+@pytest.mark.parametrize("request_text", ["search GitHub for Handrail", "用谷歌搜索 Handrail"])
 @pytest.mark.parametrize("mode", ["dry", "guide", "act"])
 async def test_website_voice_only_reads_the_generic_preview(request_text: str, mode: str) -> None:
     app = Commands(FakeDesktop(), FailIfCalledPlanner(), False, ())
@@ -314,7 +314,7 @@ async def test_website_voice_only_reads_the_generic_preview(request_text: str, m
         assert opened and not words
     else:
         assert not opened and len(words) == 1
-        assert app.of("done")[0].fields["summary"] in words[0] and "SkyDive" not in words[0]
+        assert app.of("done")[0].fields["summary"] in words[0] and "Handrail" not in words[0]
 
 @pytest.mark.parametrize("request_text", ["pause the music", "下一首", "dark mode on", "关闭深色模式", "take a screenshot", "截图", "lock the screen", "锁屏"])
 @pytest.mark.parametrize("mode, success", [("guide", True), ("dry", True), ("act", True), ("act", False)])

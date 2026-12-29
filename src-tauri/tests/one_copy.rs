@@ -4,14 +4,14 @@ use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use openskydive_lib::one_copy::{say_it_runs, start, Asks, Running, Start};
+use openhandrail_lib::one_copy::{say_it_runs, start, Asks, Running, Start};
 
-const APP: &str = env!("CARGO_BIN_EXE_openskydive");
+const APP: &str = env!("CARGO_BIN_EXE_openhandrail");
 const PATIENCE: Duration = Duration::from_secs(10);
 /// Far longer than a start takes, for a slow CI machine.
 const SOON: Duration = Duration::from_secs(60);
 /// Names the folder to the test process that plays a copy of the app.
-const COPY_ON: &str = "OPENSKYDIVE_TEST_COPY_ON";
+const COPY_ON: &str = "OPENHANDRAIL_TEST_COPY_ON";
 
 fn first(folder: &Path) -> (Running, Asks) {
     match start(folder, PATIENCE).unwrap() {
@@ -331,8 +331,8 @@ fn app_ends(home: &Path, arguments: &[&str]) -> Output {
     let mut app = Ended(
         Command::new(APP)
             .args(arguments)
-            .env("OPENSKYDIVE_HOME", home)
-            .env("OPENSKYDIVE_FAKE", "1")
+            .env("OPENHANDRAIL_HOME", home)
+            .env("OPENHANDRAIL_FAKE", "1")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()

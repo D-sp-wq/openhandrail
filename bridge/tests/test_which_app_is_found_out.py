@@ -1,4 +1,4 @@
-"""What openSkydive cannot tell at first about where a step's input goes, it finds out by itself (Windows).
+"""What OpenHandrail cannot tell at first about where a step's input goes, it finds out by itself (Windows).
 
 The person is not asked, and the step is not given back to the model, because other programs are slow to read, because
 the app's number is from the task before, or because the app is closed. A terminal is asked about all the same.
@@ -10,14 +10,14 @@ import time
 
 import pytest
 
-from openskydive_bridge import authorizer
-from openskydive_bridge.arbiter import pause_button, stop
-from openskydive_bridge.closed_last import CLOSED_LAST
-from openskydive_bridge.first_look import look_code
-from openskydive_bridge.plan_runner import PlanRun, Reply
-from openskydive_bridge.real_agent import RealAgent
-from openskydive_bridge.runs_commands import MAY_HAVE_MOVED, Apps
-from openskydive_bridge.runs_commands_windows import Process, Window, WindowsApps
+from openhandrail_bridge import authorizer
+from openhandrail_bridge.arbiter import pause_button, stop
+from openhandrail_bridge.closed_last import CLOSED_LAST
+from openhandrail_bridge.first_look import look_code
+from openhandrail_bridge.plan_runner import PlanRun, Reply
+from openhandrail_bridge.real_agent import RealAgent
+from openhandrail_bridge.runs_commands import MAY_HAVE_MOVED, Apps
+from openhandrail_bridge.runs_commands_windows import Process, Window, WindowsApps
 
 from .test_closed_last import CLOSED, OPENED, WRITE, _raw
 from .test_harmless_asks import Run
@@ -362,7 +362,7 @@ async def test_a_step_not_run_is_done_by_the_same_app_under_another_name_and_end
     run = await listed(computer())
     looks_with(run, lambda code: (False, "Error: no such app"))
     read_before(run, "计算器")
-    assert (await run.step("Add", 'computer.app("Rechner").type_text("1")')).startswith("Not run: openSkydive could not read")
+    assert (await run.step("Add", 'computer.app("Rechner").type_text("1")')).startswith("Not run: OpenHandrail could not read")
     assert run.step.not_done()
     assert await go(run, f'computer.app("计算器").type_text("1")') is None
     assert run.step.not_done() is None

@@ -2,9 +2,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import window_size
-from openskydive_bridge.protocol import Command
-from openskydive_bridge.scope import EveryApp, OneApp
+from openhandrail_bridge import window_size
+from openhandrail_bridge.protocol import Command
+from openhandrail_bridge.scope import EveryApp, OneApp
 from tests.test_local_answers import Told, _wait_for
 
 

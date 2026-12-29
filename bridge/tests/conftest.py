@@ -10,9 +10,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from openskydive_bridge import messages
-from openskydive_bridge.messages import Message
-from openskydive_bridge.protocol import Event
+from openhandrail_bridge import messages
+from openhandrail_bridge.messages import Message
+from openhandrail_bridge.protocol import Event
 
 ANSWER = {
     "id": "stand-in",
@@ -50,6 +50,26 @@ def model_server() -> Iterator[tuple[str, list[dict]]]:
 
 
 @pytest.fixture
+def non_windows_authorizer(monkeypatch):
+    """Runs the Authorizer as on macOS/Linux, whatever the host is.
+
+    On a Windows host the Authorizer's foreground-shortcut rule reads the real desktop's foreground window
+    (``foreground.shortcut_window``), so plain gate tests would depend on whatever window happens to be in front.
+    Test modules that do not test that rule opt in with ``pytest.mark.usefixtures("non_windows_authorizer")``;
+    ``test_foreground_shortcut.py`` sets ``authorizer.sys.platform = "win32"`` and its own window reader itself.
+    """
+    from openhandrail_bridge import authorizer
+
+    class Sys:
+        platform = "darwin"
+
+        def __getattr__(self, name):
+            return getattr(sys, name)
+
+    monkeypatch.setattr(authorizer, "sys", Sys())
+
+
+@pytest.fixture
 def pass_time(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
     """Moves the running loop's clock forward, so that a limit ends exactly when the test says."""
     def forward(seconds: float) -> None:
@@ -63,7 +83,7 @@ def pass_time(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
 @pytest.fixture(autouse=True)
 def _no_earlier_imports():
     """code_check.KNOWN holds what earlier calls imported, process-wide: each test starts with none."""
-    from openskydive_bridge import code_check
+    from openhandrail_bridge import code_check
 
     code_check.KNOWN.clear()
     yield
@@ -73,13 +93,13 @@ def _no_earlier_imports():
 @pytest.fixture(autouse=True)
 def _no_default_browser(monkeypatch):
     """No test reads this computer's default browser (test_default_browser.py says what Windows answers)."""
-    monkeypatch.setattr("openskydive_bridge.default_browser.name", lambda: None)
+    monkeypatch.setattr("openhandrail_bridge.default_browser.name", lambda: None)
 
 
 @pytest.fixture(autouse=True)
 def _no_early_driver(monkeypatch):
     """On Windows the driver's server starts beside the agent's build: no test starts the one installed here."""
-    from openskydive_bridge.real_agent import RealAgent
+    from openhandrail_bridge.real_agent import RealAgent
 
     def none(self):
         raise RuntimeError("no driver in a test")
@@ -92,15 +112,15 @@ def _driver_patched(monkeypatch, request):
     """The tests stand in for the driver (or run an unpatched one): the check for its patches is
     test_driver_patches.py's to test."""
     if request.node.get_closest_marker("driver_patches") is None:
-        monkeypatch.setattr("openskydive_bridge.driver_patches.REQUIRED", {})
-        monkeypatch.setattr("openskydive_bridge.driver_patches.shortcut_driver_ready", lambda: True)
+        monkeypatch.setattr("openhandrail_bridge.driver_patches.REQUIRED", {})
+        monkeypatch.setattr("openhandrail_bridge.driver_patches.shortcut_driver_ready", lambda: True)
         # Nor does a test depend on whether the driver installed here has patch 0009, which adds a mark to each call: one
         # about the marks says so itself (test_element_baseline_marks.py).
-        monkeypatch.setattr("openskydive_bridge.driver_patches.offers_element_baseline", lambda: False)
+        monkeypatch.setattr("openhandrail_bridge.driver_patches.offers_element_baseline", lambda: False)
         # Nor on patch 0011, which offers the ear two more fields on Linux and Windows (test_open_first.py).
-        monkeypatch.setattr("openskydive_bridge.driver_patches.offers_closed_apps", lambda: False)
+        monkeypatch.setattr("openhandrail_bridge.driver_patches.offers_closed_apps", lambda: False)
         # Tests opt into driver-side shortcut checks explicitly.
-        monkeypatch.setattr("openskydive_bridge.driver_patches.offers_ask_first", lambda: False)
+        monkeypatch.setattr("openhandrail_bridge.driver_patches.offers_ask_first", lambda: False)
 
 
 @pytest.fixture(autouse=True)
@@ -108,7 +128,7 @@ def _driver_without_quick_options(monkeypatch):
     """Tests run as with a driver that lacks patch 0002's options, whatever is installed and on whatever system: on
     Windows with the patched driver, the loop's clicks and background reads would carry them, and the tests' code
     shapes and stand-in reads are the plain ones. Tests of the options set ``driver_options.supported`` themselves."""
-    from openskydive_bridge import driver_options
+    from openhandrail_bridge import driver_options
 
     monkeypatch.setattr(driver_options, "supported", lambda: False)
     monkeypatch.setattr(driver_options, "element_click_supported", lambda option: False)  # patches 0013, 0027
@@ -153,7 +173,7 @@ def _own_sentences_have_codes(monkeypatch):
 
     def note(event: Event, kind: str, fields: dict = {}) -> None:  # noqa: B006 - only read
         made(event, kind, fields)
-        if not sys._getframe(1).f_globals["__name__"].startswith("openskydive_bridge."):
+        if not sys._getframe(1).f_globals["__name__"].startswith("openhandrail_bridge."):
             return  # an event a test makes itself
         texts = [(name, fields.get(name)) for name in READ.get(kind, ())]
         bare.extend(f"{kind}.{name}: {text}" for name, text in texts

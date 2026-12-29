@@ -7,7 +7,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/slow-click.yml
-      - bridge/openskydive_bridge/late_answer.py
+      - bridge/openhandrail_bridge/late_answer.py
       - qa/demo/demo_platform.py
       - qa/live/bridge_task.py
       - qa/live/form_page.py

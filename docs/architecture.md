@@ -1,8 +1,26 @@
-[← openSkydive](../README.md) · [All guides](README.md)
+[← 云螭 · OpenHandrail](../README.md) · [All guides](README.md)
 
 # Agent architecture
 
-openSkydive has two ways to turn what you say into clicks and keys. In one, the model that picks the actions gets
+## OpenHandrail desktop
+
+The Tauri 2 shell hosts Vite-built TypeScript and DOM views. The main panel owns the task state. On each relevant
+change, [shellSync](../src/ui/shellSync.ts) compares [an explicit frame](../src/core/overlayFrame.ts) with the previous
+one. Only the phase, interface locale, status line and visible guide travel to the read-only windows. The shell
+retains a snapshot for late subscribers. Drafts, history and the voice session stay out of that frame.
+This is local window synchronization. The Python event protocol is unchanged.
+
+- [Native companion](../src-tauri/src/app/mascot.rs) manages placement, visibility, size and input passthrough.
+  [Pose transitions](../src/mascot/state.ts) prioritize task phases over idle timers. The [view](../src/ui/mascotView.ts)
+  connects pointer events to the shell and exposes the current status to assistive technology.
+- [Voice budget](../bridge/openhandrail_bridge/voice_ledger.py) and [image processing](../bridge/openhandrail_bridge/live_pictures.py)
+  are independent of the model loop. [Authorization](../bridge/openhandrail_bridge/authorizer.py) checks for active user
+  input before asynchronous checks on model-selected input steps in Act mode, and again before dispatch.
+- Inherited names such as `openhandrail_bridge` identify the upstream engine.
+
+## Task engines
+
+OpenHandrail has two ways to turn what you say into clicks and keys. In one, the model that picks the actions gets
 text. In the other, it hears your speech.
 
 | Name | How it works | Settings → Models → How tasks run |
@@ -64,7 +82,7 @@ computer.
   model call took 0.85 s, against 0.53 s.
 - A spoken number that you correct can be refused. For "1231, no, 1232" the voice model quoted only a part of the sentence,
   and the bridge's number check refused all three runs.
-  [#341](https://github.com/ThinkFlowLab/openSkydive/pull/341) accepts more of these quotes. An early version of it got two
+  [#341](https://github.com/openhandrail/openhandrail/pull/341) accepts more of these quotes. An early version of it got two
   of three runs right, and the merged version has not been run in this test.
 - One experimental brain on the same Mac took 34.8 s on the mail task, in a single run. A cloud brain took 13.0 s in that
   earlier round.
@@ -139,7 +157,7 @@ slower than these runs, with a smaller lead for end-to-end or none. Every run, t
 
 ## Option F: everything on the Mac (research)
 
-F is not in the app. Its code and records are in a [draft pull request](https://github.com/Yunaik/openSkydive/pull/4).
+F is not in the app. Its code and records are in a [draft pull request](https://github.com/Yunaik/OpenHandrail/pull/4).
 It is a cascaded design with both models on the Mac: Parakeet turns speech into text, and Qwen4 35B-A3B (4-bit) looks at
 a new picture of the window for each step and picks the action.
 

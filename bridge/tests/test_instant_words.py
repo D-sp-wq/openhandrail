@@ -9,22 +9,22 @@ from pathlib import Path
 
 import pytest
 
-from openskydive_bridge import authorizer, driver_patches, session as session_mod
-from openskydive_bridge.commands import ALL
-from openskydive_bridge.commands.shortcut import chord_of, shown_keys
-from openskydive_bridge.instant import Target, plan
-from openskydive_bridge.instant_agent import InstantAgent
-from openskydive_bridge.messages import Message
-from openskydive_bridge.protocol import Command, Event
-from openskydive_bridge.runs_commands import Apps
-from openskydive_bridge.scope import EveryApp
+from openhandrail_bridge import authorizer, driver_patches, session as session_mod
+from openhandrail_bridge.commands import ALL
+from openhandrail_bridge.commands.shortcut import chord_of, shown_keys
+from openhandrail_bridge.instant import Target, plan
+from openhandrail_bridge.instant_agent import InstantAgent
+from openhandrail_bridge.messages import Message
+from openhandrail_bridge.protocol import Command, Event
+from openhandrail_bridge.runs_commands import Apps
+from openhandrail_bridge.scope import EveryApp
 
 from .test_instant import FailIfCalledPlanner, FakeDesktop, RecordingPlanner, _chrome_session, _wait_for
 
 KEY = "sk-" + "a1" * 12
 RAW = f"ComputerUseError: key_press failed in window 4242\nwith {KEY}\nEffect: possible"
-NOT_FINISHED = {"next tab": "openSkydive could not finish this command: Switch to next tab.",
-                "下一个标签页": "openSkydive 未能完成此命令：切换到下一个标签页。"}
+NOT_FINISHED = {"next tab": "OpenHandrail could not finish this command: Switch to next tab.",
+                "下一个标签页": "OpenHandrail 未能完成此命令：切换到下一个标签页。"}
 
 
 @pytest.fixture(autouse=True)
@@ -217,7 +217,7 @@ async def test_a_command_whose_app_is_not_known_in_time_says_why(monkeypatch, tm
     await session.handle(Command("start", {"task": "t", "text": "next tab", "mode": "act"}))
     failed = await _wait_for(events, "failed")
     await session.close()
-    assert failed.fields["reason"] == ("This step was not done: Switch to next tab. openSkydive could not find out in time which app "
+    assert failed.fields["reason"] == ("This step was not done: Switch to next tab. OpenHandrail could not find out in time which app "
                                        "would get the input.") and desktop.calls == []
     assert failed.fields["reason"].code == "failed.appNotReadInTime"
     assert _finished(tmp_path)["error_kind"] == "app_not_read_in_time"

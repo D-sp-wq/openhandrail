@@ -15,8 +15,8 @@ Checks (each returns ok, what it saw, and the fix when it fails):
   driver          the same, from this process's environment (the fast agent's own driver use).
   calc-click      input through the driver takes effect: Calculator opened, the key 7 typed (display must read 7),
                   its All Clear button clicked by element (display must read 0) (skipped with --no-input). Run in the default agent's env.
-  capture         SkydiveCapture.app delivers one frame (Screen Recording for that app).
-  input-tap       SkydiveInput.app starts its listen-only tap (Input Monitoring for that app).
+  capture         HandrailCapture.app delivers one frame (Screen Recording for that app).
+  input-tap       HandrailInput.app starts its listen-only tap (Input Monitoring for that app).
   click-model     the local click model loads and answers once on the captured frame.
 The last three belong to the fast agent (agent/, PR #6); without agent/ in the checkout they are skipped
 with a note.
@@ -33,7 +33,7 @@ REPO = HERE.parent.parent
 NO_AX = "accessibility permission unavailable"
 NO_SCREEN = "screen recording permission denied"
 CLEAR_LABELS = ("全部清除", "All Clear", "AC", "清除", "Clear")
-FAST = (REPO / "agent" / "openskydive").is_dir()  # the fast agent (PR #6) is in this checkout
+FAST = (REPO / "agent" / "openhandrail").is_dir()  # the fast agent (PR #6) is in this checkout
 NO_FAST = "this checkout has no agent/, so the fast agent's checks are skipped"
 
 
@@ -144,9 +144,9 @@ def check_capture() -> Result:
     global _frame
     t = time.time()
     try:
-        from openskydive.streams.screen import ScreenStream, ScreenRecordingPermissionError, helper_path
+        from openhandrail.streams.screen import ScreenStream, ScreenRecordingPermissionError, helper_path
     except ImportError as e:
-        return Result("capture", False, f"openskydive not importable: {e}", "install agent[...] into this venv")
+        return Result("capture", False, f"openhandrail not importable: {e}", "install agent[...] into this venv")
     app = Path(helper_path()).parents[2]
     if not app.exists():
         return Result("capture", False, f"{app} not built", "cd agent && native/build.sh")
@@ -167,9 +167,9 @@ def check_capture() -> Result:
 def check_input_tap() -> Result:
     t = time.time()
     try:
-        from openskydive.executor.watch import InputWatch, InputMonitoringPermissionError
+        from OpenHandrail.executor.watch import InputWatch, InputMonitoringPermissionError
     except ImportError as e:
-        return Result("input-tap", False, f"openskydive not importable: {e}", "install agent[...] into this venv")
+        return Result("input-tap", False, f"openhandrail not importable: {e}", "install agent[...] into this venv")
     w = InputWatch(on_user=lambda ev: None)
     app = w.helper.parents[2]
     try:
@@ -189,7 +189,7 @@ def check_click_model() -> Result:
     t = time.time()
     try:
         import numpy as np
-        from openskydive.loop.engines import default_engine, load_engine
+        from openhandrail.loop.engines import default_engine, load_engine
         name = default_engine()
         engine = load_engine(name)
         pixels = _frame if _frame is not None else np.zeros((448, 448, 4), np.uint8)

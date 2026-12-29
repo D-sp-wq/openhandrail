@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import selected_rename as rename
+from openhandrail_bridge import selected_rename as rename
 from tests.test_local_answers import Told
 
 

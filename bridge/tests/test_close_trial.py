@@ -53,7 +53,7 @@ async def test_empty_list_proof_with_a_driver_notice(change: str) -> None:
 async def test_similar_app_name_cannot_receive_confirmation(monkeypatch: pytest.MonkeyPatch, language: str) -> None:
     desk = Desk(("one", "Notepad", 7, 3))
     told = ready(monkeypatch, desk, "win32")
-    monkeypatch.setattr("openskydive_bridge.session.question_for", lambda title: "Close the window of “Notepad++”?")
+    monkeypatch.setattr("openhandrail_bridge.session.question_for", lambda title: "Close the window of “Notepad++”?")
     try:
         with pytest.raises(AssertionError):
             await trial.confirm(told, "Notepad", trial.request("win32", language))

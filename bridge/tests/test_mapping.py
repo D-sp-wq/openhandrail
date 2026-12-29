@@ -1,5 +1,5 @@
-from openskydive_bridge.mapping import MAX_TITLE, EventMapper
-from openskydive_bridge.protocol import Event
+from openhandrail_bridge.mapping import MAX_TITLE, EventMapper
+from openhandrail_bridge.protocol import Event
 
 
 def mapper():

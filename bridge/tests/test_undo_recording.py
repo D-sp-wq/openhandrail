@@ -6,13 +6,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from openskydive_bridge import code_loop, undo_recording
-from openskydive_bridge.arbiter import pause_button, resume_button, voice_resume, voice_soft_hold
-from openskydive_bridge.id_ledger import STALE_IDS
-from openskydive_bridge.live_brain import translate
-from openskydive_bridge.plan_steps import Expect, Step, step_code
-from openskydive_bridge.real_agent import RealAgent
-from openskydive_bridge.undo_log import NotKept, UndoLog, Why
+from openhandrail_bridge import code_loop, undo_recording
+from openhandrail_bridge.arbiter import pause_button, resume_button, voice_resume, voice_soft_hold
+from openhandrail_bridge.id_ledger import STALE_IDS
+from openhandrail_bridge.live_brain import translate
+from openhandrail_bridge.plan_steps import Expect, Step, step_code
+from openhandrail_bridge.real_agent import RealAgent
+from openhandrail_bridge.undo_log import NotKept, UndoLog, Why
 from tests.test_always_ask import authorizer_for
 from tests.test_driver_session import tool_output  # noqa: F401 - openJiuwen's ToolOutput, or a stand-in where it is not installed
 

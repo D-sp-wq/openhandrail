@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from openskydive_bridge.quoted_text import closed_quotes
+from openhandrail_bridge.quoted_text import closed_quotes
 
 MARK, QUOTE = re.compile(r"(?=“)"), re.compile(r"“(?P<words>[^”\n]+)(?P<closed>”?)")
 

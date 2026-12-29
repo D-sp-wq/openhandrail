@@ -9,12 +9,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from openskydive_bridge import computer_brightness, computer_media, session as session_mod
-from openskydive_bridge.commands.brightness import target
-from openskydive_bridge.computer_brightness import Dimming, for_platform
-from openskydive_bridge.instant import brightness_wish
-from openskydive_bridge.protocol import Command
-from openskydive_bridge.scope import EveryApp, OneApp
+from openhandrail_bridge import computer_brightness, computer_media, session as session_mod
+from openhandrail_bridge.commands.brightness import target
+from openhandrail_bridge.computer_brightness import Dimming, for_platform
+from openhandrail_bridge.instant import brightness_wish
+from openhandrail_bridge.protocol import Command
+from openhandrail_bridge.scope import EveryApp, OneApp
 from tests.test_local_answers import Told, _wait_for
 
 

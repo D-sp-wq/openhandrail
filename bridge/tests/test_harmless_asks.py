@@ -11,14 +11,16 @@ import time
 
 import pytest
 
-from openskydive_bridge import authorizer
-from openskydive_bridge.arbiter import pause_button, resume_button
-from openskydive_bridge.chords import risky_chord
-from openskydive_bridge.runs_commands import Apps, Kind, names
-from openskydive_bridge.runs_commands_windows import Process, Window, WindowsApps
+from openhandrail_bridge import authorizer
+from openhandrail_bridge.arbiter import pause_button, resume_button
+from openhandrail_bridge.chords import risky_chord
+from openhandrail_bridge.runs_commands import Apps, Kind, names
+from openhandrail_bridge.runs_commands_windows import Process, Window, WindowsApps
 
 from .test_always_ask import authorizer_for
 from .test_runs_commands_windows import CONSOLE, DESKTOP, EXPLORER, NOTE, NOTEPAD, Fake
+
+pytestmark = pytest.mark.usefixtures("non_windows_authorizer")
 
 MISJUDGED = pytest.mark.xfail(strict=True, reason="asked about, or counted as a terminal, though it is harmless")
 
@@ -107,8 +109,8 @@ async def test_a_terminal_by_its_number_is_asked_about():
 
 # --- which programs are open terminals -------------------------------------------------------------------------------
 
-APP = Process(90, 10, "openskydive.exe")
-BAR = Window(900, 90, "Tauri Window", "openSkydive")
+APP = Process(90, 10, "OpenHandrail.exe")
+BAR = Window(900, 90, "Tauri Window", "OpenHandrail")
 TOOL = Process(91, 10, "tool.exe")
 OVERLAY = Window(910, 91, "ItsOwnOverlay")
 

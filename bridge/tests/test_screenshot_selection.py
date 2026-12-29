@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from openskydive_bridge import computer_folders, explorer_selection, windows_folders
+from openhandrail_bridge import computer_folders, explorer_selection, windows_folders
 
 IMAGE = Path("Pictures/Screenshots/Screenshot $x' [文].png")
 
@@ -31,7 +31,7 @@ def test_explorer_requires_all_permissions_and_verified_selection(monkeypatch, r
     monkeypatch.setattr("subprocess.Popen", launch)
     assert windows_folders.select_screenshot(IMAGE, Mock(side_effect=permission)) is ok
     assert process.stdin.getvalue() == sent
-    assert launch.call_args.kwargs["env"]["OPENSKYDIVE_IMAGE"] == str(IMAGE)
+    assert launch.call_args.kwargs["env"]["OPENHANDRAIL_IMAGE"] == str(IMAGE)
     assert launch.call_args.kwargs["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
     assert all(str(IMAGE) not in arg for arg in launch.call_args.args[0])
 
