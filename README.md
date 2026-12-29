@@ -11,7 +11,7 @@ Describe a task by voice or text. The assistant can inspect your screen, suggest
 
 ## Quick start
 
-1. For Windows, use the [source build](#development). The native target also supports macOS and Linux. This revision has been built on Windows.
+1. Install the [Windows installer](#download) (v0.3.4). The native target also supports macOS and Linux; this revision has been built on Windows.
 2. Click Xiaochi or press **Alt + Space** on Windows. Choose **Demo** in model settings to see a scripted task. Use a test window with no personal data.
 3. For real tasks, set up the Python runtime and choose a model with both vision and tool calling. Check your exact model's capabilities. Local Ollama or LM Studio and compatible remote endpoints are supported. A remote provider may receive screen content, task text or audio and may charge for requests.
 4. Tasks run in **Full access** by default: every app is in scope, steps are not gated by confirmations, and code restrictions are off. You can still start with **Dry run** or **Guide** to preview what the agent would do.
@@ -20,17 +20,24 @@ Describe a task by voice or text. The assistant can inspect your screen, suggest
 
 ## Download
 
-This checkout has no configured signed release channel. Automatic and manual update checks are disabled. A local build requires the matching source tree and runtime. The older installers in the repository do not contain this revision.
+[Download the Windows installer](https://github.com/D-sp-wq/openhandrail/releases/latest/download/OpenHandrail_0.3.4_x64-setup.exe) (v0.3.4, x64, about 107 MB). It contains the app and the bundled agent runtime, so it runs without a checkout.
 
-### Historical upstream installers only
+The installer is unsigned: SmartScreen warns on first run (More info > Run anyway). In-app automatic and manual update checks are disabled; get new versions from the [Releases page](https://github.com/D-sp-wq/openhandrail/releases).
 
-The upstream [SHA256SUMS](https://github.com/openhandrail/openhandrail/releases/latest/download/SHA256SUMS) applies only to the matching upstream release. Never use it to verify a Yunchi build. For an upstream file you already trust, compare the exact filename and digest from the same release. The hexadecimal comparison ignores case.
+### Verify the download
 
-| System | Run in the directory containing the file and checksum list |
+Run this in the directory containing the installer. The expected SHA256 is in the release's `SHA256SUMS.txt` and below.
+
+| System | Command |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash OpenHandrail-Windows-setup.exe -Algorithm SHA256` |
-| Linux | `sha256sum -c --ignore-missing SHA256SUMS` |
-| macOS | `shasum -a 256 -c --ignore-missing SHA256SUMS` |
+| Windows PowerShell | `Get-FileHash OpenHandrail_0.3.4_x64-setup.exe -Algorithm SHA256` |
+| Linux / macOS | `sha256sum OpenHandrail_0.3.4_x64-setup.exe` |
+
+```
+9917f405f725352743033e1d05ac8c6a0d330a0d33d945c5d83dc0d1b6af9407  OpenHandrail_0.3.4_x64-setup.exe
+```
+
+The upstream [SHA256SUMS](https://github.com/openhandrail/openhandrail/releases/latest/download/SHA256SUMS) applies only to the matching upstream release. Never use it to verify a Yunchi build.
 
 ## Development
 

@@ -14,13 +14,34 @@
 
 ## 第一次使用
 
-1. 按下方说明构建 Windows 版本。仓库原有安装包不包含本次改动，当前版本尚未配置签名发布渠道，手动和自动更新均已停用。
+1. 从[下载](#下载)一节安装 Windows 安装包，或按下方说明自行构建。
 2. 单击小螭或按 **Alt + 空格** 打开面板。先在模型设置中选用演示模式，熟悉任务流程。快捷键冲突时，可在设置中修改。
 3. 准备一个没有私人信息的测试窗口。实际执行需要完整的代理运行环境，以及同时支持图像输入和工具调用的模型。可使用本机 Ollama、LM Studio，或者配置兼容服务的地址与模型 ID。使用国内服务时，请逐一核对模型能力、费用和数据处理方式。
 4. 先用模拟运行查看计划。模拟运行不会代你点击或键入，但仍可能读取屏幕、请求模型。云端服务可能收到任务文本、屏幕内容或语音并产生费用。
 5. 任务默认以**完全访问**运行：不限制应用范围，不弹出确认，代码不做额外限制。仍可先选**模拟运行**或**指引模式**预览助手准备怎么做。如果选择本机 Ollama 模型且服务未启动，OpenHandrail 会自动拉起本地 Ollama。
 
 **紧急停止请连按两次 Esc。** 也可从托盘暂停或恢复。移动鼠标或使用键盘不会让任务暂停。桌宠保持静音，麦克风和语音回复需在设置中单独管理。
+
+## 下载
+
+[下载 Windows 安装包](https://github.com/D-sp-wq/openhandrail/releases/latest/download/OpenHandrail_0.3.4_x64-setup.exe)（v0.3.4，x64，约 107 MB），内含应用与代理运行时，装完即用，无需源码目录。
+
+安装包未签名：SmartScreen 首次运行会警告，请点「更多信息 → 仍要运行」。应用内自动与手动更新检查均已停用，新版本请到 [Releases 页面](https://github.com/D-sp-wq/openhandrail/releases)获取。
+
+### 校验下载
+
+在安装包所在目录执行以下命令，预期 SHA256 见 Release 附带的 `SHA256SUMS.txt` 及下文。
+
+| 系统 | 命令 |
+| --- | --- |
+| Windows PowerShell | `Get-FileHash OpenHandrail_0.3.4_x64-setup.exe -Algorithm SHA256` |
+| Linux / macOS | `sha256sum OpenHandrail_0.3.4_x64-setup.exe` |
+
+```
+9917f405f725352743033e1d05ac8c6a0d330a0d33d945c5d83dc0d1b6af9407  OpenHandrail_0.3.4_x64-setup.exe
+```
+
+上游仓库的 [SHA256SUMS](https://github.com/openhandrail/openhandrail/releases/latest/download/SHA256SUMS) 只适用于对应的上游发行版，不要用它校验云螭构建。
 
 ## 本地构建
 
