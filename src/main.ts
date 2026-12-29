@@ -316,10 +316,24 @@ async function startAlarm(): Promise<void> {
   await refresh();
 }
 
-function startMascot(): void {
+async function startMascot(): Promise<void> {
   const show = createMascotView(root, tauriShell, (run) => requestAnimationFrame(run));
   show(initialState());
+  let shown = true;
+  const refresh = (): void => show.visibility(shown);
+  document.addEventListener("visibilitychange", refresh);
+  if (!inTauri()) return;
   void followOverlay(show);
+  let configured = false;
+  await Promise.all([
+    listenJson<boolean>("mascot-visible", (visible) => { shown = visible; refresh(); }),
+    listenJson<Settings>("settings-changed", (settings) => {
+      configured = true;
+      show.configure(settings);
+    }),
+  ]);
+  const settings = (await tauriShell.invoke("get_settings")) as Settings;
+  if (!configured) show.configure(settings);
 }
 
 async function startSettings(): Promise<void> {

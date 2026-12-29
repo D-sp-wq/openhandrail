@@ -428,8 +428,8 @@
     "voiceNotSetUp": "{voice} 尚未配置。",
     "setUp": "前往设置",
     "mascot": {
-      "ready": "OpenHandrail：准备就绪，点击打开。",
-      "now": "OpenHandrail：{line}",
+      "ready": "小螭已就绪，点击打开云螭。",
+      "now": "小螭：{line}",
       "listening": "正在听",
       "thinking": "思考中",
       "working": "执行中",
@@ -638,6 +638,7 @@
     "label": "系统听写"
   },
   "settings": {
+    "brand": "云螭 OpenHandrail",
     "title": "设置",
     "uiLanguage": "界面语言",
     "save": "保存",
@@ -755,9 +756,12 @@
       "help": "每个任务结束后继续听写，并执行你说的内容。关闭麦克风或操作条后停止。"
     },
     "appearance": {
+      "size": { "label": "桌宠大小", "help": "同步调整窗口和点击区域。", "options": { "small": "小 · 104", "regular": "中 · 136", "large": "大 · 176" } },
+      "opacity": { "label": "不透明度", "help": "鼠标悬停时恢复清晰显示。", "options": { "opaque": "100%", "soft": "80%", "faint": "60%" } },
+      "motion": { "label": "桌宠动效", "help": "小螭始终静音。轻动效仅在互动时播放，静止模式只切换姿态。", "options": { "full": "自然", "quiet": "轻动效", "still": "静止省电" } },
       "mascot": {
-        "label": "显示吉祥物",
-        "help": "吉祥物会显示任务进展。点击可打开面板，拖动可移动位置，右键可隐藏到下次启动。关闭再开启此项可提前恢复显示。"
+        "label": "显示桌宠小螭",
+        "help": "小螭会跟随任务变换姿态。单击打开面板，拖动调整位置，右键可暂时隐藏。关掉再打开此项即可恢复。"
       },
       "mic": {
         "label": "打开面板时开启麦克风",
@@ -904,18 +908,19 @@
   },
   "native": {
     "menu": {
-      "open": "打开 OpenHandrail",
+      "open": "打开云螭 · OpenHandrail",
       "history": "任务历史",
       "settings": "设置…",
       "permissions": "权限与密钥…",
       "setup": "设置与密钥…",
-      "quit": "退出 OpenHandrail",
+      "quit": "退出云螭 · OpenHandrail",
       "update": "发现新版本 {version}",
+      "mascotAppearance": "小螭的外观与动效…",
       "hideMascot": "隐藏到下次启动"
     },
     "windows": {
-      "settings": "OpenHandrail 设置",
-      "welcome": "欢迎使用 OpenHandrail"
+      "settings": "云螭 · OpenHandrail 设置",
+      "welcome": "欢迎使用云螭 · OpenHandrail"
     }
   },
   "providers": {

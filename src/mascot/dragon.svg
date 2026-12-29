@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" stroke="#124948" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="chi">
+  <defs>
+    <linearGradient id="chi-jade" x1=".22" y1="0" x2=".65" y2="1">
+      <stop stop-color="#9af4cf" />
+      <stop offset=".48" stop-color="#54dcb4" />
+      <stop offset="1" stop-color="#1aa69a" />
+    </linearGradient>
+    <linearGradient id="chi-mane" x1=".2" y1="0" x2=".7" y2="1">
+      <stop stop-color="#15b6a2" />
+      <stop offset="1" stop-color="#026060" />
+    </linearGradient>
+    <linearGradient id="chi-gold" x1="0" y1="0" x2=".3" y2="1">
+      <stop stop-color="#fff3ac" />
+      <stop offset="1" stop-color="#f7a634" />
+    </linearGradient>
+    <g id="chi-horn">
+      <path fill="url(#chi-gold)" d="M91 69Q73 52 79 25C81 16 89 17 90 24L93 37Q99 39 105 30C112 25 117 34 110 42L98 53L104 66Z" />
+      <path d="M86 27l1 11" stroke="#fff5ce" stroke-width="3" />
+    </g>
+    <g id="chi-eye">
+      <ellipse cx="90" cy="108" rx="12" ry="16" fill="#10383d" stroke="none" />
+      <path d="M84 117q7 7 13-1" stroke="#45bdb4" stroke-width="3" />
+      <circle cx="86" cy="102" r="4.6" fill="#fff" stroke="none" />
+    </g>
+    <path id="chi-star" d="M0-13Q2-2 11 0Q2 2 0 13Q-2 2-11 0Q-2-2 0-13Z" fill="#ffcf5e" stroke="#935322" stroke-width="2" />
+    <g id="chi-ear">
+      <path fill="url(#chi-jade)" d="M75 78Q63 52 34 57Q37 84 63 91Z" />
+      <path fill="#ffe3ab" stroke-width="2.5" d="M66 80Q59 68 46 67Q55 81 66 80Z" />
+    </g>
+  </defs>
+  <ellipse class="chi-shadow" cx="125" cy="224" rx="84" ry="10" fill="#103c46" opacity=".2" stroke="none" />
+  <g class="chi-cloud" fill="#f2fcf7" stroke="#87cabe" stroke-width="3">
+    <path d="M48 228C21 227 23 204 42 203C48 183 70 186 76 199Q129 174 175 201C181 181 212 185 214 204C236 201 242 225 219 227Z" />
+    <path d="M48 228q22-1 16-14q-4-8-12-2M208 215q-8-6-12 1q-4 9 12 11" />
+  </g>
+  <g class="chi-float">
+    <g class="chi-tail">
+      <path fill="url(#chi-mane)" d="M185 179Q198 165 185 144L201 149Q200 131 187 124Q203 121 212 129Q226 110 218 95Q250 107 238 139Q246 138 248 134Q247 165 214 168Z" />
+      <path stroke="#6beab5" d="M211 158Q228 144 230 122" />
+      <path fill="url(#chi-jade)" d="M119 181C174 214 195 185 206 159Q213 147 220 158C228 193 195 229 135 217Z" />
+      <path d="M168 208Q198 207 211 177" stroke="#fff0bd" stroke-width="7" />
+      <path d="M191 184q7 7 13 1M181 192q5 8 11 4" stroke-width="2.5" stroke="#147d70" />
+    </g>
+    <path fill="url(#chi-jade)" d="M84 128C97 150 61 167 74 195Q87 226 148 216C185 210 168 171 149 153L149 123Z" />
+    <path fill="#fff0c7" d="M109 147Q88 188 119 214Q169 225 159 194L142 143Z" />
+    <path d="M106 171q17 8 39-2M106 186q24 10 45-2M115 204q22 6 39-2" stroke="#dfb679" stroke-width="2.5" />
+    <path fill="url(#chi-jade)" d="M78 190Q64 186 62 203Q60 221 93 218Q110 216 96 206Q94 185 78 190ZM154 194Q145 203 151 215Q181 223 182 210Q183 203 170 201Q164 189 154 194Z" />
+    <path d="M89 216l-3-5M79 216l-2-5M170 216l-2-5M161 216l-1-5" stroke-width="3" />
+    <g class="chi-head">
+      <path fill="url(#chi-mane)" d="M60 87L46 95L57 99Q32 115 23 95Q18 129 51 129Q46 143 30 140Q46 162 75 149Q65 163 55 161Q80 178 100 151L137 153Q155 178 182 159Q169 155 168 148Q195 153 206 130Q187 139 183 122Q203 126 209 101Q192 114 183 91L190 90L166 61Z" />
+      <use href="#chi-horn" />
+      <use href="#chi-horn" transform="translate(240) scale(-1 1)" />
+      <use href="#chi-ear" />
+      <use href="#chi-ear" transform="translate(240) scale(-1 1)" />
+      <path fill="url(#chi-jade)" d="M56 103Q54 51 117 51Q177 47 183 101Q201 117 184 134C161 161 78 163 55 134Q38 120 56 103Z" />
+      <path fill="#fff6d8" stroke="none" d="M56 112Q61 141 106 116H135Q168 139 185 112C198 159 48 171 56 112Z" />
+      <path fill="url(#chi-mane)" d="M91 61Q102 57 106 43Q112 28 130 27Q119 41 127 45Q142 32 156 45Q143 45 138 56Q132 70 113 68L119 60Q103 69 91 61Z" />
+      <path d="M101 58Q111 54 114 45" stroke="#93f2c8" stroke-width="3" />
+      <path fill="url(#chi-gold)" stroke-width="2" d="M120 73L127 81L120 91L113 81Z" />
+      <path d="M68 93Q77 82 90 87M150 87Q163 82 172 93" stroke="#f7fff2" stroke-width="6" />
+      <g class="chi-eyes">
+        <use href="#chi-eye" />
+        <use href="#chi-eye" transform="translate(240) scale(-1 1)" />
+      </g>
+      <path class="chi-closed" display="none" d="M79 110q10-12 22 0M139 110q11-12 22 0" stroke-width="6" />
+      <path d="M64 121l10 2M165 123l10-2" stroke="#ff9d86" stroke-width="7" />
+      <path fill="#fff2cf" stroke-width="3" d="M95 129C91 110 108 109 120 111C135 109 150 112 145 129Q143 143 120 143Q97 143 95 129Z" />
+      <path d="M109 121l-2-2M131 121l2-2M109 131q11 9 22 0" stroke-width="3.5" />
+      <g class="chi-whiskers" stroke-width="3.5" stroke="#b97829">
+        <path d="M97 130C67 115 49 168 21 143Q10 129 22 126Q32 125 28 134M143 130C174 114 181 161 210 144Q223 134 214 128Q205 124 205 134" />
+      </g>
+    </g>
+    <g fill="url(#chi-jade)">
+      <path class="chi-paw" d="M82 163Q89 175 108 166C125 166 122 186 108 188Q85 195 75 178" />
+      <path class="chi-right" d="M155 158Q157 164 145 169C136 178 153 190 164 181Q180 165 165 155" />
+    </g>
+    <g class="chi-work" display="none">
+      <path fill="#285957" d="M90 168H170L162 207H98Z" />
+      <path fill="#aef7da" d="M128 176l12 11-12 11-12-11Z" />
+      <rect x="81" y="205" width="97" height="8" rx="4" fill="#c7f3de" />
+    </g>
+    <g class="chi-alert" display="none">
+      <circle cx="132" cy="182" r="23" fill="url(#chi-gold)" />
+      <path d="M132 169v13m0 11v-1" stroke-width="6" />
+    </g>
+    <g class="chi-idea" display="none">
+      <use href="#chi-star" x="196" y="46" />
+      <use href="#chi-star" x="48" y="34" />
+    </g>
+    <path class="chi-question" display="none" d="M182 29c3-16 30-9 16 4l-6 7m-1 10v1" stroke="#c2842e" stroke-width="7" />
+    <path class="chi-rest" display="none" d="M165 64h13l-13 13h13m6-37h19l-19 17h19" stroke="#429587" stroke-width="5" />
+    <path class="chi-guide" display="none" fill="#ffe59c" d="M166 171l18-10-3-10 32 8-21 26-4-10-20 9Z" />
+    <path class="chi-listen" display="none" d="M193 40q12 7 10 17M201 28q18 9 16 29" stroke="#f2b849" stroke-width="6" />
+    <path class="chi-love" display="none" fill="#ff8e83" stroke="#914c47" d="M194 51C158 25 187 12 194 28C205 11 228 27 194 51Z" />
+  </g>
+</svg>

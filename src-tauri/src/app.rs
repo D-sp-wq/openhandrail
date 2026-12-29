@@ -53,7 +53,7 @@ use crate::update::{self, CheckError, Curl, LastCheck, Os, Update, Version, Wake
 use crate::voice_setup;
 
 mod mascot;
-use mascot::{apply_look, let_agent_click_past_mascot, move_mascot, origin_of_mascot, place_mascot, MASCOT_PX};
+use mascot::{apply_look, let_agent_click_past_mascot, move_mascot, origin_of_mascot, place_mascot};
 
 const BAR: &str = "bar";
 const INK: &str = "ink";
@@ -77,6 +77,7 @@ struct Core {
     /// Whether an area agreement holds Esc as its stop key.
     hands_esc: AtomicBool,
     mascot_away: Mutex<MascotAway>,
+    mascot_size: Mutex<f64>,
     /// The area agreement, while the bar lets the agent's clicks through. Used on the main thread only.
     hands: Mutex<Hands>,
     store: FileStore,
@@ -1011,8 +1012,9 @@ fn hide_mascot(app: &AppHandle) {
 #[tauri::command]
 fn begin_mascot_drag(app: AppHandle, core: tauri::State<'_, Core>) {
     let origin = window(&app, MASCOT).and_then(|mascot| origin_of_mascot(&mascot, &core));
+    let size = *core.mascot_size.lock().unwrap();
     let drag = origin.map(|(area, (x, y))| Drag {
-        from: spot_of((x, y, MASCOT_PX, MASCOT_PX), area.scale),
+        from: spot_of((x, y, size, size), area.scale),
         pointer: pointer(&app),
     });
     *core.mascot_drag_from.lock().unwrap() = drag;
@@ -1025,7 +1027,8 @@ fn drag_mascot(app: AppHandle, core: tauri::State<'_, Core>, dx: f64, dy: f64) {
     let Some(drag) = *core.mascot_drag_from.lock().unwrap() else { return };
     let areas = work_areas(&mascot);
     let (dx, dy) = drag.travelled((dx, dy), pointer(&app), &areas);
-    let spot = dragged(drag.from, dx, dy, &areas, MASCOT_PX, MASCOT_PX);
+    let size = *core.mascot_size.lock().unwrap();
+    let spot = dragged(drag.from, dx, dy, &areas, size, size);
     *core.mascot_spot.lock().unwrap() = Some(spot);
     move_mascot(&mascot, &core);
 }
@@ -2152,6 +2155,7 @@ fn glass_effect() -> tauri::utils::config::WindowEffectsConfig {
 
 /// Kept: on Linux the menu must outlive the call that opens it.
 struct MascotMenu {
+    appearance: MenuItem<tauri::Wry>,
     hide: MenuItem<tauri::Wry>,
     menu: Menu<tauri::Wry>,
 }
@@ -2162,10 +2166,12 @@ fn hides_mascot(menu_choice: &str) -> bool {
 
 fn build_mascot_menu(app: &AppHandle) -> tauri::Result<()> {
     let hide = MenuItemBuilder::with_id(HIDE_MASCOT, native_text_now(app).menu.hide_mascot).build(app)?;
-    let menu = MenuBuilder::new(app).item(&hide).build()?;
-    app.manage(MascotMenu { hide, menu });
+    let appearance = MenuItemBuilder::with_id("mascot-appearance", native_text_now(app).menu.mascot_appearance).build(app)?;
+    let menu = MenuBuilder::new(app).item(&appearance).separator().item(&hide).build()?;
+    app.manage(MascotMenu { appearance, hide, menu });
     // This hears every menu's choices, the tray's too.
     app.on_menu_event(|app, event| {
+        if event.id.as_ref() == "mascot-appearance" { show_settings(app, "appearance"); }
         if hides_mascot(event.id.as_ref()) {
             hide_mascot(app);
         }
@@ -2234,6 +2240,7 @@ fn build_overlay_windows(app: &AppHandle) -> tauri::Result<()> {
     // On Linux the bar's buttons have the system's tooltips.
     #[cfg(not(target_os = "linux"))]
     above_the_dock(&passive(CHIP, "index.html?view=chip").title("OpenHandrail names").build()?.as_ref().window());
+    let mascot_size = *app.state::<Core>().mascot_size.lock().unwrap();
     WebviewWindowBuilder::new(app, MASCOT, WebviewUrl::App("index.html?view=mascot".into()))
         .title("OpenHandrail mascot")
         .transparent(true)
@@ -2248,7 +2255,7 @@ fn build_overlay_windows(app: &AppHandle) -> tauri::Result<()> {
         // Kept out of screen captures, so the agent never sees the overlay in its screenshots.
         .content_protected(hidden_from_capture())
         .accept_first_mouse(true)
-        .inner_size(MASCOT_PX, MASCOT_PX)
+        .inner_size(mascot_size, mascot_size)
         .visible(false)
         .build()?;
     build_mascot_menu(app)?;
@@ -2467,17 +2474,19 @@ fn native_text_now(app: &AppHandle) -> NativeText {
 fn refresh_native_text(app: &AppHandle, language: UiLanguage) {
     refresh_tray(app);
     let words = native_text(language);
-    let renamed = app.state::<MascotMenu>().hide.set_text(words.menu.hide_mascot);
+    let menu = app.state::<MascotMenu>();
+    let renamed = menu.hide.set_text(words.menu.hide_mascot);
+    let appearance = menu.appearance.set_text(words.menu.mascot_appearance);
     let titles = [(SETTINGS, words.windows.settings), (WELCOME, words.windows.welcome)];
     let titled = titles.iter().filter_map(|(label, title)| window(app, label).map(|open| open.set_title(title)));
-    for failed in std::iter::once(renamed).chain(titled).filter_map(Result::err) {
+    for failed in [renamed, appearance].into_iter().chain(titled).filter_map(Result::err) {
         eprintln!("OpenHandrail: could not change a menu or title to the new language: {failed}");
     }
 }
 
 fn tray_menu(app: &AppHandle, update: Option<&Update>) -> tauri::Result<Menu<tauri::Wry>> {
     let words = native_text_now(app).menu;
-    let menu = MenuBuilder::new(app).icon("about", "OpenHandrail", MENU_ICON);
+    let menu = MenuBuilder::new(app).icon("about", "云螭 · OpenHandrail", MENU_ICON);
     let menu = match update {
         Some(update) => menu.text("update", words.update(&update.version)),
         None => menu,
@@ -2495,7 +2504,7 @@ fn tray_menu(app: &AppHandle, update: Option<&Update>) -> tauri::Result<Menu<tau
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let tray = TrayIconBuilder::with_id(TRAY)
         .menu(&tray_menu(app, None)?)
-        .tooltip("OpenHandrail")
+        .tooltip("云螭 · OpenHandrail")
         .show_menu_on_left_click(false);
     // macOS menu bars take a template glyph; Windows trays show the full-colour app icon.
     let tray = if cfg!(target_os = "macos") {
@@ -2963,6 +2972,7 @@ pub fn run() {
                 agent_keys: AtomicBool::new(false),
                 hands_esc: AtomicBool::new(false),
                 mascot_away: Mutex::default(),
+                mascot_size: Mutex::new(in_force.get().mascot_size.pixels()),
                 hands: Mutex::new(Hands::new()),
                 store,
                 live: Mutex::default(),

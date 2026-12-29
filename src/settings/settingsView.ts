@@ -1,3 +1,4 @@
+import dragonUrl from "../mascot/dragon.svg?url";
 import { icon, type IconName } from "../ui/icons";
 import { historyDate, historyMeta, outcomeText, shownRequest } from "../core/format";
 import { DEMO_MODEL, formatModelRef, isDemoModel, type ModelRef } from "../core/modelRef";
@@ -686,8 +687,27 @@ export async function createSettingsView(root: HTMLElement, api: SettingsApi, in
     },
     async appearance(into) {
       const text = settingsText().appearance;
+      const option = <K extends "mascotSize" | "mascotOpacity" | "mascotMotion">(
+        key: K, named: Named & { options: Record<NonNullable<Settings[K]>, string> }, fallback: NonNullable<Settings[K]>,
+      ) => {
+        const control = el("select", { name: key }, Object.entries<string>(named.options).map(([value, title]) => el("option", { value }, [title])));
+        follow((now) => (control.value = now[key] ?? fallback));
+        control.addEventListener("change", () => {
+          const value = control.value;
+          void save(() => ({ [key]: value }), control);
+        });
+        return field(named, control);
+      };
+      const portrait = el("img", { src: dragonUrl, alt: "", width: "96", height: "96" });
+      follow((now) => {
+        portrait.dataset["size"] = now.mascotSize ?? "regular";
+        portrait.dataset["opacity"] = now.mascotOpacity ?? "opaque";
+      });
       into.append(
-        toggle(text.mascot, "showMascot"),
+        el("div", { class: "companion-preview" }, [portrait, toggle(text.mascot, "showMascot")]),
+        option("mascotSize", text.size, "regular"),
+        option("mascotOpacity", text.opacity, "opaque"),
+        option("mascotMotion", text.motion, "full"),
         dictationToggle(text.mic, "micOn"),
       );
       into.append(await startAtLoginRow());
@@ -796,7 +816,7 @@ export async function createSettingsView(root: HTMLElement, api: SettingsApi, in
 
   const brand = el("div", { class: "brand" }, [
     el("img", { src: "/brand/logo.svg", alt: "", width: "28", height: "28" }),
-    el("span", {}, ["OpenHandrail"]),
+    el("span", {}, [settingsText().brand]),
   ]);
 
   const uiLanguage = el("select", { name: "uiLanguage" }, LOCALES.map(([tag, name]) => el("option", { value: tag }, [name])));
@@ -825,6 +845,7 @@ export async function createSettingsView(root: HTMLElement, api: SettingsApi, in
     const current = ++revision;
     const text = settingsText();
     root.lang = displayed;
+    if (brand.lastElementChild) brand.lastElementChild.textContent = text.brand;
     nav.setAttribute("aria-label", text.title);
     uiLanguage.value = displayed;
     nav.replaceChildren(

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { initialState, reduce, type OverlayInput, type OverlayState } from "../src/core/overlayState";
 import { createMascotView, poseFor } from "../src/ui/mascotView";
 
@@ -9,13 +9,13 @@ const working: OverlayInput[] = [...started, { type: "step", task: "t1", n: 1, t
 describe("poseFor", () => {
   it.each([
     ["idle", initialState(), "sitting"],
-    ["listening", state([{ type: "ui/open" }]), "peek"],
-    ["thinking", state(started), "left"],
-    ["working", state(working), "laptop"],
-    ["paused", state([...working, { type: "paused", task: "t1", reason: "r", resumable: true }]), "hop"],
-    ["asking", state([...working, { type: "confirm", task: "t1", id: "c", question: "Send?", allow: "Send" }]), "hop"],
+    ["listening", state([{ type: "ui/open" }]), "listen"],
+    ["thinking", state(started), "think"],
+    ["working", state(working), "work"],
+    ["paused", state([...working, { type: "paused", task: "t1", reason: "r", resumable: true }]), "pause"],
+    ["asking", state([...working, { type: "confirm", task: "t1", id: "c", question: "Send?", allow: "Send" }]), "ask"],
     ["done", state([...working, { type: "done", task: "t1", summary: "ok", steps: 1 }]), "happy"],
-    ["failed", state([...working, { type: "failed", task: "t1", reason: "no", detail: "" }]), "sleepy"],
+    ["failed", state([...working, { type: "failed", task: "t1", reason: "no", detail: "" }]), "confused"],
   ] as const)("is %s → %s", (_name, s, pose) => {
     expect(poseFor(s)).toBe(pose);
   });
@@ -35,19 +35,20 @@ describe("createMascotView", () => {
     show = createMascotView(root, { invoke: async (command, args) => void calls.push([command, args]) }, (run) => frames.push(run));
   });
 
-  it("shows Glide in its pose", () => {
+  it("shows the vector dragon at work", () => {
     show(state(working));
-    expect(root.querySelector("img")?.getAttribute("src")).toBe("/mascot/glide-laptop.svg");
+    expect(root.querySelector(".chi-work")).not.toBeNull();
+    expect(root.querySelector("button")?.dataset.pose).toBe("work");
   });
 
-  it("plays the crash again for each failure", () => {
+  it("returns to the confused pose after recovery", () => {
     const failed = state([...working, { type: "failed", task: "t1", reason: "no", detail: "" }]);
     show(failed);
     show(failed);
-    expect(root.querySelector("img")?.getAttribute("src")).toBe("/mascot/glide-sleepy.svg?crash=1");
+    expect(root.querySelector("button")?.dataset.pose).toBe("confused");
     show(initialState());
     show(failed);
-    expect(root.querySelector("img")?.getAttribute("src")).toBe("/mascot/glide-sleepy.svg?crash=2");
+    expect(root.querySelector("button")?.dataset.pose).toBe("confused");
   });
 
   it("describes what is happening for screen readers", () => {
@@ -74,7 +75,7 @@ describe("createMascotView", () => {
   const mouse = (type: string, screenX: number, screenY: number, buttons: number): void => {
     const init = { bubbles: true, cancelable: true, button: 0, buttons, detail: 1, screenX, screenY };
     const event = type === "click" ? new MouseEvent(type, init) : new PointerEvent(type, { ...init, pointerId: 1 });
-    root.querySelector("img")?.dispatchEvent(event);
+    root.querySelector("svg")?.dispatchEvent(event);
   };
 
   it("follows the pointer when dragged, and does not open the bar on letting go", () => {
@@ -130,8 +131,32 @@ describe("createMascotView", () => {
 
   it("opens its own menu on a right click, in place of the web page's", () => {
     const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
-    root.querySelector("img")?.dispatchEvent(event);
+    root.querySelector("svg")?.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
     expect(calls).toEqual([["mascot_menu", undefined]]);
   });
+});
+
+it("sleeps only when idle, wakes on touch and never sleeps through confirmation", () => {
+  vi.useFakeTimers();
+  try {
+    const root = document.createElement("div");
+    const show = createMascotView(root, { invoke: async () => {} }, () => {});
+    const pet = root.querySelector("button")!;
+    show(initialState());
+    vi.advanceTimersByTime(60001);
+    expect(pet.dataset.pose).toBe("sleep");
+    pet.dispatchEvent(new Event("pointerenter"));
+    expect(pet.dataset.pose).toBe("wake");
+    show(state([...working, { type: "confirm", task: "t1", id: "c", question: "Send?", allow: "Send" }]));
+    vi.advanceTimersByTime(70000);
+    expect(pet.dataset.pose).toBe("ask");
+    show(initialState());
+    show.visibility(false);
+    expect(vi.getTimerCount()).toBe(0);
+    show.configure({ mascotMotion: "still", mascotOpacity: "soft" });
+    expect(pet.dataset).toMatchObject({ motion: "still", opacity: "soft" });
+  } finally {
+    vi.useRealTimers();
+  }
 });

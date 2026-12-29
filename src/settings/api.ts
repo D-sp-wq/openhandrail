@@ -34,6 +34,9 @@ export interface Settings {
   /** Off ("configured") until picked here; the core refuses a realtime model in Private mode and without its key. */
   taskModel: TaskModel;
   showMascot: boolean;
+  mascotSize?: "small" | "regular" | "large";
+  mascotMotion?: "full" | "quiet" | "still";
+  mascotOpacity?: "opaque" | "soft" | "faint";
   /** The mode the person last picked in the overlay, which starts in it. */
   mode: OverlayMode;
   micOn: boolean;

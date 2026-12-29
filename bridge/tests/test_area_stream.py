@@ -203,12 +203,12 @@ def test_the_stream_is_started_on_the_window_at_the_drivers_scale_with_its_area_
     # its own pixels; the area in screen points, for the windows over it
     assert module.started == [{"region": None, "window_id": 1, "scale": 1.0, "front_own": own,
                                "cover_area": (110, 70, 200, 200), "cover_own": own,
-                               "cover_pass": ("openSkydive ring", "openSkydive ink", "openSkydive names")}]
+                               "cover_pass": ("OpenHandrail ring", "OpenHandrail ink", "OpenHandrail names")}]
     module = Module([window()])
     open_window_stream(caption, "Board", (600, 500), module=module, mode="region")
     assert module.started == [{"region": (10, 20, 600, 500), "window_id": 1, "scale": 1.0, "front_own": own,
                                "cover_area": (10.0, 20.0, 600.0, 500.0), "cover_own": own,
-                               "cover_pass": ("openSkydive ring", "openSkydive ink", "openSkydive names")}]  # no area: the window
+                               "cover_pass": ("OpenHandrail ring", "OpenHandrail ink", "OpenHandrail names")}]  # no area: the window
     assert open_window_stream(caption, "Board", (600, 500), module=Module([], offered="not macOS")) == "not macOS"
     assert "no on-screen window" in open_window_stream(caption, "Board", (600, 500), module=Module([]))
     assert "does not name its app" in open_window_stream("Window 0", "Board", (600, 500), module=Module([window()]))
@@ -270,7 +270,7 @@ def test_with_a_stale_cover_read_the_system_is_asked_with_cover_wait(monkeypatch
                                 module=module, system="darwin")
     assert opened.cover()[:2] == (True, None)  # the stand-in stream publishes nothing: the system is asked
     assert asked == [(1, (110, 70, 200, 200), "dev.thinkflowlab.openskydive", COVER_WAIT,
-                      ("openSkydive ring", "openSkydive ink", "openSkydive names"))]
+                      ("OpenHandrail ring", "OpenHandrail ink", "OpenHandrail names"))]
 
 
 def test_what_is_over_the_area_comes_from_the_helper_only_while_its_read_is_current():
@@ -349,7 +349,7 @@ def test_only_openSkydives_click_through_overlays_are_left_out_and_they_are_the_
     app = (root / "src-tauri" / "src" / "app.rs").read_text(encoding="utf-8")
     titles = set(re.findall(r'\.title\("([^"]+)"\)', app))
     assert set(OVERLAY_TITLES) <= set(titles), titles
-    for title in ("openSkydive", "openSkydive mascot"):
+    for title in ("OpenHandrail", "OpenHandrail mascot"):
         assert title in titles and title not in OVERLAY_TITLES
     texts = root / "src" / "i18n"
     named = {tag: json.loads((texts / f"{tag}.json").read_text(encoding="utf-8")).get("native", {}).get("windows", {})

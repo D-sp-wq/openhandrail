@@ -158,6 +158,43 @@ const LEFT_BY_USE: [&str; 3] = ["history.jsonl", "bar-spot.json", "mascot-spot.j
 /// The oldest saved model goes when one more is connected.
 const MAX_SAVED_MODELS: usize = 20;
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MascotSize {
+    Small,
+    #[default]
+    Regular,
+    Large,
+}
+
+impl MascotSize {
+    pub fn pixels(self) -> f64 {
+        match self {
+            Self::Small => 104.0,
+            Self::Regular => 136.0,
+            Self::Large => 176.0,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MascotMotion {
+    #[default]
+    Full,
+    Quiet,
+    Still,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MascotOpacity {
+    #[default]
+    Opaque,
+    Soft,
+    Faint,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -181,6 +218,12 @@ pub struct Settings {
     #[serde(deserialize_with = "known_or_default")]
     pub task_model: TaskModel,
     pub show_mascot: bool,
+    #[serde(deserialize_with = "known_or_default")]
+    pub mascot_size: MascotSize,
+    #[serde(deserialize_with = "known_or_default")]
+    pub mascot_motion: MascotMotion,
+    #[serde(deserialize_with = "known_or_default")]
+    pub mascot_opacity: MascotOpacity,
     /// The mode the person last picked in the overlay, which starts in it.
     #[serde(deserialize_with = "known_or_default")]
     pub mode: OverlayMode,
@@ -348,6 +391,9 @@ impl Default for Settings {
             qwen_workspace: None,
             task_model: TaskModel::default(),
             show_mascot: true,
+            mascot_size: MascotSize::default(),
+            mascot_motion: MascotMotion::default(),
+            mascot_opacity: MascotOpacity::default(),
             mode: OverlayMode::default(),
             mic_on: true,
             keep_listening: false,
@@ -1054,6 +1100,16 @@ mod tests {
     fn a_missing_file_loads_defaults() {
         let (_dir, store) = store();
         assert_eq!(store.load(), Settings::default());
+    }
+
+    #[test]
+    fn mascot_preferences_preserve_privacy_and_do_not_restart_the_agent() {
+        let old: Settings = serde_json::from_str(r#"{"privateMode":true}"#).unwrap();
+        let new: Settings = serde_json::from_str(r#"{"privateMode":true,"mascotSize":"large","mascotMotion":"still","mascotOpacity":"future"}"#).unwrap();
+        assert!(new.private_mode && !old.restarts_bridge(&new));
+        assert_eq!((old.mascot_size.pixels(), new.mascot_size.pixels()), (136.0, 176.0));
+        assert_eq!(new.mascot_motion, MascotMotion::Still);
+        assert_eq!(new.mascot_opacity, MascotOpacity::Opaque);
     }
 
     #[test]

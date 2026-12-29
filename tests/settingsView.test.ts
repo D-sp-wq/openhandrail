@@ -2294,7 +2294,7 @@ it("defaults to English independently of speech, switches immediately and keeps 
   pick().dispatchEvent(new Event("change"));
   await flush();
   expect(api.saved.at(-1)).toMatchObject({ uiLanguage: "zh-CN", language: "zh-CN" });
-  expect(text()).toContain("显示吉祥物");
+  expect(text()).toContain("显示桌宠小螭");
   await open("voice");
   expect(byLabel<HTMLSelectElement>("语音方式")).toBeTruthy();
   pick().value = "en";

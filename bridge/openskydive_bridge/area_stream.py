@@ -74,7 +74,7 @@ COVER_WAIT = 0.5
 # openSkydive's own windows a click goes through (src-tauri/src/app.rs: the edge ring's strips, the guide ink and the
 # names of the bar's buttons, all kept click-through): the only windows over the area that do not count. Its bar and
 # questions take clicks, and its mascot does while the agent rests.
-OVERLAY_TITLES = ("openSkydive ring", "openSkydive ink", "openSkydive names")
+OVERLAY_TITLES = ("OpenHandrail ring", "OpenHandrail ink", "OpenHandrail names")
 
 
 def match_window(windows: list[dict], app: str, title: str, content: tuple[int, int],

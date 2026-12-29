@@ -1,0 +1,77 @@
+.mascot {
+  box-sizing: border-box;
+  width: 100%; height: 100%; padding: 3%; border: 0;
+  background: transparent; cursor: pointer; touch-action: none;
+  transition: opacity 150ms linear;
+}
+.mascot:focus-visible { outline: 2px solid #087f75; outline-offset: -6px; border-radius: 50%; }
+.mascot[data-opacity="soft"]:not(:hover,:focus-visible) { opacity: .8; }
+.mascot[data-opacity="faint"]:not(:hover,:focus-visible) { opacity: .6; }
+.mascot .chi {
+  display: block; width: 100%; height: 100%; overflow: visible;
+  filter: drop-shadow(0 2px 1px #ffffffba) drop-shadow(0 4px 3px #123d3a40);
+}
+.chi-head { transform-origin: 120px 147px; }
+.chi-tail { transform-origin: 155px 202px; }
+.chi-eyes { transform-origin: 120px 109px; }
+.chi-paw { transform-origin: 81px 168px; }
+.chi-right { transform-origin: 162px 164px; }
+.chi-float { transform-origin: 123px 206px; }
+.chi-cloud, .chi-shadow { transform-origin: 125px 222px; }
+.mascot[data-pose="work"] .chi-work,
+.mascot[data-pose="think"] .chi-question,
+.mascot[data-pose="confused"] .chi-question,
+.mascot[data-pose="ask"] .chi-alert,
+.mascot[data-pose="happy"] .chi-idea,
+.mascot[data-pose="wake"] .chi-idea,
+.mascot[data-pose="sleep"] .chi-rest,
+.mascot[data-pose="listen"] .chi-listen,
+.mascot[data-pose="pet"] .chi-love,
+.mascot[data-pose="point"] .chi-guide,
+.mascot:is([data-pose="happy"],[data-pose="pet"],[data-pose="sleep"],[data-pose="rest"]) .chi-closed { display: inline; }
+.mascot:is([data-pose="happy"],[data-pose="pet"],[data-pose="sleep"],[data-pose="rest"]) .chi-eyes { display: none; }
+.mascot:is([data-pose="sleep"],[data-pose="rest"]) .chi-closed { transform-origin: 120px 109px; transform: scaleY(-1); }
+.mascot[data-pose="sleep"] .chi-float { transform: translateY(6px) scale(1.02,.89); }
+.mascot[data-pose="sleep"] .chi-head { transform: translate(-7px,29px) rotate(-13deg); }
+.mascot[data-pose="sleep"] .chi-tail { transform: rotate(-13deg); }
+.mascot[data-pose="pause"] .chi-head { transform: translateY(14px); }
+.mascot[data-pose="pause"] .chi-float { transform: scaleY(.93); }
+.mascot[data-pose="listen"] .chi-head { transform: translate(-6px,-3px) rotate(7deg); }
+.mascot[data-pose="listen"] .chi-right { transform: rotate(76deg); }
+.mascot[data-pose="think"] .chi-head { transform: translate(0,8px) rotate(-7deg); }
+.mascot[data-pose="think"] .chi-paw { transform: rotate(-40deg); }
+.mascot[data-pose="work"] .chi-head { transform: translate(6px,9px) rotate(4deg); }
+.mascot[data-pose="work"] .chi-eyes { transform: translate(2px,4px); }
+.mascot[data-pose="point"] .chi-right { transform: rotate(171deg); }
+.mascot[data-pose="point"] .chi-head { transform: translateX(9px) rotate(7deg); }
+.mascot[data-pose="ask"] .chi-head { transform: scale(1.04); }
+.mascot[data-pose="confused"] .chi-head { transform: translateY(12px) rotate(14deg); }
+.mascot[data-pose="confused"] .chi-right { transform: translate(10px,-34px) rotate(123deg); }
+.mascot[data-pose="happy"] .chi-paw { transform: rotate(-142deg); }
+.mascot[data-pose="happy"] .chi-right { transform: rotate(131deg); }
+.mascot[data-pose="pet"] .chi-head { transform: translateY(7px) rotate(-8deg); }
+.mascot[data-pose="drag"] { cursor: grabbing; }
+.mascot[data-pose="drag"] .chi-float { transform: translateY(5px) rotate(-8deg); }
+.mascot[data-pose="drag"] :is(.chi-cloud,.chi-shadow) { visibility: hidden; }
+.mascot[data-pose="drag"] .chi-tail { transform: rotate(32deg); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .mascot:not([data-motion="still"]) :is(.chi-head,.chi-paw,.chi-right,.chi-float,.chi-tail) { transition: transform 220ms ease-out; }
+  .mascot[data-motion="full"]:is([data-pose="sitting"],[data-pose="listen"],[data-pose="think"]) .chi-float { animation: chi-breathe 4s ease-in-out infinite; }
+  .mascot[data-motion="full"]:not([data-pose="sleep"],[data-pose="rest"]) .chi-eyes { animation: chi-blink 5.6s infinite; }
+  .mascot[data-motion="full"]:is([data-pose="sitting"],[data-pose="work"],[data-pose="pet"]) .chi-tail { animation: chi-swish 3s ease-in-out infinite; }
+  .mascot[data-motion="full"][data-pose="pet"] .chi-tail { animation-duration: .48s; }
+  .mascot[data-motion="full"][data-pose="work"] .chi-paw { animation: chi-tap .65s ease-in-out infinite; }
+  .mascot[data-motion="full"][data-pose="ask"] .chi-alert { animation: chi-nudge 1.5s ease-out 3; }
+  .mascot:not([data-motion="still"]):is([data-pose="happy"],[data-pose="wake"]) .chi-float { animation: chi-hop .72s ease-out; }
+  .mascot:not([data-motion="still"]):is([data-pose="happy"],[data-pose="wake"]) .chi-shadow { animation: chi-shadow .72s ease-out; }
+  .mascot:not([data-motion="still"])[data-pose="pet"] .chi-love { animation: chi-nudge .6s ease-out; }
+}
+.mascot[data-suspended] * { animation: none !important; transition: none !important; }
+@keyframes chi-breathe { 50% { transform: translateY(-4px) scaleY(1.015); } }
+@keyframes chi-blink { 0%,42%,45%,93%,96%,100% { scale: 1 1; } 43.5%,94.5% { scale: 1 .07; } }
+@keyframes chi-swish { 50% { transform: rotate(7deg); } }
+@keyframes chi-tap { 50% { transform: rotate(-18deg); } }
+@keyframes chi-nudge { 40% { transform: translateY(-7px); } }
+@keyframes chi-shadow { 45% { transform: scaleX(.7); opacity: .1; } }
+@keyframes chi-hop { 15% { transform: scale(1.04,.93); } 45% { transform: translateY(-12px) rotate(4deg); } 82% { transform: scale(1.03,.96); } }

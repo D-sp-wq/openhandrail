@@ -21,6 +21,7 @@ pub struct MenuText {
     pub quit: String,
     update: String,
     pub hide_mascot: String,
+    pub mascot_appearance: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -105,7 +106,7 @@ mod tests {
     #[test]
     fn each_language_reads_its_own_file() {
         assert_eq!(native_text(UiLanguage::English).menu.quit, "Quit OpenHandrail");
-        assert_eq!(native_text(UiLanguage::SimplifiedChinese).menu.quit, "退出 OpenHandrail");
+        assert_eq!(native_text(UiLanguage::SimplifiedChinese).menu.quit, "退出云螭 · OpenHandrail");
     }
 
     #[test]

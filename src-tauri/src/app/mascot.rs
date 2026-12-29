@@ -1,13 +1,20 @@
 //! Placement, visibility and input passthrough of the companion window.
 use super::*;
 
-/// As `.mascot` in glass.css: the picture and its shadow, no larger, since the window takes clicks everywhere it covers.
-pub(super) const MASCOT_PX: f64 = 136.0;
-
-/// Shows or hides the mascot, only when its own setting changed.
+/// Keep the visible footprint in sync with the native hit area. Resizing does not undo a temporary hide.
 pub(super) fn apply_look(app: &AppHandle, before: &Settings, after: &Settings) {
     if before.switches_mascot(after) {
         app.state::<Core>().mascot_away.lock().unwrap().switched();
+    }
+    if before.mascot_size != after.mascot_size {
+        let size = after.mascot_size.pixels();
+        if let Some(window) = window(app, MASCOT) {
+            if window.set_size(LogicalSize::new(size, size)).is_ok() {
+                *app.state::<Core>().mascot_size.lock().unwrap() = size;
+            }
+        }
+    }
+    if before.switches_mascot(after) || before.mascot_size != after.mascot_size {
         place_mascot(app);
     }
 }
@@ -17,7 +24,8 @@ pub(super) fn origin_of_mascot(mascot: &WebviewWindow, core: &Core) -> Option<(A
     let (home, _) = work_area(mascot)?;
     let spot = *core.mascot_spot.lock().unwrap();
     let areas = work_areas(mascot);
-    Some((mascot_area(spot, home, &areas), mascot_origin(spot, home, &areas, MASCOT_PX)))
+    let size = *core.mascot_size.lock().unwrap();
+    Some((mascot_area(spot, home, &areas), mascot_origin(spot, home, &areas, size)))
 }
 
 pub(super) fn move_mascot(mascot: &WebviewWindow, core: &Core) {
@@ -32,7 +40,9 @@ pub(super) fn place_mascot(app: &AppHandle) {
     let core = app.state::<Core>();
     let can_draw = see_through(&mascot.as_ref().window());
     let away = *core.mascot_away.lock().unwrap();
-    if mascot_shows(core.store.load().show_mascot, can_draw, away) {
+    let visible = mascot_shows(core.store.load().show_mascot, can_draw, away);
+    let _ = app.emit_to(MASCOT, "mascot-visible", visible);
+    if visible {
         move_mascot(&mascot, &core);
         let _ = overlay_window::show(&mascot.as_ref().window());
         // Queued after the show, which Linux needs (tao#1409); asked here, a window just shown may still say hidden.

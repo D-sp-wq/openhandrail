@@ -55,7 +55,7 @@
       }
     },
     "category": "Productivity",
-    "shortDescription": "OpenHandrail — a glass overlay that lets an agent operate your computer",
+    "shortDescription": "云螭 · OpenHandrail — desktop agent with a dragon companion",
     "windows": {
       "nsis": {
         "installerHooks": "windows/installer-hooks.nsh"

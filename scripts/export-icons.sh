@@ -5,16 +5,18 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+python3 scripts/brand-assets.py
 uv run -q --with resvg-py==0.5.0 python - <<'PY'
 from pathlib import Path
 
 import resvg_py
 
 for source, target, size in [
+    ("brand/social-preview.svg", "brand/social-preview.png", 1200),
     ("brand/app-icon.svg", "brand/app-icon.png", 1024),
     ("brand/tray-template.svg", "src-tauri/icons/tray-template.png", 44),
 ]:
-    png = resvg_py.svg_to_bytes(svg_path=source, width=size, height=size)
+    png = resvg_py.svg_to_bytes(svg_path=source, width=size, height=630 if size == 1200 else size)
     Path(target).write_bytes(bytes(png))
     print(f"{source} -> {target} ({size} px)")
 PY
