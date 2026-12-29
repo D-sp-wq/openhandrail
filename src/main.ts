@@ -113,7 +113,7 @@ async function startBar(): Promise<void> {
   let language = settings?.language;
   const locale = (): string => speechLocale(language, navigator.language);
   await endOldDictation(tauri);
-  let uiLocale = uiLocaleOf(settings);
+  let uiLocale = tauri ? uiLocaleOf(settings) : resolveUiLocale(params.get("lang") ?? (/^zh\b/i.test(navigator.language) ? "zh-CN" : "en"));
   const speech = await speechSourceFor(platform, tauri ? tauriShell : null, locale, () => uiLocale);
   let voice: VoiceLink | null = null;
   const show = createView(
@@ -173,7 +173,7 @@ async function startBar(): Promise<void> {
     voiceOnOpen: () => voiceOnOpen(platform),
     dictationHears: () => (voice as VoiceLink).hearing,
     keepVoice: voiceKeeperOn(platform),
-    preferences: { talkRead: !tauri, ...preferencesIn(settings), demoForced, voiceSound: loadVoiceSound(localStorage), ...loadMicOff(sessionStorage) },
+    preferences: { talkRead: !tauri, ...preferencesIn(settings), uiLocale, ...(!tauri && { micOn: false }), demoForced, voiceSound: loadVoiceSound(localStorage), ...loadMicOff(sessionStorage) },
     keepMode: modeKeeperOn(tauri),
     saveVoiceSound: (on) => saveVoiceSound(localStorage, on),
     unreadSettings: unreadSettingsOn(tauri),

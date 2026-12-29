@@ -1,3 +1,4 @@
+import { forInputMethod } from "../core/shortcuts";
 import type { VoiceProvider, VoiceSource } from "../core/protocol";
 import { PROVIDER_LIST, type ProviderInfo } from "../core/providers";
 import { reasonOf, wordsOf, type Said } from "../core/said";
@@ -286,7 +287,7 @@ export class VoiceChecklist {
       void this.changeKey(() => this.choose(source, () => this.api.storeKey(variable, key)));
     };
     input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") save();
+      if (event.key === "Enter" && !forInputMethod(event) && !event.repeat) save();
     });
     return [page === null ? fill(text.needsKey, { keyName }) : fill(text.needsKeyFrom, { keyName, page }), input, action(text.saveKey, save)];
   }

@@ -1,7 +1,12 @@
 /** Button icons as SVG paths on a 12 px grid, so they sit centred where a font character would sit on its baseline. */
-export type IconName = "expand" | "collapse" | "dismiss" | "mic" | "wave" | "sound" | "muted" | "pause" | "micOff" | "history" | "settings" | "stop" | "resume" | "retry" | "send" | "act" | "background" | "dry" | "guide";
+export type IconName = "models" | "palette" | "privacy" | "keyboard" | "notes" | "expand" | "collapse" | "dismiss" | "mic" | "wave" | "sound" | "muted" | "pause" | "micOff" | "history" | "settings" | "stop" | "resume" | "retry" | "send" | "act" | "background" | "dry" | "guide";
 
 const PATHS: Record<IconName, string> = {
+  models: "M6 1 11 3.7 6 6.4 1 3.7ZM1 6l5 2.7L11 6M1 8.4l5 2.7 5-2.7",
+  palette: "M6 1a5 5 0 1 0 0 10c1 0 1.2-.8.8-1.5C6 8 7.5 7.4 9 7.6c3 .3 2.9-6.6-3-6.6ZM3.2 5h.1M5.5 3.5h.1M8.2 4.2h.1",
+  privacy: "M6 1 10 2.5v3C10 8 8 10 6 11 4 10 2 8 2 5.5v-3ZM4.3 5.8l1.2 1.3 2.3-2.4",
+  keyboard: "M1 3h10v6H1ZM3 5h.1M5 5h.1M7 5h.1M9 5h.1M4 7h4",
+  notes: "M2 1.3h5L10 4v6.7H2ZM7 1.6V4h2.7M4 6h4M4 8h3",
   expand: "M2.5 4.5 6 8l3.5-3.5",
   collapse: "M2.5 7.5 6 4l3.5 3.5",
   dismiss: "M3 3l6 6M9 3 3 9",

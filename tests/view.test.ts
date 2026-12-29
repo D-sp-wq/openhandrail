@@ -3485,7 +3485,7 @@ describe("first-use onboarding in the panel", () => {
   });
 
   it.each<[string, Partial<OverlayState>, string, string]>([
-    ["a first task", {}, "正在听… 试试“列出我的窗口”", "Listening… try “list my windows”"],
+    ["a first task", {}, "正在听… 试试“列出打开的窗口”", "Listening… try “list my windows”"],
     ["a follow-up", { turns: [{ request: "Export", summary: "ok" }] }, "正在听… 说出或输入后续要求", "Listening… say or type a follow-up"],
     ["a first task with the mic off", { micOn: false }, "输入任务，或点击麦克风说话", "Type what to do, or click the mic to talk"],
     ["a follow-up with the mic off", { micOn: false, turns: [{ request: "Export", summary: "ok" }] }, "输入后续要求", "Follow up"],

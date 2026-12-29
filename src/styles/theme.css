@@ -1,0 +1,99 @@
+/* Opaque pages follow the system. The overlay stays dark over arbitrary desktop content. */
+:root {
+  --ink: #102c2c;
+  --copy: #324e4a;
+  --muted: #516763;
+  --paper: #f5f7f3;
+  --nav: #e7efea;
+  --surface: #fff;
+  --stroke: #cddcd6;
+  --jade: #076f65;
+  --hover: #04584f;
+  --on-jade: #fff;
+  --warning: #86550a;
+  --success: #08715c;
+  --error: #b42318;
+  --gold: #d6a455;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #ebf8f3;
+    --copy: #d1e3dd;
+    --muted: #a6beb8;
+    --paper: #101a1a;
+    --nav: #162725;
+    --surface: #203633;
+    --stroke: #35534d;
+    --jade: #82e5ca;
+    --hover: #9ef0da;
+    --on-jade: #0e3530;
+    --warning: #f5cc86;
+    --success: #8ae8b5;
+    --error: #ffaaa1;
+  }
+}
+:is([data-view="settings"], [data-view="welcome"]) {
+  color-scheme: light dark;
+  accent-color: var(--jade);
+}
+:root .settings { grid-template-columns: 186px minmax(0, 1fr); }
+.settings nav .nav-item { padding: 10px 13px; font-size: 14px; color: var(--copy); }
+.settings .nav-item[aria-current="page"] { color: var(--jade); box-shadow: inset 3px 0 var(--jade); }
+.settings .pane { min-width: 0; overflow-wrap: anywhere; margin: 0 auto; width: 100%; box-sizing: border-box; }
+.settings .pane h1, .welcome h1 { font-weight: 650; }
+:root .settings .ui-language { color: var(--muted); }
+:root .settings .ui-language select { color: var(--ink); background: var(--surface); border-color: var(--stroke); }
+:is(.pane, .welcome) :is(select, input, textarea):focus-visible { outline: 2px solid var(--jade); outline-offset: 2px; }
+:root .welcome .actions { flex-wrap: wrap; }
+:root .welcome .start-card { border-radius: 14px; border-color: var(--stroke); background: var(--surface); color: var(--ink); }
+:root .welcome .start-card:hover { border-color: var(--jade); }
+:root .welcome .start-card strong { color: var(--jade); }
+:root .welcome .start-card span { color: var(--copy); }
+:root .welcome .step-mark.on { background: var(--gold); }
+:root .welcome .step-mark.done { background: var(--jade); }
+:root .panel .field { caret-color: #a6f2dd; }
+:root .panel:focus-within { border-color: #81d7bd99; }
+:root .panel .tools { gap: 5px; }
+:root .panel .segment { font-size: 13px; }
+:root .modes { gap: 3px; }
+:root .panel .past-head[aria-expanded="true"] { color: #a6f2dd; }
+:root .panel .voice-note { line-height: 1.55; }
+[data-view="bar"][data-shell="browser"] { --bar-max: calc(100vw - 24px); }
+@media (max-width: 730px) {
+  :root .settings { grid-template-columns: 150px minmax(0, 1fr); }
+  .settings .pane { padding: 22px 18px; }
+  .settings .field-row { grid-template-columns: minmax(0,1fr) auto; }
+  .settings .field-row .hint { grid-column: 1/-1; }
+}
+@media (max-width: 520px) {
+  :root .settings { display: block; }
+  :root .settings nav { flex-direction: row; flex-wrap: wrap; }
+  .settings nav .brand { width: 100%; }
+  :root .welcome { padding: 20px; }
+  :root .panel .tools { flex-wrap: wrap; row-gap: 4px; }
+  :root .panel .modes { flex-wrap: wrap; }
+  :root .panel .segment { font-size: 12px; padding-inline: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root :is(.btn, .segment, .panel, .pill, .mascot, .mascot img, .start-card) {
+    animation: none;
+    transition: none;
+  }
+}
+
+.settings nav .nav-item { display: flex; align-items: center; gap: 10px; }
+.settings nav .glyph { width: 16px; height: 16px; stroke-width: 1.1; }
+.settings .pane h1 { font-size: 22px; margin-bottom: 24px; }
+.settings .pane h2, .settings .pane h3 { font-size: 15px; font-weight: 600; }
+.settings .pane h2 { margin: 20px 0 10px; }
+.settings .pane .saved-model.on { border-left: 4px solid var(--jade); padding: 13px 15px; }
+.settings .pane .field-row { padding-block: 12px; }
+.settings .pane .hint { line-height: 1.6; }
+.settings .pane .btn.primary { min-width: 72px; }
+:root .settings .pane .model-picker .field-row { grid-template-columns: 80px minmax(0, 1fr); }
+.settings .model-picker .field-row > .hint { grid-column: 2; }
+@media (max-width: 520px) {
+  :root .settings .pane .model-picker .field-row { grid-template-columns: minmax(0, 1fr); }
+  :root .settings .model-picker .field-row > .hint { grid-column: 1; }
+  :root .welcome .provider-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

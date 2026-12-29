@@ -592,6 +592,7 @@ const SETTINGS: [string, Screen][] = [
   ["history, some", page({ pane: "history", set: (api) => (api.entries = HISTORY), after: (root) => root.querySelectorAll(".when").forEach((when) => (when.textContent = "a time")) })], // in the computer's own time zone
   ["updates, just updated", page({ pane: "updated" })],
   ["updates, just updated, no key", page({ pane: "updated", set: (api) => (api.trouble = { open: { keys: "Alt+Space", instead: null }, stop: false }) })],
+  ["updates, local build", page({ pane: "updates", set: (api) => (api.update = { ...api.update, channelConfigured: false }) })],
   ["updates, found", page({ pane: "updates", set: (api) => (api.update = { ...api.update, available: { version: "9.9.9", url: "u" } }) })],
   ["updates, found, can install", page({ pane: "updates", set: (api) => (api.update = { ...api.update, canInstall: true, available: { version: "9.9.9", url: "u" } }) })],
   ["updates, not yet", page({ pane: "updates", set: (api) => (api.update = { ...api.update, lastCheck: "notYet" }) })],

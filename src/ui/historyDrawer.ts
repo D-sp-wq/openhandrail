@@ -22,6 +22,7 @@ export class HistoryDrawer {
   private shown = false;
   private locale: UiLocale = "en";
   private busy = false;
+  private revision = 0;
 
   constructor(
     private readonly read: ReadHistory,
@@ -37,6 +38,11 @@ export class HistoryDrawer {
     this.busy = busy;
     for (const row of this.rows) row.reuse.disabled = busy;
     if (shown && ((ended && !this.inUse()) || !this.shown || changed)) void this.load();
+    if (!shown && this.shown) {
+      ++this.revision;
+      this.rows = [];
+      this.node.replaceChildren();
+    }
     this.shown = shown;
   }
 
@@ -46,11 +52,14 @@ export class HistoryDrawer {
   }
 
   private async load(): Promise<void> {
+    const revision = ++this.revision;
     // A task that just ended is kept right after this draw.
     await Promise.resolve();
     try {
-      this.fill(await this.read());
+      const items = await this.read();
+      if (revision === this.revision) this.fill(items);
     } catch (error) {
+      if (revision !== this.revision) return;
       this.say(fill(textIn(this.locale).history.unread, { reason: reasonOf(error, this.locale) }));
     }
   }

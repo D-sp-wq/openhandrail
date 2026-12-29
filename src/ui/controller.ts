@@ -177,7 +177,7 @@ export class Controller {
   /** What the core said about the settings, until the person dismisses the card or sends a request from it. */
   private unread: Said | null = null;
   private readonly unsubscribe: () => void;
-  private readonly ticker: ReturnType<typeof setInterval>;
+  private ticker: ReturnType<typeof setInterval> | undefined;
   private voiceAlertTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly deps: ControllerDeps) {
@@ -194,7 +194,7 @@ export class Controller {
       if (event.type === "voice_answer") this.spokenAnswer(event.task, event.id, event.allow);
       if (event.type === "live_voice") this.followVoice(event);
     });
-    this.ticker = setInterval(() => this.tick(), TICK_MS);
+    this.updateTicker();
     deps.render(this.state);
   }
 
@@ -455,6 +455,7 @@ export class Controller {
     const before = this.state.phase;
     if (leavesCard(this.state, input)) this.unread = null;
     this.state = next;
+    this.updateTicker();
     this.deps.render(next);
     // A closed overlay shows nothing: cloud voice does not listen unseen. The bridge says when it is off.
     if (closed) this.closeVoice("overlay_closed");
@@ -875,6 +876,16 @@ export class Controller {
   private runForReal(): void {
     if (!canRunForReal(this.state)) return;
     this.retry("act"); // the person's own mode stays Dry run
+  }
+
+  /** Idle and prompt states have no elapsed time to display. */
+  private updateTicker(): void {
+    if (isRunning(this.state.phase) || this.state.fresh) {
+      this.ticker ??= setInterval(() => this.tick(), TICK_MS);
+    } else if (this.ticker !== undefined) {
+      clearInterval(this.ticker);
+      this.ticker = undefined;
+    }
   }
 
   private tick(): void {

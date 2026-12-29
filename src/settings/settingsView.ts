@@ -1,3 +1,4 @@
+import { icon, type IconName } from "../ui/icons";
 import { historyDate, historyMeta, outcomeText, shownRequest } from "../core/format";
 import { DEMO_MODEL, formatModelRef, isDemoModel, type ModelRef } from "../core/modelRef";
 import { reasonOf, wordsIfAny, wordsOf, type Said } from "../core/said";
@@ -31,6 +32,10 @@ export interface SettingsView {
 const PANES = ["models", "voice", "appearance", "shortcuts", "privacy", "notes", "history", "updates"] as const;
 
 type Pane = (typeof PANES)[number];
+const PANE_ICONS: Record<Pane, IconName> = {
+  models: "models", voice: "mic", appearance: "palette", shortcuts: "keyboard",
+  privacy: "privacy", notes: "notes", history: "history", updates: "retry",
+};
 type SettingsText = UiText["settings"];
 /** The settings' text in the language they name. */
 const textFor = ({ uiLanguage }: Pick<Settings, "uiLanguage">): SettingsText => textIn(resolveUiLocale(uiLanguage)).settings;
@@ -775,7 +780,7 @@ export async function createSettingsView(root: HTMLElement, api: SettingsApi, in
       const text = settingsText();
       const status = await api.updateStatus();
       if (status.channelConfigured === false) {
-        into.append(el("p", { class: "help" }, [text.updates.localBuild.replace("{version}", status.current)]));
+        into.append(el("p", { class: "help" }, [fill(text.updates.localBuild, { version: status.current })]));
         return;
       }
       const update = updateLine(status, checking !== null, updateCalls, displayed);
@@ -825,7 +830,7 @@ export async function createSettingsView(root: HTMLElement, api: SettingsApi, in
     nav.replaceChildren(
       brand,
       ...PANES.map((id) => {
-        const item = el("button", { type: "button", class: "nav-item" }, [text.panes[id]]);
+        const item = el("button", { type: "button", class: "nav-item" }, [icon(PANE_ICONS[id]), text.panes[id]]);
         if (id === pane) item.setAttribute("aria-current", "page");
         item.addEventListener("click", () => void show(id));
         return item;

@@ -98,6 +98,9 @@ describe("the checklist", () => {
     button("Download").click();
     api.progress(1, 100);
     expect(document.querySelector("input[type=password]")).toBe(input);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true }));
+    expect(input.disabled).toBe(false);
+    expect(api.stored).toEqual([]);
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
     expect([input.disabled, button("Save key").disabled]).toEqual([true, true]);
     await settle();

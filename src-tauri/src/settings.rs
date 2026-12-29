@@ -311,6 +311,29 @@ impl FileStore {
     }
 }
 
+fn chinese_interface(locale: &str) -> bool {
+    locale.split(['-', '_', '.']).next().is_some_and(|language| language.eq_ignore_ascii_case("zh"))
+}
+
+#[cfg(windows)]
+fn system_locale() -> String {
+    let mut buf = [0u16; 85];
+    // SAFETY: the system writes at most the supplied number of UTF-16 units including the terminator.
+    let n = unsafe { windows_sys::Win32::Globalization::GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+    String::from_utf16_lossy(&buf[..(n as usize).saturating_sub(1)])
+}
+
+#[cfg(target_os = "macos")]
+fn system_locale() -> String {
+    objc2_foundation::NSLocale::currentLocale().localeIdentifier().to_string()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn system_locale() -> String {
+    ["LC_ALL", "LC_MESSAGES", "LANG"].iter()
+        .filter_map(|key| std::env::var(key).ok()).find(|s| !s.is_empty()).unwrap_or_default()
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -763,6 +786,9 @@ impl FileStore {
         let used_before = read.is_some() || LEFT_BY_USE.iter().any(|name| self.path.with_file_name(name).exists());
         let mut fields = read.unwrap_or_default();
         if !used_before {
+            if chinese_interface(&system_locale()) {
+                fields.insert("uiLanguage".into(), "zh-CN".into());
+            }
             fields.insert("confirmRisky".into(), true.into());
             fields.insert("checkUpdates".into(), false.into());
         }
@@ -875,6 +901,19 @@ mod tests {
         assert!(!store.note_version("v0.9.9"), "the same one, written in another way");
         assert!(!store.load().keep_history);
         assert!(fs::read_to_string(&store.path).unwrap().contains("fromANewerVersion"));
+    }
+
+    #[test]
+    fn first_launch_locale_preserves_existing_choices() {
+        for locale in ["zh-CN", "zh_Hans_CN", "zh_CN.UTF-8", "ZH"] {
+            assert!(chinese_interface(locale));
+        }
+        assert!(!chinese_interface("en-CN"));
+        let (_dir, store) = store();
+        store.save(&Settings { ui_language: UiLanguage::English, confirm_risky: false, ..Settings::default() }).unwrap();
+        store.note_version("0.3.4");
+        assert_eq!(store.load().ui_language, UiLanguage::English);
+        assert!(!store.load().confirm_risky);
     }
 
     #[test]
