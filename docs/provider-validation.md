@@ -2,7 +2,9 @@
 
 `handrail validate-provider` 对已配置的 Provider 跑一组固定规划探针，输出可脱敏的验证报告，用于把真实模型连通性与计划遵循证据贡献回 [Issue #8](https://github.com/D-sp-wq/openhandrail/issues/8)。
 
-> **诚实口径**：探针在确定性沙盒观察上只做规划，不执行真实桌面动作。通过不代表真实桌面任务成功率；失败也不必然代表模型不可用（可能是指令遵循差异）。截至本版，**真实云端/本地模型尚未实测**——商业 Provider 适配器只通过本地模拟服务测试，本工具就是为收集实测证据准备的。
+> **验证范围**：探针在确定性沙盒观察上只做规划，不执行真实桌面动作。通过不代表真实桌面任务成功率，失败也可能源于指令遵循差异。
+>
+> [Windows 本地实测记录](validation/llama-cpp-qwen25-windows.md)覆盖 llama.cpp 和两款 Qwen2.5 GGUF 模型。两者均有失败项，未变更 `live_validated`。报告不覆盖云端服务。
 
 ## 用法
 
