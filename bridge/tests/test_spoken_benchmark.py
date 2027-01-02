@@ -86,7 +86,7 @@ def desk(tmp_path, monkeypatch):
     monkeypatch.setattr(spoken, "pids", lambda app: {4242} if (tmp_path / app).exists() else set())
     monkeypatch.setattr(spoken, "calc_tree", lambda: "1 text Description: result, Value: 130,543")
     kill = os.kill
-    monkeypatch.setattr(os, "kill", lambda pid, sig: (tmp_path / "Calculator").unlink() if pid == 4242 else kill(pid, sig))
+    monkeypatch.setattr(os, "kill", lambda pid, sig: (tmp_path / "Calculator").unlink(missing_ok=True) if pid == 4242 else kill(pid, sig))
     monkeypatch.setenv("FAKE", str(tmp_path))
     monkeypatch.setenv("FAKE_HOW", "works")
     return tmp_path

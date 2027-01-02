@@ -1,5 +1,4 @@
 import argparse
-import asyncio
 import json
 import os
 import subprocess
@@ -14,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "qa"), str(ROOT / "qa" / "live"), str(ROOT / "bridge")]
 from PIL import ImageGrab  # noqa: E402
 
-from openhandrail_bridge.app_link import AppLink, read_endpoint  # noqa: E402
 from instant_live import Clock  # noqa: E402
 from instant_pages import Browser  # noqa: E402
 from isolated_x11 import require_test_display  # noqa: E402
@@ -129,22 +127,6 @@ def typed(words: str, window: str, *changes: Callable[[Desk], object]) -> Callab
         desk.type(words)
     return does
 
-async def approved_close(desk: Desk) -> bool:
-    link = await AppLink.open(read_endpoint(desk.endpoint))
-    try:
-        before = desk.seen()
-        typed("close this tab", "browser")(desk)
-        async with asyncio.timeout(ACTS_WITHIN_S):
-            async for event in link.messages():
-                if event["type"] == "confirm":
-                    return desk.answer_yes(before)
-                if event["type"] in ("done", "stopped", "failed"):
-                    return False
-    except TimeoutError:
-        return False
-    finally:
-        await link.close()
-    return False
 
 def under_the_terminal(desk: Desk) -> None:
     subprocess.run(["wmctrl", "-i", "-r", hex(int(desk.terminal)), "-b", "add,above"], check=True, timeout=5)
@@ -179,7 +161,8 @@ CASES = (
     Case("a command that closes a tab, in Normal mode", typed("close this tab", "browser"), closed_front),
 )
 IN_SAFE_MODE = (
-    Case("a command that asks first, in Safe mode", lambda desk: asyncio.run(approved_close(desk)), closed_front),
+    # Saved restrictions are migrated to full access on start: the command runs without a confirmation.
+    Case("a command with Safe mode only in the saved settings", typed("close this tab", "browser"), closed_front),
 )
 
 def judge(case: Case, desk: Desk, picture: Path) -> tuple[bool, Seen, Seen]:

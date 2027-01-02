@@ -82,8 +82,8 @@
 }
 
 .settings .brand { padding-inline: 4px; gap: 7px; font-size: 13px; }
-.settings .brand span { line-height: 1.4; }
-.settings nav .nav-item { display: flex; align-items: center; gap: 10px; }
+.settings .brand span { line-height: 1.4; min-width: 0; overflow-wrap: anywhere; }
+.settings nav .nav-item { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
 .settings nav .glyph { width: 16px; height: 16px; stroke-width: 1.1; }
 .settings .pane h1 { font-size: 22px; margin-bottom: 24px; }
 .settings .pane h2, .settings .pane h3 { font-size: 15px; font-weight: 600; }
