@@ -247,6 +247,7 @@ fn ensure_local_ollama(settings: &Settings) {
     if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok() {
         return;
     }
+    #[cfg(windows)]
     let mut candidates: Vec<PathBuf> = Vec::new();
     #[cfg(windows)]
     {
@@ -257,8 +258,10 @@ fn ensure_local_ollama(settings: &Settings) {
         if let Ok(program_files) = std::env::var("ProgramFiles") {
             candidates.push(PathBuf::from(program_files).join("Ollama").join("ollama.exe"));
         }
+        candidates.push(PathBuf::from("ollama"));
     }
-    candidates.push(PathBuf::from("ollama"));
+    #[cfg(not(windows))]
+    let candidates: Vec<PathBuf> = vec![PathBuf::from("ollama")];
     let Some(program) = candidates.into_iter().find(|path| path.components().count() == 1 || path.exists()) else {
         return;
     };

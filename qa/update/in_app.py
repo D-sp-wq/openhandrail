@@ -129,7 +129,8 @@ def main(arguments: list[str]) -> None:
 
     refuses_tampering(app, installed, release, manifest, log)
     settings = log.parent / "settings.json"
-    settings.write_text(json.dumps({"privateMode": True}), encoding="utf-8")
+    # A value the full-access migration keeps: the update must not lose the file in the settings folder.
+    settings.write_text(json.dumps({"privateMode": True, "mascotSize": "large"}), encoding="utf-8")
     updater = start(app, manifest, log)
     wait("The files are the release's", lambda: installed() == wanted, log)
     wait("The app that installed it ended", lambda: updater.poll() is not None, log)
@@ -137,7 +138,7 @@ def main(arguments: list[str]) -> None:
     time.sleep(SETTLES_S)
     if not ids(app):
         fail("the release did not keep running", log)
-    if not settings.is_file() or json.loads(settings.read_text(encoding="utf-8")).get("privateMode") is not True:
+    if not settings.is_file() or json.loads(settings.read_text(encoding="utf-8")).get("mascotSize") != "large":
         fail("settings were lost", log)
     print("The app updated itself and runs again.")
 

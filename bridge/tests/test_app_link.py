@@ -47,8 +47,8 @@ def test_the_cloud_voice_ledger_stays_in_the_earlier_app_folder():
     """An upgrade keeps the spend the hourly cap already counts; an explicit MCP file still places the ledger beside it."""
     assert voice_ledger_file({}, "darwin", HOME) == \
         HOME / "Library/Application Support/org.openhandrail.desktop/live-voice-spend.jsonl"
-    assert voice_ledger_file({"APPDATA": r"C:\Users\mara\AppData\Roaming"}, "win32", Path(r"C:\Users\mara")) == \
-        Path(r"C:\Users\mara\AppData\Roaming\org.openhandrail.desktop\live-voice-spend.jsonl")
+    assert PureWindowsPath(voice_ledger_file({"APPDATA": r"C:\Users\mara\AppData\Roaming"}, "win32", Path(r"C:\Users\mara"))) == \
+        PureWindowsPath(r"C:\Users\mara\AppData\Roaming\org.openhandrail.desktop\live-voice-spend.jsonl")
     assert voice_ledger_file({}, "linux", HOME) == HOME / ".local/share/org.openhandrail.desktop/live-voice-spend.jsonl"
     assert voice_ledger_file({"OPENHANDRAIL_MCP_FILE": "/tmp/x/mcp.json"}, "darwin", HOME) == \
         Path("/tmp/x/live-voice-spend.jsonl")

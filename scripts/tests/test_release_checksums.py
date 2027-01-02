@@ -15,6 +15,11 @@ def release_job() -> str:
     return text[text.index("\n  release:"):]
 
 
+def download_section() -> str:
+    text = README.read_text(encoding="utf-8")
+    return text[text.index("## Download"):text.index("\n## ", text.index("## Download") + 1)]
+
+
 class ReleaseChecksums(unittest.TestCase):
     def test_the_release_job_writes_sha256sums_for_the_three_installers(self):
         job = release_job()
@@ -32,19 +37,20 @@ class ReleaseChecksums(unittest.TestCase):
         download = text[text.index("## Download"):text.index("\n## ", text.index("## Download") + 1)]
         self.assertIn("https://github.com/openhandrail/openhandrail/releases/latest/download/SHA256SUMS", download)
 
+    def windows_installer(self) -> str:
+        match = re.search(r"OpenHandrail_[\d.]+_x64-setup\.exe", download_section())
+        self.assertIsNotNone(match, "the Download section does not name the Windows installer")
+        return match.group(0)
+
     def test_the_readme_check_works_with_one_installer_downloaded(self):
-        text = README.read_text(encoding="utf-8")
-        download = text[text.index("## Download"):text.index("\n## ", text.index("## Download") + 1)]
-        # Without --ignore-missing, checking one downloaded installer fails on the other two files.
-        self.assertIn("sha256sum -c --ignore-missing SHA256SUMS", download)
-        self.assertIn("shasum -a 256 -c --ignore-missing SHA256SUMS", download)
+        download = download_section()
+        installer = self.windows_installer()
+        # The release has one installer, so each command checks that file alone.
+        self.assertIn(f"sha256sum {installer}", download)
+        self.assertIn(f"Get-FileHash {installer} -Algorithm SHA256", download)
 
     def test_the_readme_gives_a_windows_check(self):
-        text = README.read_text(encoding="utf-8")
-        download = text[text.index("## Download"):text.index("\n## ", text.index("## Download") + 1)]
-        self.assertIn("Get-FileHash OpenHandrail-Windows-setup.exe -Algorithm SHA256", download)
-        # Get-FileHash prints capitals, SHA256SUMS has small letters.
-        self.assertIn("comparison ignores case", download)
+        self.assertIn(f"Get-FileHash {self.windows_installer()} -Algorithm SHA256", download_section())
 
 
 if __name__ == "__main__":
